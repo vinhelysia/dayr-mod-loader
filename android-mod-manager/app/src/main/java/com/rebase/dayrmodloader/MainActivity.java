@@ -385,10 +385,6 @@ public final class MainActivity extends Activity {
         buildFromFileBtn.setOnClickListener(v -> openSourceApkPicker());
         installInner.addView(buildFromFileBtn, makeButtonLp(46, 12));
 
-        Button uninstallBtn = makeActionButton(Strings.btnUninstallOfficial(lang), COL_WARN_BG, COL_WARN_TEXT);
-        uninstallBtn.setOnClickListener(v -> onUninstallOfficialClicked());
-        installInner.addView(uninstallBtn, makeButtonLp(44, 8));
-
         installOfflineBtn = makeActionButton(Strings.btnInstallOffline(lang), COL_OK, Color.parseColor("#10140D"));
         installOfflineBtn.setOnClickListener(v -> onInstallOfflineClicked());
         installInner.addView(installOfflineBtn, makeButtonLp(48, 8));
@@ -747,9 +743,7 @@ public final class MainActivity extends Activity {
     private void onPatchInstalledClicked() {
         if (isBuildingApk) return;
         TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
-        if (insp.status == TargetAppInspector.Status.NOT_INSTALLED
-                || insp.sourceDir.isEmpty()
-                || !new File(insp.sourceDir).canRead()) {
+        if (insp.sourceDir.isEmpty() || !new File(insp.sourceDir).canRead()) {
             showErrorDialog(Strings.installIntroTitle(lang), Strings.installNeedSourceError(lang));
             return;
         }
@@ -877,26 +871,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void onUninstallOfficialClicked() {
-        Intent intent = new Intent(Intent.ACTION_DELETE);
-        intent.setData(Uri.parse("package:" + TargetAppInspector.TARGET_PACKAGE));
-        startActivity(intent);
-    }
-
     private void onInstallOfflineClicked() {
         File outApk = LocalApkProvider.getApkFile(this);
         if (!outApk.exists() || outApk.length() == 0) {
             showErrorDialog(Strings.installIntroTitle(lang), Strings.installBuiltNone(lang));
-            return;
-        }
-        TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
-        if (insp.status == TargetAppInspector.Status.OFFICIAL_OR_UNKNOWN_BAN_RISK) {
-            new AlertDialog.Builder(this)
-                    .setTitle(Strings.banTitle(lang))
-                    .setMessage(Strings.installNeedUninstallFirst(lang))
-                    .setPositiveButton(Strings.btnUninstallOfficial(lang), (d, w) -> onUninstallOfficialClicked())
-                    .setNegativeButton(Strings.dlgCancel(lang), null)
-                    .show();
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
@@ -930,9 +908,12 @@ public final class MainActivity extends Activity {
         }
         startForegroundService(svc);
 
-        Intent launch = getPackageManager().getLaunchIntentForPackage(TargetAppInspector.TARGET_PACKAGE);
+        String targetPkg = (lastInspection != null && !lastInspection.targetPackage.isEmpty())
+                ? lastInspection.targetPackage
+                : TargetAppInspector.OFFLINE_PACKAGE;
+        Intent launch = getPackageManager().getLaunchIntentForPackage(targetPkg);
         if (launch == null) {
-            Toast.makeText(this, "Unable to open Day R package", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Unable to open " + targetPkg, Toast.LENGTH_LONG).show();
             return;
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

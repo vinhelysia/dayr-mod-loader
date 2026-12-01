@@ -19,19 +19,19 @@ No copyrighted Day R game files, `.xapk`/`.apk` assets, signing keystores, saves
    - **Offline No-GPGS Android Base Builder**: Can still pre-build `DayR_*_offline_base_signed.apk` on PC (`build-android` CLI/UI) with `ModLoader v2`, GPGS disabled, 16 KB `.so` alignment, 4-byte `resources.arsc` alignment, and consistent PKCS#12 v1+v2 signing.
 
 2. **[android-mod-manager/](android-mod-manager)** (Java Android app `DayRModManager.apk`, package `com.rebase.dayrmodloader`)
-   - **Phone-Only 1-Tap Offline Base Builder (`INSTALL BASE` tab)**: Reads Play Store Day R directly off the phone (`/data/app/...`, no root or storage permission required) — or picks any local `.xapk` / `.apk` — disables Google Play Games auth, injects compiled `ModLoader v2`, merges splits/resources with 16 KB `.so` & 4-byte `resources.arsc` alignment, and APK-v2 signs an installable Offline Base APK with a persistent per-device RSA-2048 cert.
-   - **Play Store Ban Guard (`TargetAppInspector`)**: Blocks mod/save injection if `com.gm_shaber.dayr` carries the official Play Store signing certificate (`856CD183...`), while accepting both phone-built and PC-built Offline No-GPGS APKs.
+   - **Side-by-Side Standalone Cloner (`INSTALL BASE` tab)**: Clones Play Store Day R directly off your phone (`/data/app/...`, no root or storage permission needed) — or from any `.xapk`/`.apk` — into its own **`Day R Offline`** app (`com.gm_shaber.dayr.offline`) with GPGS disabled, compiled `ModLoader v2`, 16 KB `.so` & 4-byte `resources.arsc` alignment, and a persistent per-device RSA-2048 cert. Keep and play both Play Store Day R and Day R Offline simultaneously on the same device without uninstalling!
+   - **Play Store Ban Guard (`TargetAppInspector`)**: Launches and injects mods only into **`Day R Offline`** (`com.gm_shaber.dayr.offline`) or non-official Offline builds; never injects mods or saves into an active Play Store / GPGS account.
    - **Dynamic Mod Loader + Offline Save Vault + `EN | VI` UI Toggle**: Imports `.zip`/`.json` mods, syncs over loopback (`127.0.0.1:47891`), displays runtime logs, and extracts/imports/exports/restores portable `.zip` saves compatible with PC `%APPDATA%\DayR\Documents`.
 
 ---
 
 ## Quickstart
 
-### Android (Phone-Only — No PC Needed)
-1. Install official **Day R Survival** from Google Play Store (or have a `.xapk`/`.apk` file on your phone).
+### Android (Phone-Only — Side-by-Side, No PC or Uninstall Needed)
+1. Have official **Day R Survival** installed from Google Play Store (or a `.xapk`/`.apk` file on your phone).
 2. Install **`DayRModManager.apk`** from [Releases](https://github.com/vinhelysia/dayr-mod-loader/releases) (`EN | VI` toggle is in the top-right corner).
-3. Open the **`INSTALL BASE`** tab → tap **`1-TAP PATCH INSTALLED DAY R`** (or **`BUILD FROM .XAPK / .APK...`**).
-4. Once built, tap **`1. UNINSTALL OFFICIAL DAY R`**, then **`2. INSTALL OFFLINE DAY R APK`**.
+3. Open the **`INSTALL BASE`** tab → tap **`1-TAP BUILD STANDALONE DAY R OFFLINE`** (or **`BUILD FROM .XAPK / .APK...`**).
+4. Once built, tap **`INSTALL / UPDATE DAY R OFFLINE APK`** — it installs right alongside official Play Store Day R (`Day R Offline` vs `Day R Survival`).
 5. Import your mods in **`MODS`** and tap **`SYNC & LAUNCH DAY R`**. Rebuilding is only needed when Day R releases a new game update; your persistent per-device key keeps local saves intact across updates.
 
 ### Windows PC (`DayR-Launcher.exe` & CLI)

@@ -60,36 +60,36 @@ public final class Strings {
 
     public static String targetOfflineReady(String l, String ver) {
         return isVi(l)
-                ? "BẢN OFFLINE NO-GPGS SẴN SÀNG (v" + ver + ")"
-                : "OFFLINE NO-GPGS BASE APK READY (v" + ver + ")";
+                ? "DAY R OFFLINE ĐỘC LẬP SẴN SÀNG (v" + ver + ")"
+                : "STANDALONE DAY R OFFLINE READY (v" + ver + ")";
     }
 
     public static String targetOfflineDetail(String l) {
         return isVi(l)
-                ? "Google Play Games đã tắt. Save local trên máy hoàn toàn an toàn."
-                : "Signed Offline Mod build (GPGS disabled). Local saves are safe.";
+                ? "Chạy song song với bản Play Store gốc (GPGS đã tắt). An toàn tuyệt đối, không ảnh hưởng tài khoản chính."
+                : "Runs side-by-side alongside Play Store Day R (GPGS disabled). Local saves are completely isolated.";
     }
 
     public static String targetOfficialRisk(String l, String ver) {
         return isVi(l)
-                ? "PHÁT HIỆN BẢN PLAY STORE / GPGS (NGUY CƠ BAN!)"
-                : "OFFICIAL PLAY STORE / GPGS APK DETECTED (BAN RISK!)";
+                ? "ĐÃ THẤY DAY R PLAY STORE GỐC (v" + ver + ") — CHƯA TẠO BẢN OFFLINE"
+                : "PLAY STORE DAY R DETECTED (v" + ver + ") — CLONE NOT BUILT YET";
     }
 
     public static String targetOfficialDetail(String l, String ver) {
         return isVi(l)
-                ? "Bản v" + ver + " đang cài là bản Play Store gốc. Vào tab CÀI BẢN OFFLINE để tạo & cài bản Offline 1 chạm trước!"
-                : "Installed v" + ver + " uses Google Play Games auth. Open the INSTALL BASE tab to build & install the Offline No-GPGS APK in 1 tap.";
+                ? "Không cần gỡ bản Play Store! Mở tab CÀI BẢN OFFLINE và bấm tạo bản Day R Offline chạy song song."
+                : "No need to uninstall! Open INSTALL BASE and tap 1-Tap Build to clone a side-by-side Day R Offline app.";
     }
 
     public static String targetNotInstalled(String l) {
-        return isVi(l) ? "CHƯA CÀI DAY R" : "DAY R NOT INSTALLED";
+        return isVi(l) ? "CHƯA CÀI DAY R OFFLINE" : "DAY R OFFLINE NOT INSTALLED";
     }
 
     public static String targetNotInstalledDetail(String l) {
         return isVi(l)
-                ? "Cài Day R từ Play Store hoặc chọn file .xapk/.apk trong tab CÀI BẢN OFFLINE."
-                : "Install Day R from Play Store (then patch in 1 tap), or pick a .xapk/.apk inside INSTALL BASE.";
+                ? "Cài Day R từ Play Store rồi vá 1 chạm (không cần gỡ), hoặc chọn file .xapk/.apk trong tab CÀI BẢN OFFLINE."
+                : "Install Day R from Play Store (no uninstall needed!) or pick a .xapk/.apk inside INSTALL BASE.";
     }
 
     public static String tabMods(String l) {
@@ -176,22 +176,22 @@ public final class Strings {
 
     public static String installIntroTitle(String l) {
         return isVi(l)
-                ? "TẠO BẢN OFFLINE NO-GPGS NGAY TRÊN ĐIỆN THOẠI (KHÔNG CẦN PC)"
-                : "ON-DEVICE OFFLINE NO-GPGS BUILDER (NO PC REQUIRED)";
+                ? "TẠO BẢN DAY R OFFLINE CHẠY SONG SONG (KHÔNG CẦN GỠ BẢN GỐC)"
+                : "STANDALONE DAY R OFFLINE CLONER (SIDE-BY-SIDE, NO UNINSTALL)";
     }
 
     public static String installIntroBody(String l) {
         return isVi(l)
-                ? "Tự động đọc Day R đang cài từ Play Store (hoặc file .xapk/.apk trên máy), tắt Google Play Games, chèn ModLoader v2 và ký APK ngay trên điện thoại. Chỉ cần làm 1 lần mỗi khi game có bản cập nhật mới — giữ nguyên save bằng cùng 1 chữ ký trên máy."
-                : "Reads Play Store Day R directly off your phone (or any .xapk/.apk file), disables Google Play Games auth, injects ModLoader v2, and signs an installable Offline Base APK right on-device. Same local keystore keeps your saves across updates.";
+                ? "Sao chép từ Day R Play Store đang cài (hoặc file .xapk/.apk) sang gói riêng \"Day R Offline\" (com.gm_shaber.dayr.offline), tắt Google Play Games và chèn ModLoader v2. Bạn có thể giữ & chơi cả 2 bản trên cùng 1 điện thoại!"
+                : "Clones your installed Play Store Day R (or .xapk/.apk) into a separate \"Day R Offline\" app (com.gm_shaber.dayr.offline) with GPGS disabled & ModLoader v2. Both apps install and run side-by-side on the same phone — no uninstall needed!";
     }
 
     public static String btnPatchInstalled(String l) {
-        return isVi(l) ? "1-CHẠM VÁ DAY R ĐANG CÀI" : "1-TAP PATCH INSTALLED DAY R";
+        return isVi(l) ? "1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP" : "1-TAP BUILD STANDALONE DAY R OFFLINE";
     }
 
     public static String btnBuildFromFile(String l) {
-        return isVi(l) ? "CHỌN FILE .XAPK / .APK..." : "BUILD FROM .XAPK / .APK...";
+        return isVi(l) ? "TẠO TỪ FILE .XAPK / .APK..." : "BUILD FROM .XAPK / .APK...";
     }
 
     public static String btnUninstallOfficial(String l) {
@@ -199,11 +199,11 @@ public final class Strings {
     }
 
     public static String btnInstallOffline(String l) {
-        return isVi(l) ? "2. CÀI BẢN OFFLINE ĐÃ VÁ" : "2. INSTALL OFFLINE DAY R APK";
+        return isVi(l) ? "CÀI / CẬP NHẬT DAY R OFFLINE APK" : "INSTALL / UPDATE DAY R OFFLINE APK";
     }
 
     public static String btnGoInstallTab(String l) {
-        return isVi(l) ? "TẠO BẢN OFFLINE NGAY" : "BUILD OFFLINE APK";
+        return isVi(l) ? "TẠO BẢN OFFLINE NGAY" : "BUILD STANDALONE APK";
     }
 
     public static String btnOpenInstallerSettings(String l) {
@@ -212,14 +212,14 @@ public final class Strings {
 
     public static String installBuiltNone(String l) {
         return isVi(l)
-                ? "Chưa có APK Offline trên máy. Chọn 1-CHẠM VÁ hoặc CHỌN FILE .XAPK/.APK bên dưới."
-                : "No Offline Base APK built on device yet. Use 1-Tap Patch or Build from .XAPK/.APK below.";
+                ? "Chưa có APK Day R Offline trên máy. Bấm 1-CHẠM TẠO hoặc chọn file .XAPK/.APK bên dưới."
+                : "No Standalone Day R Offline APK built yet. Tap 1-Tap Build or pick a .XAPK/.APK below.";
     }
 
     public static String installBuiltReady(String l, double mb, String shaShort) {
         return isVi(l)
-                ? String.format(Locale.US, "APK Offline đã sẵn sàng trên máy (%.1f MB, khóa %s...)", mb, shaShort)
-                : String.format(Locale.US, "Offline APK ready on device (%.1f MB, key %s...)", mb, shaShort);
+                ? String.format(Locale.US, "APK Day R Offline sẵn sàng (%.1f MB, khóa %s...)", mb, shaShort)
+                : String.format(Locale.US, "Day R Offline APK ready (%.1f MB, key %s...)", mb, shaShort);
     }
 
     public static String installStartingInstalled(String l) {
@@ -232,20 +232,18 @@ public final class Strings {
 
     public static String installDone(String l, String ver, int patched, double mb) {
         return isVi(l)
-                ? String.format(Locale.US, "Hoàn tất! Bản Offline Day R v%s (%d module đã vá, %.1f MB). Tiếp theo: bấm bước 1 để gỡ bản gốc rồi bước 2 để cài.", ver, patched, mb)
-                : String.format(Locale.US, "Done! Offline Day R v%s built (%d modules patched, %.1f MB). Next: tap step 1 to uninstall official Day R, then step 2 to install.", ver, patched, mb);
+                ? String.format(Locale.US, "Xong! Đã tạo Day R Offline v%s độc lập (%d module, %.1f MB). Bấm CÀI / CẬP NHẬT bên dưới để cài song song với bản gốc!", ver, patched, mb)
+                : String.format(Locale.US, "Done! Standalone Day R Offline v%s built (%d modules, %.1f MB). Tap INSTALL / UPDATE below — installs right alongside official Day R!", ver, patched, mb);
     }
 
     public static String installNeedSourceError(String l) {
         return isVi(l)
-                ? "Chưa cài Day R từ Play Store trên máy (hoặc máy chặn đọc gói cài). Hãy dùng nút CHỌN FILE .XAPK / .APK..."
-                : "Day R is not currently installed on this phone (or split APKs are unreadable). Use BUILD FROM .XAPK / .APK... instead.";
+                ? "Chưa cài Day R từ Play Store trên máy (hoặc máy chặn đọc gói). Hãy dùng nút TẠO TỪ FILE .XAPK / .APK..."
+                : "Official Day R is not installed on this phone (or split APKs are unreadable). Use BUILD FROM .XAPK / .APK... instead.";
     }
 
     public static String installNeedUninstallFirst(String l) {
-        return isVi(l)
-                ? "Bản Day R Play Store gốc vẫn đang cài với chữ ký khác. Hãy bấm \"1. GỠ BẢN PLAY STORE GỐC\" trước khi cài bản Offline!"
-                : "Official Play Store Day R is still installed with a different signature. Tap \"1. UNINSTALL OFFICIAL DAY R\" first!";
+        return installNeedSourceError(l);
     }
 
     public static String installUnknownSourcesPrompt(String l) {

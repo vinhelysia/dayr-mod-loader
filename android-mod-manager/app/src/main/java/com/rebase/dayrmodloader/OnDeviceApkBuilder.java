@@ -28,6 +28,10 @@ import java.util.zip.ZipInputStream;
  * and CAR patcher that creates an installable Offline No-GPGS Day R Base APK directly on Android.
  */
 public final class OnDeviceApkBuilder {
+    public static final String OFFICIAL_PACKAGE = "com.gm_shaber.dayr";
+    public static final String CLONE_PACKAGE = "com.gm_shaber.dayr.offline";
+    public static final String CLONE_APP_LABEL = "Day R Offline";
+
     public interface ProgressCallback {
         void onProgress(int pct, String message);
     }
@@ -90,7 +94,7 @@ public final class OnDeviceApkBuilder {
                     if (manEntry == null) {
                         throw new IOException("AndroidManifest.xml missing from base APK");
                     }
-                    byte[] patchedManifest = patchManifestStandalone(readEntryBytes(zBase, manEntry));
+                    byte[] patchedManifest = patchManifestStandalone(readEntryBytes(zBase, manEntry), CLONE_PACKAGE);
 
                     byte[] mergedArsc = null;
                     ZipEntry baseArscEntry = zBase.getEntry("resources.arsc");
@@ -102,7 +106,7 @@ public final class OnDeviceApkBuilder {
                                 splitArscs.add(readEntryBytes(zs, sa));
                             }
                         }
-                        mergedArsc = mergeArsc(readEntryBytes(zBase, baseArscEntry), splitArscs);
+                        mergedArsc = mergeArsc(readEntryBytes(zBase, baseArscEntry), splitArscs, CLONE_PACKAGE, CLONE_APP_LABEL);
                     }
 
                     Set<String> seen = new HashSet<>();
@@ -289,8 +293,12 @@ public final class OnDeviceApkBuilder {
         return false;
     }
 
-    // --- AXML standalone manifest patcher (ports patch_manifest_standalone) ---
+    // --- AXML standalone manifest patcher + package cloner ---
     public static byte[] patchManifestStandalone(byte[] axml) throws IOException {
+        return patchManifestStandalone(axml, null);
+    }
+
+    public static byte[] patchManifestStandalone(byte[] axml, String targetPackage) throws IOException {
         ByteBuffer bb = ByteBuffer.wrap(axml).order(ByteOrder.LITTLE_ENDIAN);
         int rtype = bb.getShort(0) & 0xFFFF;
         int rhsz = bb.getShort(2) & 0xFFFF;
@@ -299,11 +307,60 @@ public final class OnDeviceApkBuilder {
             throw new IOException("Invalid AXML header");
         }
 
-        ByteArrayOutputStream out = new ByteArrayOutputStream(axml.length);
-        out.write(axml, 0, 8);
-        List<String> strings = Collections.emptyList();
+        List<String> origStrings = Collections.emptyList();
+        int poolFlags = 0;
         int[] resIds = new int[0];
+        String origPackage = null;
         int pos = 8;
+
+        while (pos + 8 <= axml.length) {
+            int ctype = bb.getShort(pos) & 0xFFFF;
+            int hsz = bb.getShort(pos + 2) & 0xFFFF;
+            int csz = bb.getInt(pos + 4);
+            if (ctype == 0x0001) {
+                origStrings = readStringPool(axml, pos);
+                poolFlags = bb.getInt(pos + 16);
+            } else if (ctype == 0x0180) {
+                int cnt = (csz - hsz) / 4;
+                resIds = new int[cnt];
+                for (int i = 0; i < cnt; i++) {
+                    resIds[i] = bb.getInt(pos + hsz + 4 * i);
+                }
+            } else if (ctype == 0x0102) {
+                int nameIdx = bb.getInt(pos + 20);
+                String tag = nameIdx >= 0 && nameIdx < origStrings.size() ? origStrings.get(nameIdx) : "";
+                if ("manifest".equals(tag)) {
+                    int attrStart = bb.getShort(pos + 24) & 0xFFFF;
+                    int attrSz = bb.getShort(pos + 26) & 0xFFFF;
+                    int attrCnt = bb.getShort(pos + 28) & 0xFFFF;
+                    for (int i = 0; i < attrCnt; i++) {
+                        int ao = pos + 16 + attrStart + i * attrSz;
+                        int anameIdx = bb.getInt(ao + 4);
+                        String aname = anameIdx >= 0 && anameIdx < origStrings.size() ? origStrings.get(anameIdx) : "";
+                        int atype = bb.get(ao + 15) & 0xFF;
+                        int adata = bb.getInt(ao + 16);
+                        if ("package".equals(aname) && atype == 0x03 && adata >= 0 && adata < origStrings.size()) {
+                            origPackage = origStrings.get(adata);
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+            pos += csz;
+        }
+
+        boolean doClone = targetPackage != null
+                && !targetPackage.isEmpty()
+                && origPackage != null
+                && !origPackage.isEmpty()
+                && !origPackage.equals(targetPackage);
+        List<String> newStrings = new ArrayList<>(origStrings);
+        Map<String, Integer> appendedIdxByVal = new HashMap<>();
+
+        ByteArrayOutputStream chunksAfterPool = new ByteArrayOutputStream(axml.length);
+        byte[] rebuiltPool = null;
+        pos = 8;
         boolean skipNextEndMetadata = false;
 
         Set<String> stripAttrs = new HashSet<>(Arrays.asList("requiredSplitTypes", "splitTypes", "isSplitRequired"));
@@ -316,7 +373,6 @@ public final class OnDeviceApkBuilder {
 
         while (pos + 8 <= axml.length) {
             int ctype = bb.getShort(pos) & 0xFFFF;
-            int hsz = bb.getShort(pos + 2) & 0xFFFF;
             int csz = bb.getInt(pos + 4);
 
             if (skipNextEndMetadata) {
@@ -329,77 +385,160 @@ public final class OnDeviceApkBuilder {
             }
 
             if (ctype == 0x0001) {
-                strings = readStringPool(axml, pos);
-                out.write(axml, pos, csz);
-            } else if (ctype == 0x0180) {
-                int cnt = (csz - hsz) / 4;
-                resIds = new int[cnt];
-                for (int i = 0; i < cnt; i++) {
-                    resIds[i] = bb.getInt(pos + hsz + 4 * i);
+                if (!doClone) {
+                    rebuiltPool = Arrays.copyOfRange(axml, pos, pos + csz);
                 }
-                out.write(axml, pos, csz);
             } else if (ctype == 0x0102) {
                 int nameIdx = bb.getInt(pos + 20);
                 int attrStart = bb.getShort(pos + 24) & 0xFFFF;
                 int attrSz = bb.getShort(pos + 26) & 0xFFFF;
                 int attrCnt = bb.getShort(pos + 28) & 0xFFFF;
-                String tag = strings.get(nameIdx);
+                String tag = origStrings.get(nameIdx);
 
-                if ("manifest".equals(tag)) {
-                    ByteArrayOutputStream keptAttrs = new ByteArrayOutputStream();
-                    int keptCnt = 0;
-                    for (int i = 0; i < attrCnt; i++) {
-                        int ao = pos + 16 + attrStart + i * attrSz;
-                        int anameIdx = bb.getInt(ao + 4);
-                        String aname = strings.get(anameIdx);
-                        int rid = anameIdx < resIds.length ? resIds[anameIdx] : 0;
-                        if (stripAttrs.contains(aname) || stripRids.contains(rid)) {
-                            continue;
-                        }
-                        keptAttrs.write(axml, ao, attrSz);
-                        keptCnt++;
-                    }
-                    int headLen = 16 + attrStart;
-                    int tailOff = pos + headLen + attrCnt * attrSz;
-                    int tailLen = (pos + csz) - tailOff;
-                    ByteArrayOutputStream newChunk = new ByteArrayOutputStream(headLen + keptAttrs.size() + tailLen);
-                    newChunk.write(axml, pos, headLen);
-                    newChunk.write(keptAttrs.toByteArray());
-                    newChunk.write(axml, tailOff, tailLen);
-                    byte[] ncBytes = newChunk.toByteArray();
-                    ByteBuffer ncBb = ByteBuffer.wrap(ncBytes).order(ByteOrder.LITTLE_ENDIAN);
-                    ncBb.putInt(4, ncBytes.length);
-                    ncBb.putShort(28, (short) keptCnt);
-                    out.write(ncBytes);
-                } else if ("meta-data".equals(tag)) {
+                if ("meta-data".equals(tag)) {
                     boolean drop = false;
                     for (int i = 0; i < attrCnt; i++) {
                         int ao = pos + 16 + attrStart + i * attrSz;
                         int anameIdx = bb.getInt(ao + 4);
                         int atype = (bb.get(ao + 15) & 0xFF);
                         int adata = bb.getInt(ao + 16);
-                        if ("name".equals(strings.get(anameIdx)) && atype == 3 && adata >= 0 && adata < strings.size()
-                                && stripMetaNames.contains(strings.get(adata))) {
+                        if ("name".equals(origStrings.get(anameIdx)) && atype == 3 && adata >= 0 && adata < origStrings.size()
+                                && stripMetaNames.contains(origStrings.get(adata))) {
                             drop = true;
                             break;
                         }
                     }
                     if (drop) {
                         skipNextEndMetadata = true;
-                    } else {
-                        out.write(axml, pos, csz);
+                        pos += csz;
+                        continue;
                     }
-                } else {
-                    out.write(axml, pos, csz);
                 }
+
+                ByteArrayOutputStream keptAttrs = new ByteArrayOutputStream(attrCnt * attrSz);
+                int keptCnt = 0;
+                for (int i = 0; i < attrCnt; i++) {
+                    int ao = pos + 16 + attrStart + i * attrSz;
+                    int anameIdx = bb.getInt(ao + 4);
+                    String aname = origStrings.get(anameIdx);
+                    int rid = anameIdx < resIds.length ? resIds[anameIdx] : 0;
+                    if ("manifest".equals(tag) && (stripAttrs.contains(aname) || stripRids.contains(rid))) {
+                        continue;
+                    }
+                    byte[] attrBytes = Arrays.copyOfRange(axml, ao, ao + attrSz);
+                    if (doClone && attrSz >= 20) {
+                        ByteBuffer ab = ByteBuffer.wrap(attrBytes).order(ByteOrder.LITTLE_ENDIAN);
+                        int atype = ab.get(15) & 0xFF;
+                        int adata = ab.getInt(16);
+                        if (atype == 0x03 && adata >= 0 && adata < origStrings.size()) {
+                            String curVal = origStrings.get(adata);
+                            String nextVal = rewriteManifestAttrValue(tag, aname, rid, curVal, origPackage, targetPackage);
+                            if (nextVal != null && !nextVal.equals(curVal)) {
+                                Integer nIdx = appendedIdxByVal.get(nextVal);
+                                if (nIdx == null) {
+                                    nIdx = newStrings.size();
+                                    newStrings.add(nextVal);
+                                    appendedIdxByVal.put(nextVal, nIdx);
+                                }
+                                if (ab.getInt(8) != -1) {
+                                    ab.putInt(8, nIdx);
+                                }
+                                ab.putInt(16, nIdx);
+                            }
+                        }
+                    }
+                    keptAttrs.write(attrBytes);
+                    keptCnt++;
+                }
+
+                int headLen = 16 + attrStart;
+                int tailOff = pos + headLen + attrCnt * attrSz;
+                int tailLen = (pos + csz) - tailOff;
+                ByteArrayOutputStream newChunk = new ByteArrayOutputStream(headLen + keptAttrs.size() + tailLen);
+                newChunk.write(axml, pos, headLen);
+                newChunk.write(keptAttrs.toByteArray());
+                newChunk.write(axml, tailOff, tailLen);
+                byte[] ncBytes = newChunk.toByteArray();
+                ByteBuffer ncBb = ByteBuffer.wrap(ncBytes).order(ByteOrder.LITTLE_ENDIAN);
+                ncBb.putInt(4, ncBytes.length);
+                ncBb.putShort(28, (short) keptCnt);
+                chunksAfterPool.write(ncBytes);
             } else {
-                out.write(axml, pos, csz);
+                chunksAfterPool.write(axml, pos, csz);
             }
             pos += csz;
         }
-        byte[] result = out.toByteArray();
+
+        if (doClone) {
+            rebuiltPool = serializeResStringPool(newStrings, poolFlags & ~0x01);
+        }
+        if (rebuiltPool == null) {
+            throw new IOException("AXML string pool missing");
+        }
+
+        byte[] rest = chunksAfterPool.toByteArray();
+        byte[] result = new byte[8 + rebuiltPool.length + rest.length];
+        System.arraycopy(axml, 0, result, 0, 8);
+        System.arraycopy(rebuiltPool, 0, result, 8, rebuiltPool.length);
+        System.arraycopy(rest, 0, result, 8 + rebuiltPool.length, rest.length);
         ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).putInt(4, result.length);
         return result;
+    }
+
+    private static String rewriteManifestAttrValue(
+            String tag,
+            String aname,
+            int rid,
+            String val,
+            String origPackage,
+            String targetPackage
+    ) {
+        if ("manifest".equals(tag) && "package".equals(aname)) {
+            return targetPackage;
+        }
+        if ("application".equals(tag) || "activity".equals(tag) || "activity-alias".equals(tag)
+                || "service".equals(tag) || "receiver".equals(tag) || "provider".equals(tag)) {
+            if ((rid == 0x01010003 || "name".equals(aname)) && val.startsWith(".")) {
+                return origPackage + val;
+            }
+            if ("activity-alias".equals(tag) && (rid == 0x01010402 || "targetActivity".equals(aname))
+                    && val.startsWith(".")) {
+                return origPackage + val;
+            }
+            if ("provider".equals(tag) && (rid == 0x01010018 || "authorities".equals(aname))) {
+                String[] parts = val.split(";");
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < parts.length; i++) {
+                    if (i > 0) sb.append(';');
+                    String p = parts[i].trim();
+                    if (p.contains(origPackage)) {
+                        sb.append(p.replace(origPackage, targetPackage));
+                    } else if (!p.isEmpty()) {
+                        sb.append(targetPackage).append('.').append(p);
+                    }
+                }
+                return sb.toString();
+            }
+            return null;
+        }
+        if (("permission".equals(tag) || "uses-permission".equals(tag)
+                || "uses-permission-sdk-23".equals(tag) || "permission-tree".equals(tag)
+                || "permission-group".equals(tag))
+                && (rid == 0x01010003 || "name".equals(aname))) {
+            if (val.equals(origPackage)) {
+                return targetPackage;
+            }
+            if (val.startsWith(origPackage + ".")) {
+                return targetPackage + val.substring(origPackage.length());
+            }
+            return null;
+        }
+        if ("data".equals(tag) && (rid == 0x01010028 || "host".equals(aname))) {
+            if (val.equals(origPackage) || val.endsWith("." + origPackage) || val.startsWith(origPackage + ".")) {
+                return val.replace(origPackage, targetPackage);
+            }
+        }
+        return null;
     }
 
     private static List<String> readStringPool(byte[] buf, int pos) {
@@ -492,11 +631,30 @@ public final class OnDeviceApkBuilder {
     }
 
     public static byte[] mergeArsc(byte[] baseArsc, List<byte[]> splitArscs) throws IOException {
-        if (splitArscs == null || splitArscs.isEmpty()) {
+        return mergeArsc(baseArsc, splitArscs, null, null);
+    }
+
+    public static byte[] mergeArsc(
+            byte[] baseArsc,
+            List<byte[]> splitArscs,
+            String targetPackage,
+            String targetAppLabel
+    ) throws IOException {
+        boolean hasSplits = splitArscs != null && !splitArscs.isEmpty();
+        boolean hasClone = (targetPackage != null && !targetPackage.isEmpty())
+                || (targetAppLabel != null && !targetAppLabel.isEmpty());
+        if (!hasSplits && !hasClone) {
             return baseArsc;
         }
         ParsedArsc base = parseArscPackage(baseArsc);
         List<String> baseG = new ArrayList<>(base.gstrs);
+        if (targetAppLabel != null && !targetAppLabel.isEmpty()) {
+            for (int i = 0; i < baseG.size(); i++) {
+                if ("Day R Survival".equals(baseG.get(i))) {
+                    baseG.set(i, targetAppLabel);
+                }
+            }
+        }
         List<String> baseK = new ArrayList<>(base.kstrs);
         Map<String, Integer> gMap = new HashMap<>(baseG.size() * 2);
         for (int i = 0; i < baseG.size(); i++) gMap.put(baseG.get(i), i);
@@ -518,7 +676,8 @@ public final class OnDeviceApkBuilder {
             }
         }
 
-        for (byte[] spBytes : splitArscs) {
+        if (splitArscs != null) {
+            for (byte[] spBytes : splitArscs) {
             ParsedArsc sp = parseArscPackage(spBytes);
             int[] gRemap = new int[sp.gstrs.size()];
             for (int i = 0; i < sp.gstrs.size(); i++) gRemap[i] = getOrAdd(baseG, gMap, sp.gstrs.get(i));
@@ -594,8 +753,9 @@ public final class OnDeviceApkBuilder {
                 }
             }
         }
+        }
 
-        byte[] newGpool = serializeResStringPool(baseG, base.gflags);
+        byte[] newGpool = serializeResStringPool(baseG, base.gflags & ~0x01);
         byte[] newKpool = serializeResStringPool(baseK, base.kflags);
 
         ByteArrayOutputStream pkgBody = new ByteArrayOutputStream();
@@ -605,6 +765,14 @@ public final class OnDeviceApkBuilder {
         byte[] pkgBodyBytes = pkgBody.toByteArray();
 
         byte[] pkgHdr = base.pkgHdr.clone();
+        if (targetPackage != null && !targetPackage.isEmpty() && pkgHdr.length >= 268) {
+            byte[] pkgNameU16 = targetPackage.getBytes(StandardCharsets.UTF_16LE);
+            if (pkgNameU16.length > 254) {
+                throw new IOException("Target package name exceeds ARSC 127-char limit: " + targetPackage);
+            }
+            Arrays.fill(pkgHdr, 12, 268, (byte) 0);
+            System.arraycopy(pkgNameU16, 0, pkgHdr, 12, pkgNameU16.length);
+        }
         int pkgTotal = pkgHdr.length + pkgBodyBytes.length;
         ByteBuffer.wrap(pkgHdr).order(ByteOrder.LITTLE_ENDIAN).putInt(4, pkgTotal);
 
@@ -658,17 +826,26 @@ public final class OnDeviceApkBuilder {
     }
 
     private static byte[] serializeResStringPool(List<String> strs, int flags) throws IOException {
+        boolean utf8 = (flags & 0x100) != 0;
         int[] offs = new int[strs.size()];
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         for (int i = 0; i < strs.size(); i++) {
             offs[i] = data.size();
             String s = strs.get(i);
-            byte[] u8 = s.getBytes(StandardCharsets.UTF_8);
-            int u16Len = s.getBytes(StandardCharsets.UTF_16LE).length / 2;
-            writeEncLenUtf8(data, u16Len);
-            writeEncLenUtf8(data, u8.length);
-            data.write(u8);
-            data.write(0);
+            byte[] u16 = s.getBytes(StandardCharsets.UTF_16LE);
+            int u16Len = u16.length / 2;
+            if (utf8) {
+                byte[] u8 = s.getBytes(StandardCharsets.UTF_8);
+                writeEncLenUtf8(data, u16Len);
+                writeEncLenUtf8(data, u8.length);
+                data.write(u8);
+                data.write(0);
+            } else {
+                writeEncLenUtf16(data, u16Len);
+                data.write(u16);
+                data.write(0);
+                data.write(0);
+            }
         }
         while (data.size() % 4 != 0) data.write(0);
         int hsz = 28;
@@ -691,6 +868,19 @@ public final class OnDeviceApkBuilder {
         out.write(hdr);
         out.write(data.toByteArray());
         return out.toByteArray();
+    }
+
+    private static void writeEncLenUtf16(ByteArrayOutputStream bos, int n) {
+        if (n < 0x8000) {
+            bos.write(n & 0xFF);
+            bos.write((n >>> 8) & 0xFF);
+        } else {
+            int hi = ((n >>> 16) & 0x7FFF) | 0x8000;
+            bos.write(hi & 0xFF);
+            bos.write((hi >>> 8) & 0xFF);
+            bos.write(n & 0xFF);
+            bos.write((n >>> 8) & 0xFF);
+        }
     }
 
     private static void writeEncLenUtf8(ByteArrayOutputStream bos, int n) {
