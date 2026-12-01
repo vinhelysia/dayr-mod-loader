@@ -8,10 +8,13 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.os.Build;
 
+import java.io.File;
 import java.security.MessageDigest;
+import java.util.zip.ZipFile;
 
 public final class TargetAppInspector {
     public static final String OFFICIAL_PACKAGE = "com.gm_shaber.dayr";
+    public static final String OFFICIAL_PREMIUM_PACKAGE = "com.gm_shaber.dayrpremium";
     public static final String OFFLINE_PACKAGE = "com.gm_shaber.dayr.offline";
     public static final String TARGET_PACKAGE = OFFLINE_PACKAGE;
     public static final String OFFICIAL_TLT_CERT_SHA256 =
@@ -132,16 +135,48 @@ public final class TargetAppInspector {
         }
     }
 
+    private static boolean hasModloaderMarker(String sourceDir) {
+        if (sourceDir == null || sourceDir.isEmpty()) {
+            return false;
+        }
+        File apk = new File(sourceDir);
+        if (!apk.isFile() || !apk.canRead()) {
+            return false;
+        }
+        try (ZipFile zf = new ZipFile(apk)) {
+            return zf.getEntry("assets/mods/mod_index.json") != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static InspectionResult inspect(Context context) {
         PackageManager pm = context.getPackageManager();
-        PkgSnapshot official = queryPackage(pm, OFFICIAL_PACKAGE);
+        PkgSnapshot officialFree = queryPackage(pm, OFFICIAL_PACKAGE);
+        PkgSnapshot officialPremium = queryPackage(pm, OFFICIAL_PREMIUM_PACKAGE);
         PkgSnapshot clone = queryPackage(pm, OFFLINE_PACKAGE);
 
-        String bestSourceDir = official.installed && !official.sourceDir.isEmpty()
-                ? official.sourceDir
+        PkgSnapshot officialSource = null;
+        String officialSourceLabelVersion = "";
+        if (officialPremium.installed && !officialPremium.sourceDir.isEmpty()) {
+            officialSource = officialPremium;
+            officialSourceLabelVersion = officialPremium.versionName + " (Premium)";
+        } else if (officialFree.installed && !officialFree.sourceDir.isEmpty()) {
+            officialSource = officialFree;
+            officialSourceLabelVersion = officialFree.versionName;
+        } else if (officialPremium.installed) {
+            officialSource = officialPremium;
+            officialSourceLabelVersion = officialPremium.versionName + " (Premium)";
+        } else if (officialFree.installed) {
+            officialSource = officialFree;
+            officialSourceLabelVersion = officialFree.versionName;
+        }
+
+        String bestSourceDir = (officialSource != null && !officialSource.sourceDir.isEmpty())
+                ? officialSource.sourceDir
                 : clone.sourceDir;
-        String[] bestSplitDirs = official.installed && !official.sourceDir.isEmpty()
-                ? official.splitSourceDirs
+        String[] bestSplitDirs = (officialSource != null && !officialSource.sourceDir.isEmpty())
+                ? officialSource.splitSourceDirs
                 : clone.splitSourceDirs;
 
         if (clone.installed) {
@@ -152,30 +187,47 @@ public final class TargetAppInspector {
                     clone.certSha256,
                     bestSourceDir,
                     bestSplitDirs,
-                    official.installed,
-                    official.versionName);
+                    officialSource != null,
+                    officialSourceLabelVersion);
         }
-        if (official.installed && !official.isOfficialCert && !official.certSha256.isEmpty()) {
+        if (officialPremium.installed
+                && !officialPremium.isOfficialCert
+                && !officialPremium.certSha256.isEmpty()
+                && hasModloaderMarker(officialPremium.sourceDir)) {
             return new InspectionResult(
                     Status.OFFLINE_BASE_OK,
-                    OFFICIAL_PACKAGE,
-                    official.versionName,
-                    official.certSha256,
-                    official.sourceDir,
-                    official.splitSourceDirs,
+                    OFFICIAL_PREMIUM_PACKAGE,
+                    officialPremium.versionName + " (Premium)",
+                    officialPremium.certSha256,
+                    officialPremium.sourceDir,
+                    officialPremium.splitSourceDirs,
                     false,
                     "");
         }
-        if (official.installed) {
+        if (officialFree.installed
+                && !officialFree.isOfficialCert
+                && !officialFree.certSha256.isEmpty()
+                && hasModloaderMarker(officialFree.sourceDir)) {
+            return new InspectionResult(
+                    Status.OFFLINE_BASE_OK,
+                    OFFICIAL_PACKAGE,
+                    officialFree.versionName,
+                    officialFree.certSha256,
+                    officialFree.sourceDir,
+                    officialFree.splitSourceDirs,
+                    false,
+                    "");
+        }
+        if (officialSource != null) {
             return new InspectionResult(
                     Status.OFFICIAL_OR_UNKNOWN_BAN_RISK,
                     "",
-                    official.versionName,
-                    official.certSha256,
-                    official.sourceDir,
-                    official.splitSourceDirs,
+                    officialSourceLabelVersion,
+                    officialSource.certSha256,
+                    officialSource.sourceDir,
+                    officialSource.splitSourceDirs,
                     true,
-                    official.versionName);
+                    officialSourceLabelVersion);
         }
         return new InspectionResult(Status.NOT_INSTALLED, "", "", "", "", null, false, "");
     }

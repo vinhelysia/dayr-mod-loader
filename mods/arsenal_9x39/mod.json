@@ -1,0 +1,9 @@
+{
+  "id": "arsenal_9x39",
+  "name": "9x39mm Spec-Ops Arsenal (AS Val / VSS / SR-3M)",
+  "version": "1.2.0",
+  "author": "VinhElysia & REBASE",
+  "game_version": "1.920.1.2+",
+  "description": "Adds the 9x39mm SP-6 armor-piercing caliber (custom icons, craft/reload recipes, world & lootbox drops) and three Russian special-forces rifles (AS Val, VSS Vintorez 9x39, SR-3M Vikhr) with custom silhouettes, Tarkov gunfire audio, combat traits, plus Caps Shop (Battle tab) & Settlement Trader stock.",
+  "entry": "init.lua"
+}

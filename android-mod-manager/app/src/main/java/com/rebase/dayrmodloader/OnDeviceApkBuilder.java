@@ -29,6 +29,7 @@ import java.util.zip.ZipInputStream;
  */
 public final class OnDeviceApkBuilder {
     public static final String OFFICIAL_PACKAGE = "com.gm_shaber.dayr";
+    public static final String OFFICIAL_PREMIUM_PACKAGE = "com.gm_shaber.dayrpremium";
     public static final String CLONE_PACKAGE = "com.gm_shaber.dayr.offline";
     public static final String CLONE_APP_LABEL = "Day R Offline";
 
@@ -166,18 +167,21 @@ public final class OnDeviceApkBuilder {
         stage.mkdirs();
         try {
             cb.onProgress(4, "Scanning package archive...");
-            boolean isXapk = false;
             try (ZipFile zf = new ZipFile(sourceFile)) {
-                if (zf.getEntry("com.gm_shaber.dayr.apk") != null) {
-                    isXapk = true;
+                String baseEntryName = null;
+                for (String candidate : new String[]{"com.gm_shaber.dayrpremium.apk", "com.gm_shaber.dayr.apk", "base.apk"}) {
+                    if (zf.getEntry(candidate) != null) {
+                        baseEntryName = candidate;
+                        break;
+                    }
                 }
-                if (!isXapk) {
+                if (baseEntryName == null) {
                     return buildFromApkList(sourceFile, Collections.emptyList(), modloaderLu, mainNoGpgsLu, workDir, outSignedApk, signingMaterial, cb);
                 }
 
                 // Extract base APK + matching splits from XAPK cleanly
                 List<String> want = new ArrayList<>();
-                want.add("com.gm_shaber.dayr.apk");
+                want.add(baseEntryName);
                 String abiSplit = pickBestAbiSplit(zf, preferredAbis);
                 if (abiSplit != null) want.add(abiSplit);
                 if (zf.getEntry("config.en.apk") != null) want.add("config.en.apk");
@@ -196,14 +200,14 @@ public final class OnDeviceApkBuilder {
                         int n;
                         while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
                     }
-                    if ("com.gm_shaber.dayr.apk".equals(entryName)) {
+                    if (baseEntryName.equals(entryName)) {
                         baseApk = dst;
                     } else {
                         splits.add(dst);
                     }
                 }
                 if (baseApk == null) {
-                    throw new IOException("com.gm_shaber.dayr.apk missing inside XAPK");
+                    throw new IOException(baseEntryName + " missing inside XAPK");
                 }
                 return buildFromApkList(baseApk, splits, modloaderLu, mainNoGpgsLu, workDir, outSignedApk, signingMaterial, cb);
             }
@@ -650,7 +654,8 @@ public final class OnDeviceApkBuilder {
         List<String> baseG = new ArrayList<>(base.gstrs);
         if (targetAppLabel != null && !targetAppLabel.isEmpty()) {
             for (int i = 0; i < baseG.size(); i++) {
-                if ("Day R Survival".equals(baseG.get(i))) {
+                String g = baseG.get(i);
+                if ("Day R Survival".equals(g) || "Day R Premium".equals(g)) {
                     baseG.set(i, targetAppLabel);
                 }
             }

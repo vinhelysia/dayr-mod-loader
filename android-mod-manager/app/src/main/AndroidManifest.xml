@@ -10,6 +10,7 @@
 
     <queries>
         <package android:name="com.gm_shaber.dayr" />
+        <package android:name="com.gm_shaber.dayrpremium" />
         <package android:name="com.gm_shaber.dayr.offline" />
     </queries>
 
