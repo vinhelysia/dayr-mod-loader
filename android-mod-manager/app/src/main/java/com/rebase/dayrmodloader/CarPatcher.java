@@ -1,0 +1,629 @@
+package com.rebase.dayrmodloader;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Pure-Java Solar2D CAR v1 parser/writer + 32-bit Lua 5.1 bytecode patcher.
+ * Applies signature-based Offline No-GPGS & ModLoader v2 injection on-device.
+ */
+public final class CarPatcher {
+    private static final byte[] LUA51_HDR_32 = new byte[]{
+            0x1B, 'L', 'u', 'a', 0x51, 0x00, 0x01, 0x04, 0x04, 0x04, 0x08, 0x00
+    };
+
+    private static final int OP_MOVE = 0;
+    private static final int OP_LOADK = 1;
+    private static final int OP_LOADBOOL = 2;
+    private static final int OP_GETUPVAL = 4;
+    private static final int OP_GETGLOBAL = 5;
+    private static final int OP_SETGLOBAL = 7;
+    private static final int OP_SETTABLE = 9;
+    private static final int OP_NEWTABLE = 10;
+    private static final int OP_JMP = 22;
+    private static final int OP_TEST = 26;
+    private static final int OP_RETURN = 30;
+
+    public static final class PatchResult {
+        public final byte[] patchedCar;
+        public final String gameVersion;
+        public final int modulesPatched;
+
+        public PatchResult(byte[] patchedCar, String gameVersion, int modulesPatched) {
+            this.patchedCar = patchedCar;
+            this.gameVersion = gameVersion;
+            this.modulesPatched = modulesPatched;
+        }
+    }
+
+    static final class CarArchive {
+        final int version;
+        final List<String> names = new ArrayList<>();
+        final Map<String, byte[]> map = new LinkedHashMap<>();
+        byte[] trailer;
+
+        CarArchive(int version, byte[] trailer) {
+            this.version = version;
+            this.trailer = trailer;
+        }
+
+        static CarArchive parse(byte[] raw) throws IOException {
+            if (raw.length < 16 || raw[0] != 'r' || raw[1] != 'a' || raw[2] != 'c' || raw[3] != 0x01) {
+                throw new IOException("Invalid Solar2D resource.car header");
+            }
+            ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+            int ver = bb.getInt(4);
+            int idxSize = bb.getInt(8);
+            int count = bb.getInt(12);
+            int pos = 16;
+            long maxEnd = 16L + idxSize;
+
+            List<String> entryNames = new ArrayList<>(count);
+            List<Integer> dataOffsets = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                int tag = bb.getInt(pos);
+                if (tag != 1) {
+                    throw new IOException("Unexpected CAR index tag " + tag + " at " + pos);
+                }
+                int dataOff = bb.getInt(pos + 4);
+                int nameLen = bb.getInt(pos + 8);
+                pos += 12;
+                String name = new String(raw, pos, nameLen, StandardCharsets.UTF_8);
+                pos += ((nameLen + 4) & ~3);
+                entryNames.add(name);
+                dataOffsets.add(dataOff);
+            }
+
+            CarArchive car = new CarArchive(ver, new byte[0]);
+            long highestEnd = pos;
+            for (int i = 0; i < count; i++) {
+                int off = dataOffsets.get(i);
+                int dtag = bb.getInt(off);
+                if (dtag != 2) {
+                    throw new IOException("Unexpected CAR data tag " + dtag + " for " + entryNames.get(i));
+                }
+                int blockLen = bb.getInt(off + 4);
+                int payloadLen = bb.getInt(off + 8);
+                byte[] payload = Arrays.copyOfRange(raw, off + 12, off + 12 + payloadLen);
+                car.names.add(entryNames.get(i));
+                car.map.put(entryNames.get(i), payload);
+                long blockEnd = (long) off + 8L + (long) blockLen;
+                if (blockEnd > highestEnd) {
+                    highestEnd = blockEnd;
+                }
+            }
+            if (highestEnd < raw.length) {
+                car.trailer = Arrays.copyOfRange(raw, (int) highestEnd, raw.length);
+            }
+            return car;
+        }
+
+        void upsert(String name, byte[] data) {
+            if (!map.containsKey(name)) {
+                names.add(name);
+            }
+            map.put(name, data);
+        }
+
+        byte[] serialize() throws IOException {
+            int count = names.size();
+            int indexBytes = 4; // count field fits inside idxSize? Wait: match CAR header layout!
+            int dirSize = 0;
+            List<byte[]> nameBytesList = new ArrayList<>(count);
+            for (String n : names) {
+                byte[] nb = n.getBytes(StandardCharsets.UTF_8);
+                nameBytesList.add(nb);
+                dirSize += 12 + ((nb.length + 4) & ~3);
+            }
+            // In Solar2D CAR v1: header[8..12] is (dirSize + 4) when pos starts at 16 -> first dataOff = 16 + dirSize?
+            // Wait: verify from original offset delta cleanly below; standard Solar2D puts data starting at 16 + dirSize (+4 for end tag if any, no: exact header[8] = dirSize + 4? Let's match exact!).
+            int firstDataOff = 16 + dirSize;
+            int totalData = 0;
+            for (String n : names) {
+                int len = map.get(n).length;
+                int dlenUnaligned = 4 + len;
+                int dlenAligned = (dlenUnaligned + 3) & ~3;
+                totalData += 8 + dlenAligned;
+            }
+            byte[] out = new byte[firstDataOff + totalData + trailer.length];
+            ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+            out[0] = 'r';
+            out[1] = 'a';
+            out[2] = 'c';
+            out[3] = 0x01;
+            bb.putInt(4, version);
+            bb.putInt(8, dirSize + 4);
+            bb.putInt(12, count);
+
+            int dirPos = 16;
+            int dataPos = firstDataOff;
+            for (int i = 0; i < count; i++) {
+                String n = names.get(i);
+                byte[] nb = nameBytesList.get(i);
+                byte[] payload = map.get(n);
+                int dlenUnaligned = 4 + payload.length;
+                int dlenAligned = (dlenUnaligned + 3) & ~3;
+
+                bb.putInt(dirPos, 1);
+                bb.putInt(dirPos + 4, dataPos);
+                bb.putInt(dirPos + 8, nb.length);
+                System.arraycopy(nb, 0, out, dirPos + 12, nb.length);
+                dirPos += 12 + ((nb.length + 4) & ~3);
+
+                bb.putInt(dataPos, 2);
+                bb.putInt(dataPos + 4, dlenAligned);
+                bb.putInt(dataPos + 8, payload.length);
+                System.arraycopy(payload, 0, out, dataPos + 12, payload.length);
+                dataPos += 8 + dlenAligned;
+            }
+            if (trailer.length > 0) {
+                System.arraycopy(trailer, 0, out, dataPos, trailer.length);
+            }
+            return out;
+        }
+    }
+
+    // --- Minimal 32-bit Lua 5.1 bytecode AST ---
+    private static final class LuaConst {
+        final int type; // 0=nil, 1=bool, 3=number, 4=str
+        final boolean bVal;
+        final double dVal;
+        final String sVal;
+        final byte[] rawStrBytes; // preserve exact non-UTF8/NUL bytes if any
+
+        LuaConst(int type, boolean bVal, double dVal, String sVal, byte[] rawStrBytes) {
+            this.type = type;
+            this.bVal = bVal;
+            this.dVal = dVal;
+            this.sVal = sVal;
+            this.rawStrBytes = rawStrBytes;
+        }
+
+        String asStr() {
+            return type == 4 ? sVal : null;
+        }
+    }
+
+    private static final class LuaProto {
+        byte[] sourceBytes;
+        int lineDefined;
+        int lastLineDefined;
+        int nups;
+        int numParams;
+        int isVararg;
+        int maxStackSize;
+        int[] code;
+        List<LuaConst> consts = new ArrayList<>();
+        List<LuaProto> protos = new ArrayList<>();
+        int[] lineinfo;
+        byte[][] localNames;
+        int[] localStarts;
+        int[] localEnds;
+        byte[][] upvalueNames;
+
+        boolean hasStr(String s) {
+            for (LuaConst c : consts) {
+                if (s.equals(c.asStr())) return true;
+            }
+            return false;
+        }
+
+        int findStrConst(String s) {
+            for (int i = 0; i < consts.size(); i++) {
+                if (s.equals(consts.get(i).asStr())) return i;
+            }
+            return -1;
+        }
+    }
+
+    private static final class LuaChunk {
+        final byte[] header;
+        final LuaProto proto;
+
+        LuaChunk(byte[] header, LuaProto proto) {
+            this.header = header;
+            this.proto = proto;
+        }
+
+        static LuaChunk parse(byte[] raw) throws IOException {
+            if (raw.length < 12 || raw[0] != 0x1B || raw[1] != 'L' || raw[2] != 'u' || raw[3] != 'a' || raw[4] != 0x51) {
+                throw new IOException("Not a Lua 5.1 bytecode chunk");
+            }
+            byte[] hdr = Arrays.copyOfRange(raw, 0, 12);
+            int szT = hdr[8] & 0xFF;
+            if (szT != 4 && szT != 8) {
+                throw new IOException("Unsupported Lua size_t: " + szT);
+            }
+            ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+            bb.position(12);
+            LuaProto root = readProto(bb, szT);
+            return new LuaChunk(hdr, root);
+        }
+
+        byte[] serialize() throws IOException {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(1024);
+            bos.write(header);
+            int szT = header[8] & 0xFF;
+            writeProto(bos, proto, szT);
+            return bos.toByteArray();
+        }
+    }
+
+    private static byte[] readLuaStr(ByteBuffer bb, int szT) {
+        long len = (szT == 4) ? (bb.getInt() & 0xFFFFFFFFL) : bb.getLong();
+        if (len == 0) {
+            return new byte[0];
+        }
+        byte[] raw = new byte[(int) len];
+        bb.get(raw);
+        return raw;
+    }
+
+    private static void writeLuaStr(ByteArrayOutputStream bos, byte[] rawWithNull, int szT) throws IOException {
+        writeSizeT(bos, rawWithNull.length, szT);
+        if (rawWithNull.length > 0) {
+            bos.write(rawWithNull);
+        }
+    }
+
+    private static void writeSizeT(ByteArrayOutputStream bos, long v, int szT) throws IOException {
+        byte[] b = new byte[szT];
+        ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        if (szT == 4) {
+            ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).putInt((int) v);
+        } else {
+            ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).putLong(v);
+        }
+        bos.write(b);
+    }
+
+    private static void writeInt(ByteArrayOutputStream bos, int v) throws IOException {
+        byte[] b = new byte[4];
+        ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).putInt(v);
+        bos.write(b);
+    }
+
+    private static void writeDouble(ByteArrayOutputStream bos, double d) throws IOException {
+        byte[] b = new byte[8];
+        ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).putDouble(d);
+        bos.write(b);
+    }
+
+    private static LuaProto readProto(ByteBuffer bb, int szT) throws IOException {
+        LuaProto p = new LuaProto();
+        p.sourceBytes = readLuaStr(bb, szT);
+        p.lineDefined = bb.getInt();
+        p.lastLineDefined = bb.getInt();
+        p.nups = bb.get() & 0xFF;
+        p.numParams = bb.get() & 0xFF;
+        p.isVararg = bb.get() & 0xFF;
+        p.maxStackSize = bb.get() & 0xFF;
+
+        int nCode = bb.getInt();
+        p.code = new int[nCode];
+        for (int i = 0; i < nCode; i++) {
+            p.code[i] = bb.getInt();
+        }
+
+        int nConsts = bb.getInt();
+        for (int i = 0; i < nConsts; i++) {
+            int t = bb.get() & 0xFF;
+            if (t == 0) {
+                p.consts.add(new LuaConst(0, false, 0.0, null, null));
+            } else if (t == 1) {
+                p.consts.add(new LuaConst(1, bb.get() != 0, 0.0, null, null));
+            } else if (t == 3) {
+                p.consts.add(new LuaConst(3, false, bb.getDouble(), null, null));
+            } else if (t == 4) {
+                byte[] sb = readLuaStr(bb, szT);
+                String s = sb.length > 0 ? new String(sb, 0, sb.length - 1, StandardCharsets.UTF_8) : "";
+                p.consts.add(new LuaConst(4, false, 0.0, s, sb));
+            } else {
+                throw new IOException("Unsupported Lua constant type " + t);
+            }
+        }
+
+        int nProtos = bb.getInt();
+        for (int i = 0; i < nProtos; i++) {
+            p.protos.add(readProto(bb, szT));
+        }
+
+        int nLines = bb.getInt();
+        p.lineinfo = new int[nLines];
+        for (int i = 0; i < nLines; i++) {
+            p.lineinfo[i] = bb.getInt();
+        }
+
+        int nLoc = bb.getInt();
+        p.localNames = new byte[nLoc][];
+        p.localStarts = new int[nLoc];
+        p.localEnds = new int[nLoc];
+        for (int i = 0; i < nLoc; i++) {
+            p.localNames[i] = readLuaStr(bb, szT);
+            p.localStarts[i] = bb.getInt();
+            p.localEnds[i] = bb.getInt();
+        }
+
+        int nUps = bb.getInt();
+        p.upvalueNames = new byte[nUps][];
+        for (int i = 0; i < nUps; i++) {
+            p.upvalueNames[i] = readLuaStr(bb, szT);
+        }
+        return p;
+    }
+
+    private static void writeProto(ByteArrayOutputStream bos, LuaProto p, int szT) throws IOException {
+        writeLuaStr(bos, p.sourceBytes, szT);
+        writeInt(bos, p.lineDefined);
+        writeInt(bos, p.lastLineDefined);
+        bos.write(p.nups);
+        bos.write(p.numParams);
+        bos.write(p.isVararg);
+        bos.write(p.maxStackSize);
+
+        writeInt(bos, p.code.length);
+        for (int ins : p.code) {
+            writeInt(bos, ins);
+        }
+
+        writeInt(bos, p.consts.size());
+        for (LuaConst c : p.consts) {
+            bos.write(c.type);
+            if (c.type == 1) {
+                bos.write(c.bVal ? 1 : 0);
+            } else if (c.type == 3) {
+                writeDouble(bos, c.dVal);
+            } else if (c.type == 4) {
+                writeLuaStr(bos, c.rawStrBytes, szT);
+            }
+        }
+
+        writeInt(bos, p.protos.size());
+        for (LuaProto sub : p.protos) {
+            writeProto(bos, sub, szT);
+        }
+
+        writeInt(bos, p.lineinfo.length);
+        for (int ln : p.lineinfo) {
+            writeInt(bos, ln);
+        }
+
+        writeInt(bos, p.localNames.length);
+        for (int i = 0; i < p.localNames.length; i++) {
+            writeLuaStr(bos, p.localNames[i], szT);
+            writeInt(bos, p.localStarts[i]);
+            writeInt(bos, p.localEnds[i]);
+        }
+
+        writeInt(bos, p.upvalueNames.length);
+        for (byte[] un : p.upvalueNames) {
+            writeLuaStr(bos, un, szT);
+        }
+    }
+
+    // --- Instruction helpers ---
+    private static int opcode(int i) { return i & 0x3F; }
+    private static int opA(int i) { return (i >>> 6) & 0xFF; }
+    private static int opB(int i) { return (i >>> 23) & 0x1FF; }
+    private static int opBx(int i) { return (i >>> 14) & 0x3FFFF; }
+    private static int encABC(int op, int a, int b, int c) {
+        return (op & 0x3F) | ((a & 0xFF) << 6) | ((c & 0x1FF) << 14) | ((b & 0x1FF) << 23);
+    }
+    private static int encABx(int op, int a, int bx) {
+        return (op & 0x3F) | ((a & 0xFF) << 6) | ((bx & 0x3FFFF) << 14);
+    }
+    private static int encAsBx(int op, int a, int sbx) {
+        return encABx(op, a, sbx + 131071);
+    }
+
+    private interface ProtoPredicate {
+        boolean test(LuaProto p);
+    }
+
+    private static LuaProto findSubProto(LuaProto root, ProtoPredicate pred) {
+        for (LuaProto sub : root.protos) {
+            if (pred.test(sub)) return sub;
+            LuaProto deep = findSubProto(sub, pred);
+            if (deep != null) return deep;
+        }
+        return null;
+    }
+
+    private static String extractCurrentVersion(LuaProto mainProto) {
+        for (int i = 1; i < mainProto.code.length; i++) {
+            int sg = mainProto.code[i];
+            if (opcode(sg) == OP_SETGLOBAL) {
+                int bx = opBx(sg);
+                if (bx < mainProto.consts.size() && "CURRENT_VERSION".equals(mainProto.consts.get(bx).asStr())) {
+                    int prev = mainProto.code[i - 1];
+                    if (opcode(prev) == OP_LOADK) {
+                        int kIdx = opBx(prev);
+                        if (kIdx < mainProto.consts.size()) {
+                            String v = mainProto.consts.get(kIdx).asStr();
+                            if (v != null && !v.isEmpty()) return v;
+                        }
+                    }
+                }
+            }
+        }
+        return "unknown";
+    }
+
+    private static boolean patchMainGlobalBool(LuaProto proto, String globalName, boolean value) {
+        for (int i = 1; i < proto.code.length; i++) {
+            int sg = proto.code[i];
+            if (opcode(sg) == OP_SETGLOBAL) {
+                int bx = opBx(sg);
+                if (bx < proto.consts.size() && globalName.equals(proto.consts.get(bx).asStr())) {
+                    int prev = proto.code[i - 1];
+                    if (opcode(prev) == OP_LOADBOOL) {
+                        int reg = opA(prev);
+                        proto.code[i - 1] = encABC(OP_LOADBOOL, reg, value ? 1 : 0, 0);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean patchAuthNoGpgsAndReconnect(LuaProto authProto) {
+        boolean patched = false;
+        LuaProto gp = findSubProto(authProto, p -> p.hasStr("simulator") && p.hasStr("environment"));
+        if (gp != null) {
+            int kSim = gp.findStrConst("simulator");
+            if (kSim >= 0) {
+                gp.code = new int[]{
+                        encABx(OP_LOADK, 0, kSim),
+                        encABC(OP_RETURN, 0, 2, 0)
+                };
+                patched = true;
+            }
+        }
+        LuaProto rec = findSubProto(authProto, p -> p.hasStr("getReconnectReason") && p.hasStr("server_reconnect"));
+        if (rec != null) {
+            rec.code = new int[]{
+                    encABC(OP_LOADBOOL, 0, 0, 0),
+                    encABC(OP_RETURN, 0, 2, 0)
+            };
+            patched = true;
+        }
+        return patched;
+    }
+
+    private static boolean patchServerConfigShopAccess(LuaProto srv) {
+        for (int i = 0; i + 4 < srv.code.length; i++) {
+            if (opcode(srv.code[i]) == OP_NEWTABLE
+                    && opcode(srv.code[i + 1]) == OP_SETTABLE
+                    && opcode(srv.code[i + 2]) == OP_SETTABLE
+                    && opcode(srv.code[i + 3]) == OP_SETTABLE
+                    && opcode(srv.code[i + 4]) == OP_SETTABLE) {
+                int k1 = opB(srv.code[i + 1]) - 256;
+                int k2 = opB(srv.code[i + 2]) - 256;
+                int k3 = opB(srv.code[i + 3]) - 256;
+                int k4 = opB(srv.code[i + 4]) - 256;
+                if (k1 >= 0 && k2 >= 0 && k3 >= 0 && k4 >= 0
+                        && "isShopAuth".equals(srv.consts.get(k1).asStr())
+                        && "isAuth".equals(srv.consts.get(k2).asStr())
+                        && "isLoadInapp".equals(srv.consts.get(k3).asStr())
+                        && "shop_access".equals(srv.consts.get(k4).asStr())) {
+                    int reg = opA(srv.code[i]);
+                    int noop = encABC(OP_MOVE, reg, reg, 0);
+                    srv.code[i + 1] = noop;
+                    srv.code[i + 2] = noop;
+                    srv.code[i + 3] = noop;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean patchShopV2Wrapper(LuaProto shopV2) {
+        LuaProto wrapper = findSubProto(shopV2, p ->
+                p.hasStr("checkReconnectNeeded")
+                        && p.code.length >= 10
+                        && opcode(p.code[0]) == OP_GETGLOBAL
+                        && opcode(p.code[p.code.length - 4]) == OP_GETUPVAL
+        );
+        if (wrapper == null) return false;
+        int retPos = -1;
+        for (int i = wrapper.code.length - 1; i >= 0; i--) {
+            if (opcode(wrapper.code[i]) == OP_GETUPVAL) {
+                retPos = i;
+                break;
+            }
+        }
+        if (retPos < 1) return false;
+        wrapper.code[0] = encAsBx(OP_JMP, 0, retPos - 1);
+        return true;
+    }
+
+    private static boolean patchMscLicensing(LuaProto msc) {
+        LuaProto lic = findSubProto(msc, p ->
+                p.hasStr("masterServer") && p.hasStr("licensing") && p.hasStr("ANDROID")
+        );
+        if (lic == null || lic.code.length <= 2 || opcode(lic.code[2]) != OP_GETGLOBAL) {
+            return false;
+        }
+        lic.code[2] = encABC(OP_RETURN, 0, 1, 0);
+        return true;
+    }
+
+    public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu) throws IOException {
+        if (!startsWith(modloaderLu, LUA51_HDR_32) || !startsWith(mainNoGpgsLu, LUA51_HDR_32)) {
+            throw new IOException("Bundled ModLoader binaries do not have expected Lua 5.1 32-bit header");
+        }
+        CarArchive car = CarArchive.parse(rawCar);
+        int patched = 0;
+
+        byte[] origMainRaw = car.map.get("main.lu");
+        if (origMainRaw == null) {
+            throw new IOException("main.lu missing from Android resource.car");
+        }
+        LuaChunk mainChunk = LuaChunk.parse(origMainRaw);
+        String gameVersion = extractCurrentVersion(mainChunk.proto);
+        if (patchMainGlobalBool(mainChunk.proto, "IS_SEND_INCIDENTS_TO_SERVER", false)) {
+            origMainRaw = mainChunk.serialize();
+            patched++;
+        }
+
+        // Apply signature patches to auth, shop, licensing bypasses
+        String authName = "lib.auth.auth.lu";
+        if (car.map.containsKey(authName)) {
+            LuaChunk c = LuaChunk.parse(car.map.get(authName));
+            if (patchAuthNoGpgsAndReconnect(c.proto)) {
+                car.upsert(authName, c.serialize());
+                patched++;
+            }
+        }
+        String srvName = "lib.config.server_config.lu";
+        if (car.map.containsKey(srvName)) {
+            LuaChunk c = LuaChunk.parse(car.map.get(srvName));
+            if (patchServerConfigShopAccess(c.proto)) {
+                car.upsert(srvName, c.serialize());
+                patched++;
+            }
+        }
+        String shopV2Name = "lib.shop.shop_v2_partial_logic.lu";
+        if (car.map.containsKey(shopV2Name)) {
+            LuaChunk c = LuaChunk.parse(car.map.get(shopV2Name));
+            if (patchShopV2Wrapper(c.proto)) {
+                car.upsert(shopV2Name, c.serialize());
+                patched++;
+            }
+        }
+        String mscName = "lib.multiplayer.master.master_saves_controller.lu";
+        if (car.map.containsKey(mscName)) {
+            LuaChunk c = LuaChunk.parse(car.map.get(mscName));
+            if (patchMscLicensing(c.proto)) {
+                car.upsert(mscName, c.serialize());
+                patched++;
+            }
+        }
+
+        // Inject Offline No-GPGS ModLoader v2 wrapper
+        car.upsert("dayr_orig_main.lu", origMainRaw);
+        car.upsert("dayr_modloader.lu", modloaderLu);
+        car.upsert("main.lu", mainNoGpgsLu);
+        patched += 2;
+
+        return new PatchResult(car.serialize(), gameVersion, patched);
+    }
+
+    private static boolean startsWith(byte[] data, byte[] prefix) {
+        if (data == null || data.length < prefix.length) return false;
+        for (int i = 0; i < prefix.length; i++) {
+            if (data[i] != prefix[i]) return false;
+        }
+        return true;
+    }
+}

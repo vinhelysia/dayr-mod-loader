@@ -8,22 +8,31 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +41,7 @@ public final class MainActivity extends Activity {
     private static final int REQ_IMPORT_MOD = 9001;
     private static final int REQ_IMPORT_SAVE = 9002;
     private static final int REQ_EXPORT_SAVE = 9003;
+    private static final int REQ_PICK_SOURCE_APK = 9004;
 
     private static final int COL_BG = Color.parseColor("#121210");
     private static final int COL_PANEL = Color.parseColor("#1E1D19");
@@ -46,19 +56,23 @@ public final class MainActivity extends Activity {
 
     private enum Tab {
         MODS,
-        SAVES
+        SAVES,
+        INSTALL
     }
 
     private Tab activeTab = Tab.MODS;
+    private String lang = Strings.LANG_EN;
     private ModStore modStore;
     private SaveStore saveStore;
     private TargetAppInspector.InspectionResult lastInspection;
 
     private TextView targetStatusView;
     private TextView targetDetailView;
+    private Button goInstallTabBtn;
 
     private Button tabModsBtn;
     private Button tabSavesBtn;
+    private Button tabInstallBtn;
 
     private LinearLayout modsTabContainer;
     private TextView diagSummaryView;
@@ -69,11 +83,24 @@ public final class MainActivity extends Activity {
     private TextView saveStatusView;
     private LinearLayout savesListContainer;
 
+    private LinearLayout installTabContainer;
+    private TextView installBuiltStatusView;
+    private ProgressBar installProgressBar;
+    private TextView installProgressView;
+    private Button patchInstalledBtn;
+    private Button buildFromFileBtn;
+    private Button installOfflineBtn;
+
+    private volatile boolean isBuildingApk = false;
+    private volatile int lastInstallProgressPct = 0;
+    private volatile String lastInstallProgressMsg = "";
+
     private String pendingExportSnapshot;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        lang = Strings.getLang(this);
         modStore = new ModStore(this);
         saveStore = new SaveStore(this);
         buildUi();
@@ -99,6 +126,8 @@ public final class MainActivity extends Activity {
             handleImportSaveUri(uri);
         } else if (requestCode == REQ_EXPORT_SAVE) {
             handleExportSaveUri(uri);
+        } else if (requestCode == REQ_PICK_SOURCE_APK) {
+            handlePickSourceApkUri(uri);
         }
     }
 
@@ -108,16 +137,31 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(COL_BG);
         root.setPadding(dp(14), dp(14), dp(14), dp(14));
 
-        // Header
+        // Header + EN | VI pill
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
-        title.setText("DAY R MOD & SAVE LOADER // ANDROID");
+        title.setText(Strings.headerTitle(lang));
         title.setTextColor(COL_SAND);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        headerRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button langBtn = makeSmallButton(Strings.isVi(lang) ? "VI | en" : "EN | vi", COL_SAND);
+        langBtn.setOnClickListener(v -> {
+            String next = Strings.isVi(lang) ? Strings.LANG_EN : Strings.LANG_VI;
+            Strings.setLang(this, next);
+            lang = next;
+            buildUi();
+            refreshAll();
+        });
+        headerRow.addView(langBtn);
+        root.addView(headerRow);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Dynamic Mod Sync + Offline Save Extract & Loader (Zero APK Rebuild)");
+        subtitle.setText(Strings.headerSubtitle(lang));
         subtitle.setTextColor(COL_MUTED);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         subtitle.setPadding(0, dp(2), 0, dp(8));
@@ -126,14 +170,14 @@ public final class MainActivity extends Activity {
         // Mandatory Account Ban Warning Banner
         LinearLayout banCard = makeBox(COL_WARN_BG, COL_WARN_BORDER);
         TextView banHead = new TextView(this);
-        banHead.setText("ACCOUNT BAN WARNING");
+        banHead.setText(Strings.banTitle(lang));
         banHead.setTextColor(COL_WARN_BORDER);
         banHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         banHead.setTypeface(Typeface.DEFAULT_BOLD);
         banCard.addView(banHead);
 
         TextView banBody = new TextView(this);
-        banBody.setText("Injecting mods into an account linked with Google Play Games or online saves WILL get your account banned. Use only the Offline No-GPGS Base APK for local saves.");
+        banBody.setText(Strings.banBody(lang));
         banBody.setTextColor(COL_WARN_TEXT);
         banBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         banBody.setPadding(0, dp(2), 0, 0);
@@ -151,7 +195,7 @@ public final class MainActivity extends Activity {
         targetStatusView.setTypeface(Typeface.DEFAULT_BOLD);
         targetTop.addView(targetStatusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button refreshBtn = makeSmallButton("REFRESH", COL_SAND);
+        Button refreshBtn = makeSmallButton(Strings.btnRefresh(lang), COL_SAND);
         refreshBtn.setOnClickListener(v -> refreshAll());
         targetTop.addView(refreshBtn);
         targetCard.addView(targetTop);
@@ -161,21 +205,38 @@ public final class MainActivity extends Activity {
         targetDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         targetDetailView.setPadding(0, dp(3), 0, 0);
         targetCard.addView(targetDetailView);
+
+        goInstallTabBtn = makeSmallButton(Strings.btnGoInstallTab(lang), COL_SAND);
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        goLp.topMargin = dp(6);
+        goInstallTabBtn.setOnClickListener(v -> switchTab(Tab.INSTALL));
+        goInstallTabBtn.setVisibility(View.GONE);
+        targetCard.addView(goInstallTabBtn, goLp);
         root.addView(targetCard, lpWithBottomMargin(8));
 
-        // Tab Switcher
+        // Tab Switcher (MODS | OFFLINE SAVES | INSTALL BASE)
         LinearLayout tabsRow = new LinearLayout(this);
         tabsRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabModsBtn = makeActionButton("MODS", COL_PANEL, COL_SAND);
+        tabModsBtn = makeActionButton(Strings.tabMods(lang), COL_PANEL, COL_SAND);
+        tabModsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tabModsBtn.setOnClickListener(v -> switchTab(Tab.MODS));
-        LinearLayout.LayoutParams tabLpL = new LinearLayout.LayoutParams(0, dp(38), 1f);
-        tabLpL.rightMargin = dp(6);
-        tabsRow.addView(tabModsBtn, tabLpL);
+        LinearLayout.LayoutParams tabLp1 = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        tabLp1.rightMargin = dp(5);
+        tabsRow.addView(tabModsBtn, tabLp1);
 
-        tabSavesBtn = makeActionButton("OFFLINE SAVES", COL_PANEL, COL_MUTED);
+        tabSavesBtn = makeActionButton(Strings.tabSaves(lang), COL_PANEL, COL_MUTED);
+        tabSavesBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tabSavesBtn.setOnClickListener(v -> switchTab(Tab.SAVES));
-        LinearLayout.LayoutParams tabLpR = new LinearLayout.LayoutParams(0, dp(38), 1f);
-        tabsRow.addView(tabSavesBtn, tabLpR);
+        LinearLayout.LayoutParams tabLp2 = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        tabLp2.rightMargin = dp(5);
+        tabsRow.addView(tabSavesBtn, tabLp2);
+
+        tabInstallBtn = makeActionButton(Strings.tabInstall(lang), COL_PANEL, COL_MUTED);
+        tabInstallBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tabInstallBtn.setOnClickListener(v -> switchTab(Tab.INSTALL));
+        LinearLayout.LayoutParams tabLp3 = new LinearLayout.LayoutParams(0, dp(38), 1.15f);
+        tabsRow.addView(tabInstallBtn, tabLp3);
         root.addView(tabsRow, lpWithBottomMargin(8));
 
         // --- MODS TAB ---
@@ -192,7 +253,7 @@ public final class MainActivity extends Activity {
         diagSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         diagRow.addView(diagSummaryView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button logBtn = makeSmallButton("VIEW LOG", COL_SAND);
+        Button logBtn = makeSmallButton(Strings.btnViewLog(lang), COL_SAND);
         LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         logLp.leftMargin = dp(8);
@@ -217,13 +278,13 @@ public final class MainActivity extends Activity {
         LinearLayout modsBottom = new LinearLayout(this);
         modsBottom.setOrientation(LinearLayout.HORIZONTAL);
         modsBottom.setPadding(0, dp(10), 0, 0);
-        Button importModBtn = makeActionButton("IMPORT MOD (.ZIP / .JSON)", Color.parseColor("#2A2822"), COL_BONE);
+        Button importModBtn = makeActionButton(Strings.btnImportMod(lang), Color.parseColor("#2A2822"), COL_BONE);
         importModBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_MOD));
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, dp(46), 1f);
         ml.rightMargin = dp(8);
         modsBottom.addView(importModBtn, ml);
 
-        Button launchBtn = makeActionButton("SYNC & LAUNCH DAY R", COL_SAND, Color.parseColor("#14130F"));
+        Button launchBtn = makeActionButton(Strings.btnSyncLaunch(lang), COL_SAND, Color.parseColor("#14130F"));
         launchBtn.setOnClickListener(v -> onLaunchModsClicked());
         modsBottom.addView(launchBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
         modsTabContainer.addView(modsBottom);
@@ -232,11 +293,10 @@ public final class MainActivity extends Activity {
         // --- OFFLINE SAVES TAB ---
         savesTabContainer = new LinearLayout(this);
         savesTabContainer.setOrientation(LinearLayout.VERTICAL);
-        savesTabContainer.setVisibility(View.GONE);
 
         LinearLayout saveInfoBox = makeBox(COL_PANEL, COL_BORDER);
         TextView saveNote = new TextView(this);
-        saveNote.setText("Extract or load offline Day R saves (data_*.txt, profile.txt, setting.lua, config.cfg). Compatible directly with PC %APPDATA%\\DayR\\Documents zips.");
+        saveNote.setText(Strings.saveInfoNote(lang));
         saveNote.setTextColor(COL_MUTED);
         saveNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         saveInfoBox.addView(saveNote);
@@ -258,34 +318,115 @@ public final class MainActivity extends Activity {
         savesBottom.setOrientation(LinearLayout.HORIZONTAL);
         savesBottom.setPadding(0, dp(10), 0, 0);
 
-        Button importSaveBtn = makeActionButton("IMPORT SAVE (.ZIP)", Color.parseColor("#2A2822"), COL_BONE);
+        Button importSaveBtn = makeActionButton(Strings.btnImportSave(lang), Color.parseColor("#2A2822"), COL_BONE);
         importSaveBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_SAVE));
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(46), 1f);
         sl.rightMargin = dp(8);
         savesBottom.addView(importSaveBtn, sl);
 
-        Button extractBtn = makeActionButton("EXTRACT FROM DAY R", COL_SAND, Color.parseColor("#14130F"));
+        Button extractBtn = makeActionButton(Strings.btnExtractSave(lang), COL_SAND, Color.parseColor("#14130F"));
         extractBtn.setOnClickListener(v -> onExtractSaveClicked());
         savesBottom.addView(extractBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
         savesTabContainer.addView(savesBottom);
-
         root.addView(savesTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // --- INSTALL BASE TAB ---
+        installTabContainer = new LinearLayout(this);
+        installTabContainer.setOrientation(LinearLayout.VERTICAL);
+
+        ScrollView installScroll = new ScrollView(this);
+        LinearLayout installInner = new LinearLayout(this);
+        installInner.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout installIntroBox = makeBox(COL_PANEL, COL_BORDER);
+        TextView installIntroTitle = new TextView(this);
+        installIntroTitle.setText(Strings.installIntroTitle(lang));
+        installIntroTitle.setTextColor(COL_SAND);
+        installIntroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        installIntroTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        installIntroBox.addView(installIntroTitle);
+
+        TextView installIntroBody = new TextView(this);
+        installIntroBody.setText(Strings.installIntroBody(lang));
+        installIntroBody.setTextColor(COL_BONE);
+        installIntroBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        installIntroBody.setPadding(0, dp(4), 0, 0);
+        installIntroBox.addView(installIntroBody);
+        installInner.addView(installIntroBox, lpWithBottomMargin(8));
+
+        LinearLayout progressBox = makeBox(COL_PANEL, COL_BORDER);
+        installBuiltStatusView = new TextView(this);
+        installBuiltStatusView.setTextColor(COL_OK);
+        installBuiltStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        installBuiltStatusView.setTypeface(Typeface.DEFAULT_BOLD);
+        progressBox.addView(installBuiltStatusView);
+
+        installProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        installProgressBar.setMax(100);
+        installProgressBar.setProgress(lastInstallProgressPct);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.topMargin = dp(8);
+        pbLp.bottomMargin = dp(4);
+        progressBox.addView(installProgressBar, pbLp);
+
+        installProgressView = new TextView(this);
+        installProgressView.setTextColor(COL_MUTED);
+        installProgressView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        installProgressView.setText(lastInstallProgressMsg);
+        progressBox.addView(installProgressView);
+        installInner.addView(progressBox, lpWithBottomMargin(10));
+
+        patchInstalledBtn = makeActionButton(Strings.btnPatchInstalled(lang), COL_SAND, Color.parseColor("#14130F"));
+        patchInstalledBtn.setOnClickListener(v -> onPatchInstalledClicked());
+        installInner.addView(patchInstalledBtn, makeButtonLp(48, 8));
+
+        buildFromFileBtn = makeActionButton(Strings.btnBuildFromFile(lang), Color.parseColor("#2A2822"), COL_BONE);
+        buildFromFileBtn.setOnClickListener(v -> openSourceApkPicker());
+        installInner.addView(buildFromFileBtn, makeButtonLp(46, 12));
+
+        Button uninstallBtn = makeActionButton(Strings.btnUninstallOfficial(lang), COL_WARN_BG, COL_WARN_TEXT);
+        uninstallBtn.setOnClickListener(v -> onUninstallOfficialClicked());
+        installInner.addView(uninstallBtn, makeButtonLp(44, 8));
+
+        installOfflineBtn = makeActionButton(Strings.btnInstallOffline(lang), COL_OK, Color.parseColor("#10140D"));
+        installOfflineBtn.setOnClickListener(v -> onInstallOfflineClicked());
+        installInner.addView(installOfflineBtn, makeButtonLp(48, 8));
+
+        installScroll.addView(installInner);
+        installTabContainer.addView(installScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(installTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         setContentView(root);
-        applyTabStyling();
+        applyActiveTabVisibility();
+        updateBuildButtonsState();
+    }
+
+    private LinearLayout.LayoutParams makeButtonLp(int heightDp, int bottomMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp));
+        lp.bottomMargin = dp(bottomMarginDp);
+        return lp;
     }
 
     private void switchTab(Tab tab) {
         activeTab = tab;
-        modsTabContainer.setVisibility(tab == Tab.MODS ? View.VISIBLE : View.GONE);
-        savesTabContainer.setVisibility(tab == Tab.SAVES ? View.VISIBLE : View.GONE);
-        applyTabStyling();
+        applyActiveTabVisibility();
         refreshAll();
+    }
+
+    private void applyActiveTabVisibility() {
+        modsTabContainer.setVisibility(activeTab == Tab.MODS ? View.VISIBLE : View.GONE);
+        savesTabContainer.setVisibility(activeTab == Tab.SAVES ? View.VISIBLE : View.GONE);
+        installTabContainer.setVisibility(activeTab == Tab.INSTALL ? View.VISIBLE : View.GONE);
+        applyTabStyling();
     }
 
     private void applyTabStyling() {
         styleTabButton(tabModsBtn, activeTab == Tab.MODS);
         styleTabButton(tabSavesBtn, activeTab == Tab.SAVES);
+        styleTabButton(tabInstallBtn, activeTab == Tab.INSTALL);
     }
 
     private void styleTabButton(Button btn, boolean selected) {
@@ -301,36 +442,39 @@ public final class MainActivity extends Activity {
         lastInspection = TargetAppInspector.inspect(this);
         switch (lastInspection.status) {
             case OFFLINE_BASE_OK:
-                targetStatusView.setText("OFFLINE NO-GPGS BASE APK READY (v" + lastInspection.versionName + ")");
+                targetStatusView.setText(Strings.targetOfflineReady(lang, lastInspection.versionName));
                 targetStatusView.setTextColor(COL_OK);
-                targetDetailView.setText("Signed with Offline Mod Keystore (GPGS disabled). Local saves are safe.");
+                targetDetailView.setText(Strings.targetOfflineDetail(lang));
+                goInstallTabBtn.setVisibility(View.GONE);
                 break;
             case OFFICIAL_OR_UNKNOWN_BAN_RISK:
-                targetStatusView.setText("OFFICIAL / GPGS APK DETECTED (BAN RISK!)");
+                targetStatusView.setText(Strings.targetOfficialRisk(lang, lastInspection.versionName));
                 targetStatusView.setTextColor(COL_WARN_BORDER);
-                targetDetailView.setText("Installed v" + lastInspection.versionName
-                        + " is NOT signed with the Offline No-GPGS Base key. Do NOT inject mods into a Play Store account!");
+                targetDetailView.setText(Strings.targetOfficialDetail(lang, lastInspection.versionName));
+                goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
             case NOT_INSTALLED:
             default:
-                targetStatusView.setText("DAY R BASE APK NOT INSTALLED");
+                targetStatusView.setText(Strings.targetNotInstalled(lang));
                 targetStatusView.setTextColor(COL_SAND);
-                targetDetailView.setText("Install DayR_1.920.1.2_offline_base_signed.apk from PC Day R Launcher first.");
+                targetDetailView.setText(Strings.targetNotInstalledDetail(lang));
+                goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
         }
 
         renderModsList();
         renderSavesList();
+        renderInstallStatus();
     }
 
     private void renderModsList() {
         String report = modStore.getLastModReport();
         if (report == null || report.isEmpty()) {
-            diagSummaryView.setText("Boot log: none yet. Swipe Day R closed if already running, then tap SYNC & LAUNCH.");
+            diagSummaryView.setText(Strings.modDiagNone(lang));
             diagSummaryView.setTextColor(COL_MUTED);
         } else {
             String firstLine = report.split("\n", 2)[0];
-            diagSummaryView.setText("Last boot: " + firstLine);
+            diagSummaryView.setText(Strings.modDiagLast(lang, firstLine));
             diagSummaryView.setTextColor(report.contains("Hooks fired (0)") ? COL_SAND : COL_OK);
         }
 
@@ -339,12 +483,12 @@ public final class MainActivity extends Activity {
         for (ModEntry m : mods) {
             if (m.enabled) enabledCount++;
         }
-        modCountView.setText("INSTALLED MODS (" + enabledCount + " ENABLED / " + mods.size() + " TOTAL)");
+        modCountView.setText(Strings.modsCount(lang, enabledCount, mods.size()));
 
         modsListContainer.removeAllViews();
         if (mods.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("No mods installed yet. Tap IMPORT MOD (.ZIP / .JSON) to add one.");
+            empty.setText(Strings.modsEmpty(lang));
             empty.setTextColor(COL_MUTED);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             empty.setPadding(dp(4), dp(12), dp(4), dp(12));
@@ -393,11 +537,11 @@ public final class MainActivity extends Activity {
 
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
-            Button inspectBtn = makeSmallButton("INSPECT", COL_SAND);
+            Button inspectBtn = makeSmallButton(Strings.btnInspect(lang), COL_SAND);
             inspectBtn.setOnClickListener(v -> showModPreview(mod));
             actions.addView(inspectBtn);
 
-            Button delBtn = makeSmallButton("DELETE", COL_WARN_BORDER);
+            Button delBtn = makeSmallButton(Strings.btnDelete(lang), COL_WARN_BORDER);
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             delLp.leftMargin = dp(8);
@@ -415,14 +559,14 @@ public final class MainActivity extends Activity {
             saveStatusView.setVisibility(View.GONE);
         } else {
             saveStatusView.setVisibility(View.VISIBLE);
-            saveStatusView.setText("Status: " + lastRes);
+            saveStatusView.setText(lastRes);
         }
 
         List<SaveStore.SaveSnapshot> snaps = saveStore.listSnapshots();
         savesListContainer.removeAllViews();
         if (snaps.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("No offline save snapshots stored yet. Tap EXTRACT FROM DAY R to back up your current phone save, or IMPORT SAVE (.ZIP) from PC.");
+            empty.setText(Strings.savesEmpty(lang));
             empty.setTextColor(COL_MUTED);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             empty.setPadding(dp(4), dp(12), dp(4), dp(12));
@@ -460,18 +604,18 @@ public final class MainActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
 
-            Button loadBtn = makeSmallButton("LOAD INTO GAME", COL_OK);
+            Button loadBtn = makeSmallButton(Strings.btnLoadSave(lang), COL_OK);
             loadBtn.setOnClickListener(v -> onRestoreSaveClicked(snap));
             actions.addView(loadBtn);
 
-            Button exportBtn = makeSmallButton("EXPORT .ZIP", COL_SAND);
+            Button exportBtn = makeSmallButton(Strings.btnExportSave(lang), COL_SAND);
             LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             exLp.leftMargin = dp(8);
             exportBtn.setOnClickListener(v -> startExportSnapshot(snap));
             actions.addView(exportBtn, exLp);
 
-            Button delBtn = makeSmallButton("DELETE", COL_WARN_BORDER);
+            Button delBtn = makeSmallButton(Strings.btnDelete(lang), COL_WARN_BORDER);
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             delLp.leftMargin = dp(8);
@@ -483,23 +627,65 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void renderInstallStatus() {
+        File builtApk = LocalApkProvider.getApkFile(this);
+        if (builtApk.exists() && builtApk.length() > 0) {
+            double mb = builtApk.length() / (1024.0 * 1024.0);
+            String shaShort = readDeviceCertShaShort();
+            installBuiltStatusView.setText(Strings.installBuiltReady(lang, mb, shaShort));
+            installBuiltStatusView.setTextColor(COL_OK);
+        } else {
+            installBuiltStatusView.setText(Strings.installBuiltNone(lang));
+            installBuiltStatusView.setTextColor(COL_MUTED);
+        }
+        installProgressBar.setProgress(lastInstallProgressPct);
+        installProgressView.setText(lastInstallProgressMsg);
+        updateBuildButtonsState();
+    }
+
+    private String readDeviceCertShaShort() {
+        try {
+            File ksDir = new File(getFilesDir(), "keystore");
+            File certFile = new File(ksDir, "device_cert.der");
+            if (certFile.exists()) {
+                byte[] bytes = Files.readAllBytes(certFile.toPath());
+                String hex = ApkSignerV2.sha256HexUpper(bytes);
+                return hex.length() >= 8 ? hex.substring(0, 8) : hex;
+            }
+        } catch (Exception ignored) {
+        }
+        return "local";
+    }
+
+    private void updateBuildButtonsState() {
+        boolean enabled = !isBuildingApk;
+        if (patchInstalledBtn != null) {
+            patchInstalledBtn.setEnabled(enabled);
+            patchInstalledBtn.setAlpha(enabled ? 1f : 0.55f);
+        }
+        if (buildFromFileBtn != null) {
+            buildFromFileBtn.setEnabled(enabled);
+            buildFromFileBtn.setAlpha(enabled ? 1f : 0.55f);
+        }
+    }
+
     private boolean ensureOfflineTargetReady() {
         refreshAll();
         if (lastInspection.status == TargetAppInspector.Status.NOT_INSTALLED) {
             new AlertDialog.Builder(this)
-                    .setTitle("Base APK Not Installed")
-                    .setMessage("Install DayR_1.920.1.2_offline_base_signed.apk (built by the PC Day R Launcher with Google Play Games disabled) first.")
-                    .setPositiveButton("OK", null)
+                    .setTitle(Strings.dlgNotInstalledTitle(lang))
+                    .setMessage(Strings.dlgNotInstalledMsg(lang))
+                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> switchTab(Tab.INSTALL))
+                    .setNegativeButton(Strings.dlgOk(lang), null)
                     .show();
             return false;
         }
         if (lastInspection.status == TargetAppInspector.Status.OFFICIAL_OR_UNKNOWN_BAN_RISK) {
             new AlertDialog.Builder(this)
-                    .setTitle("CRITICAL ACCOUNT BAN WARNING")
-                    .setMessage("The installed Day R app (v" + lastInspection.versionName + ") does NOT match the Offline No-GPGS Base APK signature.\n\n"
-                            + "Injecting mods or modified saves while Google Play Games / online authentication is active WILL get your Day R account banned!\n\n"
-                            + "Install DayR_1.920.1.2_offline_base_signed.apk instead.")
-                    .setPositiveButton("Cancel (Stay Safe)", null)
+                    .setTitle(Strings.dlgBanRiskTitle(lang))
+                    .setMessage(Strings.dlgBanRiskMsg(lang, lastInspection.versionName))
+                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> switchTab(Tab.INSTALL))
+                    .setNegativeButton(Strings.dlgStaySafe(lang), null)
                     .show();
             return false;
         }
@@ -521,14 +707,12 @@ public final class MainActivity extends Activity {
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("ACCOUNT BAN WARNING")
-                .setMessage("You are about to inject " + activeMods + " mod(s) into Offline Day R.\n\n"
-                        + "WARNING: Never restore or link an online / Google Play Games account with modded builds, or your account WILL be banned.\n\n"
-                        + "Continue offline with " + activeMods + " enabled mod(s)?")
-                .setPositiveButton("Confirm Offline Launch", (d, w) ->
+                .setTitle(Strings.banTitle(lang))
+                .setMessage(Strings.dlgLaunchModsMsg(lang, activeMods))
+                .setPositiveButton(Strings.dlgConfirmLaunch(lang), (d, w) ->
                         startSyncAndLaunch(ModSyncService.SAVE_MODE_NONE, null,
                                 "Sync server active (" + activeMods + " mods) — launching Day R..."))
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
 
@@ -537,12 +721,12 @@ public final class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Extract Offline Save")
-                .setMessage("Day R will launch briefly to send its local save files (data_*.txt, profile.txt, setting.lua, config.cfg) to the Mod Loader Vault.\n\nProceed?")
-                .setPositiveButton("Extract & Launch", (d, w) ->
+                .setTitle(Strings.dlgExtractTitle(lang))
+                .setMessage(Strings.dlgExtractMsg(lang))
+                .setPositiveButton(Strings.dlgExtractConfirm(lang), (d, w) ->
                         startSyncAndLaunch(ModSyncService.SAVE_MODE_EXTRACT, null,
                                 "Extracting save on Day R startup..."))
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
 
@@ -551,15 +735,191 @@ public final class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Load Offline Save into Day R")
-                .setMessage("This will overwrite Day R's active offline save with:\n" + snap.fileName + " (" + snap.fileCount + " file(s))\n\n"
-                        + "Your current Day R save will be automatically backed up to the vault first before replacement.\n\n"
-                        + "ACCOUNT BAN WARNING: Never restore offline/modded saves onto a Play Games online account.\n\nContinue?")
-                .setPositiveButton("Auto-Backup & Load Save", (d, w) ->
+                .setTitle(Strings.dlgRestoreTitle(lang))
+                .setMessage(Strings.dlgRestoreMsg(lang, snap.fileName, snap.fileCount))
+                .setPositiveButton(Strings.dlgRestoreConfirm(lang), (d, w) ->
                         startSyncAndLaunch(ModSyncService.SAVE_MODE_RESTORE, snap.fileName,
                                 "Auto-backing up & loading `" + snap.fileName + "` into Day R..."))
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
+    }
+
+    private void onPatchInstalledClicked() {
+        if (isBuildingApk) return;
+        TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
+        if (insp.status == TargetAppInspector.Status.NOT_INSTALLED
+                || insp.sourceDir.isEmpty()
+                || !new File(insp.sourceDir).canRead()) {
+            showErrorDialog(Strings.installIntroTitle(lang), Strings.installNeedSourceError(lang));
+            return;
+        }
+        final File baseApk = new File(insp.sourceDir);
+        final List<File> splits = new ArrayList<>();
+        if (insp.splitSourceDirs != null) {
+            for (String p : insp.splitSourceDirs) {
+                if (p != null && !p.isEmpty()) {
+                    File f = new File(p);
+                    if (f.isFile() && f.canRead()) {
+                        splits.add(f);
+                    }
+                }
+            }
+        }
+        setInstallProgress(2, Strings.installStartingInstalled(lang));
+        runBuilderWorker(workDir -> {
+            byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
+            byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
+            ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
+            File outApk = LocalApkProvider.getApkFile(this);
+            return OnDeviceApkBuilder.buildFromApkList(
+                    baseApk, splits, modBytes, mainBytes, workDir, outApk, mat, this::setInstallProgress);
+        });
+    }
+
+    private void openSourceApkPicker() {
+        if (isBuildingApk) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQ_PICK_SOURCE_APK);
+    }
+
+    private void handlePickSourceApkUri(Uri uri) {
+        if (isBuildingApk) return;
+        String rawName = resolveDisplayName(uri, "dayr_source.xapk").replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!rawName.toLowerCase(Locale.US).endsWith(".xapk") && !rawName.toLowerCase(Locale.US).endsWith(".apk")) {
+            rawName = rawName + ".xapk";
+        }
+        final String fileName = rawName;
+        setInstallProgress(2, Strings.installCopyingFile(lang));
+        runBuilderWorker(workDir -> {
+            File localCopy = new File(workDir, fileName);
+            try (InputStream is = getContentResolver().openInputStream(uri);
+                 FileOutputStream fos = new FileOutputStream(localCopy)) {
+                if (is == null) throw new IOException("Cannot open selected .xapk / .apk");
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = is.read(buf)) >= 0) {
+                    if (n > 0) fos.write(buf, 0, n);
+                }
+            }
+            byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
+            byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
+            ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
+            File outApk = LocalApkProvider.getApkFile(this);
+            return OnDeviceApkBuilder.buildFromXapkOrApkFile(
+                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, workDir, outApk, mat, this::setInstallProgress);
+        });
+    }
+
+    private interface BuildTask {
+        OnDeviceApkBuilder.BuildReport run(File workDir) throws Exception;
+    }
+
+    private void runBuilderWorker(BuildTask task) {
+        isBuildingApk = true;
+        updateBuildButtonsState();
+        new Thread(() -> {
+            File workDir = new File(getCacheDir(), "apk_build_work");
+            deleteRecursive(workDir);
+            workDir.mkdirs();
+            try {
+                OnDeviceApkBuilder.BuildReport report = task.run(workDir);
+                double mb = report.apkBytes / (1024.0 * 1024.0);
+                String doneMsg = Strings.installDone(lang, report.gameVersion, report.modulesPatched, mb);
+                runOnUiThread(() -> {
+                    isBuildingApk = false;
+                    lastInstallProgressPct = 100;
+                    lastInstallProgressMsg = doneMsg;
+                    refreshAll();
+                    Toast.makeText(this, "Offline Day R v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    isBuildingApk = false;
+                    lastInstallProgressMsg = "Error: " + err;
+                    refreshAll();
+                    showErrorDialog("Offline APK Build Failed", err);
+                });
+            } finally {
+                deleteRecursive(workDir);
+            }
+        }, "DayR-OnDeviceApkBuilder").start();
+    }
+
+    private void setInstallProgress(int pct, String msg) {
+        lastInstallProgressPct = pct;
+        lastInstallProgressMsg = msg;
+        runOnUiThread(() -> {
+            if (installProgressBar != null) installProgressBar.setProgress(pct);
+            if (installProgressView != null) installProgressView.setText(msg);
+        });
+    }
+
+    private ApkSignerV2.SigningMaterial ensureDeviceSigningMaterial() throws Exception {
+        File ksDir = new File(getFilesDir(), "keystore");
+        return ApkSignerV2.ensureSigningMaterial(
+                new File(ksDir, "device_key.pk8"),
+                new File(ksDir, "device_cert.der"),
+                new File(ksDir, "device_spki.der"));
+    }
+
+    private byte[] readAssetBytes(String assetPath) throws IOException {
+        try (InputStream is = getAssets().open(assetPath);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = is.read(buf)) >= 0) {
+                if (n > 0) bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        }
+    }
+
+    private void onUninstallOfficialClicked() {
+        Intent intent = new Intent(Intent.ACTION_DELETE);
+        intent.setData(Uri.parse("package:" + TargetAppInspector.TARGET_PACKAGE));
+        startActivity(intent);
+    }
+
+    private void onInstallOfflineClicked() {
+        File outApk = LocalApkProvider.getApkFile(this);
+        if (!outApk.exists() || outApk.length() == 0) {
+            showErrorDialog(Strings.installIntroTitle(lang), Strings.installBuiltNone(lang));
+            return;
+        }
+        TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
+        if (insp.status == TargetAppInspector.Status.OFFICIAL_OR_UNKNOWN_BAN_RISK) {
+            new AlertDialog.Builder(this)
+                    .setTitle(Strings.banTitle(lang))
+                    .setMessage(Strings.installNeedUninstallFirst(lang))
+                    .setPositiveButton(Strings.btnUninstallOfficial(lang), (d, w) -> onUninstallOfficialClicked())
+                    .setNegativeButton(Strings.dlgCancel(lang), null)
+                    .show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, Strings.installUnknownSourcesPrompt(lang), Toast.LENGTH_LONG).show();
+            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(settings);
+            return;
+        }
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(LocalApkProvider.getApkUri(this), "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(install);
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) deleteRecursive(c);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private void startSyncAndLaunch(String saveMode, String snapshotFile, String toastMsg) {
@@ -639,7 +999,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
-                .setPositiveButton("OK", null)
+                .setPositiveButton(Strings.dlgOk(lang), null)
                 .show();
     }
 
@@ -669,7 +1029,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(mod.name)
                 .setView(sv)
-                .setPositiveButton("Close", null)
+                .setPositiveButton(Strings.dlgClose(lang), null)
                 .show();
     }
 
@@ -678,40 +1038,40 @@ public final class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         TextView tv = new TextView(this);
         tv.setText((report == null || report.isEmpty())
-                ? "No diagnostic report received from Day R yet.\n\nMake sure Day R is fully closed (swipe away from Recents), then tap SYNC & LAUNCH DAY R."
+                ? Strings.dlgLogEmpty(lang)
                 : report);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tv.setPadding(dp(14), dp(10), dp(14), dp(10));
         sv.addView(tv);
         new AlertDialog.Builder(this)
-                .setTitle("Mod Loader Runtime Log")
+                .setTitle(Strings.dlgLogTitle(lang))
                 .setView(sv)
-                .setPositiveButton("Close", null)
+                .setPositiveButton(Strings.dlgClose(lang), null)
                 .show();
     }
 
     private void confirmDeleteMod(ModEntry mod) {
         new AlertDialog.Builder(this)
-                .setTitle("Delete Mod")
-                .setMessage("Remove `" + mod.name + "` from Mod Loader storage?")
-                .setPositiveButton("Delete", (d, w) -> {
+                .setTitle(Strings.dlgDeleteModTitle(lang))
+                .setMessage(Strings.dlgDeleteModMsg(lang, mod.name))
+                .setPositiveButton(Strings.dlgDelete(lang), (d, w) -> {
                     modStore.deleteMod(mod);
                     refreshAll();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
 
     private void confirmDeleteSnapshot(SaveStore.SaveSnapshot snap) {
         new AlertDialog.Builder(this)
-                .setTitle("Delete Save Snapshot")
-                .setMessage("Delete `" + snap.fileName + "` from vault?")
-                .setPositiveButton("Delete", (d, w) -> {
+                .setTitle(Strings.dlgDeleteSnapTitle(lang))
+                .setMessage(Strings.dlgDeleteSnapMsg(lang, snap.fileName))
+                .setPositiveButton(Strings.dlgDelete(lang), (d, w) -> {
                     saveStore.deleteSnapshot(snap.fileName);
                     refreshAll();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
 

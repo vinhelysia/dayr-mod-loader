@@ -1,6 +1,7 @@
 package com.rebase.dayrmodloader;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -11,8 +12,8 @@ import java.security.MessageDigest;
 
 public final class TargetAppInspector {
     public static final String TARGET_PACKAGE = "com.gm_shaber.dayr";
-    public static final String EXPECTED_OFFLINE_CERT_SHA256 =
-            "3345ACD50878017CFBC2DD817343B66EB8D574E8A1D16FA6D93DC5295A503BCB";
+    public static final String OFFICIAL_TLT_CERT_SHA256 =
+            "856CD183E971F55FBBA57D5F63A31A0FA9C712FFDEF16A8C2387CE988BD1D57C";
 
     public enum Status {
         OFFLINE_BASE_OK,
@@ -24,11 +25,24 @@ public final class TargetAppInspector {
         public final Status status;
         public final String versionName;
         public final String certSha256;
+        public final String sourceDir;
+        public final String[] splitSourceDirs;
 
         public InspectionResult(Status status, String versionName, String certSha256) {
+            this(status, versionName, certSha256, "", null);
+        }
+
+        public InspectionResult(
+                Status status,
+                String versionName,
+                String certSha256,
+                String sourceDir,
+                String[] splitSourceDirs) {
             this.status = status;
             this.versionName = versionName;
             this.certSha256 = certSha256;
+            this.sourceDir = sourceDir != null ? sourceDir : "";
+            this.splitSourceDirs = splitSourceDirs;
         }
     }
 
@@ -43,6 +57,9 @@ public final class TargetAppInspector {
                     : PackageManager.GET_SIGNATURES;
             PackageInfo info = pm.getPackageInfo(TARGET_PACKAGE, flags);
             String versionName = info.versionName != null ? info.versionName : "unknown";
+            ApplicationInfo ai = info.applicationInfo;
+            String sourceDir = (ai != null && ai.sourceDir != null) ? ai.sourceDir : "";
+            String[] splitDirs = (ai != null) ? ai.splitSourceDirs : null;
 
             Signature[] sigs = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -54,23 +71,26 @@ public final class TargetAppInspector {
                 sigs = info.signatures;
             }
 
-            if (sigs != null) {
+            if (sigs != null && sigs.length > 0) {
+                String firstSha = sha256Hex(sigs[0].toByteArray());
                 for (Signature sig : sigs) {
                     String sha = sha256Hex(sig.toByteArray());
-                    if (EXPECTED_OFFLINE_CERT_SHA256.equalsIgnoreCase(sha)) {
-                        return new InspectionResult(Status.OFFLINE_BASE_OK, versionName, sha);
+                    if (OFFICIAL_TLT_CERT_SHA256.equalsIgnoreCase(sha)) {
+                        return new InspectionResult(
+                                Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, versionName, sha, sourceDir, splitDirs);
                     }
                 }
-                if (sigs.length > 0) {
-                    String firstSha = sha256Hex(sigs[0].toByteArray());
-                    return new InspectionResult(Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, versionName, firstSha);
+                if (!firstSha.isEmpty()) {
+                    return new InspectionResult(
+                            Status.OFFLINE_BASE_OK, versionName, firstSha, sourceDir, splitDirs);
                 }
             }
-            return new InspectionResult(Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, versionName, "");
+            return new InspectionResult(
+                    Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, versionName, "", sourceDir, splitDirs);
         } catch (PackageManager.NameNotFoundException e) {
-            return new InspectionResult(Status.NOT_INSTALLED, "", "");
+            return new InspectionResult(Status.NOT_INSTALLED, "", "", "", null);
         } catch (Exception e) {
-            return new InspectionResult(Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, "unknown", "");
+            return new InspectionResult(Status.OFFICIAL_OR_UNKNOWN_BAN_RISK, "unknown", "", "", null);
         }
     }
 

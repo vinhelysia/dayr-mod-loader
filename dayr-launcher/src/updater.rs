@@ -317,30 +317,198 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<usize> {
     Ok(count)
 }
 
-pub fn backup_pc_saves(backup_root: &Path, version_tag: &str) -> Result<Option<(PathBuf, usize)>> {
-    let Some(save_dir) = find_pc_save_dir() else {
+fn backup_dir_to_root(
+    save_dir: &Path,
+    backup_root: &Path,
+    version_tag: &str,
+) -> Result<Option<(PathBuf, usize)>> {
+    if !save_dir.is_dir() {
         return Ok(None);
-    };
-    let entries: Vec<_> = fs::read_dir(&save_dir)?.flatten().collect();
+    }
+    let entries: Vec<_> = fs::read_dir(save_dir)?.flatten().collect();
     if entries.is_empty() {
         return Ok(None);
     }
 
     let safe_tag: String = version_tag
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let dest = backup_root.join(format!("backup_{safe_tag}_{ts}"));
-    let files = copy_dir_recursive(&save_dir, &dest)?;
+    let mut dest = backup_root.join(format!("backup_{safe_tag}_{ts}"));
+    let mut n = 1u32;
+    while dest.exists() {
+        dest = backup_root.join(format!("backup_{safe_tag}_{ts}_{n}"));
+        n += 1;
+    }
+    let files = copy_dir_recursive(save_dir, &dest)?;
     if files == 0 {
         let _ = fs::remove_dir_all(&dest);
         return Ok(None);
     }
     Ok(Some((dest, files)))
+}
+
+pub fn backup_pc_saves(backup_root: &Path, version_tag: &str) -> Result<Option<(PathBuf, usize)>> {
+    let Some(save_dir) = find_pc_save_dir() else {
+        return Ok(None);
+    };
+    backup_dir_to_root(&save_dir, backup_root, version_tag)
+}
+
+pub fn is_allowed_save_file(name: &str) -> bool {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return false;
+    }
+    if matches!(
+        name,
+        "profile.txt" | "profile_backup.txt" | "setting.lua" | "config.cfg" | "settings.json"
+    ) {
+        return true;
+    }
+    if let Some(rest) = name.strip_prefix("data_") {
+        if let Some(digits) = rest.strip_suffix("_backup.txt") {
+            return !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+        }
+        if let Some(digits) = rest.strip_suffix(".txt") {
+            return !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+        }
+    }
+    false
+}
+
+/// Export all Day R save files in `save_dir` into a portable `.zip` compatible with Android `DayRModManager`.
+pub fn export_pc_saves_zip(save_dir: &Path, out_zip: &Path) -> Result<usize> {
+    if !save_dir.is_dir() {
+        bail!("PC save directory not found: {}", save_dir.display());
+    }
+    let mut entries: Vec<(String, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(save_dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if is_allowed_save_file(name) {
+            entries.push((name.to_string(), p));
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    if entries.is_empty() {
+        bail!("No Day R save files found in {}", save_dir.display());
+    }
+
+    if let Some(parent) = out_zip.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_zip = out_zip.with_extension("zip.tmp");
+    let file = fs::File::create(&tmp_zip)?;
+    let mut zw = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    for (name, path) in &entries {
+        zw.start_file(name, opts)?;
+        let bytes = fs::read(path)?;
+        std::io::Write::write_all(&mut zw, &bytes)?;
+    }
+    zw.finish()?;
+    if out_zip.exists() {
+        fs::remove_file(out_zip)?;
+    }
+    fs::rename(&tmp_zip, out_zip)?;
+    Ok(entries.len())
+}
+
+/// Import a portable `.zip` save (from Android Save Vault or PC backup) into `save_dir` after backing up existing saves.
+pub fn import_pc_saves_zip(
+    in_zip: &Path,
+    save_dir: &Path,
+    backup_root: &Path,
+) -> Result<(usize, Option<PathBuf>)> {
+    let f = fs::File::open(in_zip)
+        .with_context(|| format!("failed to open save zip {}", in_zip.display()))?;
+    let mut archive = ZipArchive::new(f)
+        .with_context(|| format!("invalid save zip {}", in_zip.display()))?;
+
+    let mut parsed: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total_bytes = 0usize;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let raw_name = entry.name().replace('\\', "/");
+        if raw_name.contains("..") || raw_name.starts_with('/') {
+            bail!("blocked unsafe path `{}` in save zip", entry.name());
+        }
+        // Accept root files (`data_1.txt`) or one-level folder (`Documents/data_1.txt`)
+        let leaf = if let Some((_top, rest)) = raw_name.split_once('/') {
+            if rest.contains('/') {
+                continue;
+            }
+            rest
+        } else {
+            raw_name.as_str()
+        };
+        if !is_allowed_save_file(leaf) {
+            continue;
+        }
+        let mut buf = Vec::new();
+        entry.read_to_end(&mut buf)?;
+        total_bytes = total_bytes.saturating_add(buf.len());
+        if total_bytes > 32 * 1024 * 1024 {
+            bail!("save zip exceeds 32 MB limit");
+        }
+        parsed.push((leaf.to_string(), buf));
+    }
+
+    if parsed.is_empty() {
+        bail!("no valid Day R save files found in `{}`", in_zip.display());
+    }
+
+    fs::create_dir_all(save_dir)?;
+    let backup_dir = backup_dir_to_root(save_dir, backup_root, "pre_import")?
+        .map(|(p, _)| p);
+
+    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let stage_res: Result<()> = (|| {
+        for (name, bytes) in &parsed {
+            let tmp = save_dir.join(format!("{name}.dayrtmp"));
+            let dst = save_dir.join(name);
+            fs::write(&tmp, bytes)?;
+            staged.push((tmp, dst));
+        }
+        Ok(())
+    })();
+
+    if let Err(e) = stage_res {
+        for (tmp, _) in staged {
+            let _ = fs::remove_file(tmp);
+        }
+        return Err(e);
+    }
+
+    for (tmp, dst) in staged {
+        if dst.exists() {
+            fs::remove_file(&dst)?;
+        }
+        fs::rename(&tmp, &dst)?;
+    }
+
+    Ok((parsed.len(), backup_dir))
 }
 
 pub fn clear_pc_asset_cache() -> Result<usize> {
@@ -532,5 +700,35 @@ mod tests {
             extract_highest_play_version(html).as_deref(),
             Some("1.925.0.1")
         );
+    }
+
+    #[test]
+    fn save_zip_export_import_round_trip_and_auto_backup() {
+        let base = std::env::temp_dir().join(format!("dayr_save_zip_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let save_a = base.join("save_a");
+        let save_b = base.join("save_b");
+        let backups = base.join("backups");
+        fs::create_dir_all(&save_a).unwrap();
+        fs::create_dir_all(&save_b).unwrap();
+
+        fs::write(save_a.join("data_1.txt"), b"SAVE_PAYLOAD_1").unwrap();
+        fs::write(save_a.join("profile.txt"), b"PROFILE_1").unwrap();
+        fs::write(save_a.join("ignored.log"), b"IGNORE").unwrap();
+
+        let zip_path = base.join("exported_save.zip");
+        let exported = export_pc_saves_zip(&save_a, &zip_path).unwrap();
+        assert_eq!(exported, 2);
+
+        fs::write(save_b.join("data_1.txt"), b"OLD_SAVE_B").unwrap();
+        let (imported, backup_dir) = import_pc_saves_zip(&zip_path, &save_b, &backups).unwrap();
+        assert_eq!(imported, 2);
+        let bdir = backup_dir.expect("expected pre_import backup dir");
+        assert_eq!(fs::read(bdir.join("data_1.txt")).unwrap(), b"OLD_SAVE_B");
+        assert_eq!(fs::read(save_b.join("data_1.txt")).unwrap(), b"SAVE_PAYLOAD_1");
+        assert_eq!(fs::read(save_b.join("profile.txt")).unwrap(), b"PROFILE_1");
+        assert!(!save_b.join("ignored.log").exists());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

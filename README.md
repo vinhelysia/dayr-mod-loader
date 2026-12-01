@@ -13,21 +13,31 @@ No copyrighted Day R game files, `.xapk`/`.apk` assets, signing keystores, saves
 ## Components
 
 1. **[dayr-launcher/](dayr-launcher)** (Rust + egui GUI `DayR-Launcher.exe` & CLI `dayr-cli.exe`)
-   - Unpacks an official Day R `.xapk` / `.apk`, verifies `resource.car`, and prepares a portable Windows runtime (`DayR.exe` via Solar2D) without overwriting local saves.
-   - Detects installed game versions, scans for newer local packages or Google Play updates, backs up `%APPDATA%\DayR\Documents`, clears stale `%LOCALAPPDATA%\DayR\CachedFiles`, and extracts updated assets while preserving `Resources/mods`.
-   - Builds a one-time **Offline No-GPGS Base APK** (`DayR_*_offline_base_signed.apk`) with `ModLoader v2` compiled into `assets/resource.car`, Google Play Games auth disabled, 16 KB `.so` alignment, 4-byte `resources.arsc` alignment, and consistent PKCS#12 v1+v2 signing so saves survive updates.
+   - **1-Click First-Time PC Setup**: 2-step onboarding with `.xapk` / `.apk` drag-and-drop (plus APKPure link), and a single `INSTALL & PLAY` button that downloads Solar2D if needed, prepares `pc-runtime`, and launches `DayR.exe`.
+   - **1-Click Mod & Save Management**: `Import Mod (.zip / .json)` directly inside the PC Mod Loader tab, plus `Export Save (.zip)` / `Import Save (.zip)` with automatic pre-import backup under `save-backups/` for seamless PC ↔ Android save transfer.
+   - **Save-Safe Updating & English / Vietnamese (`EN | VI`) UI Toggle**: Detects installed game versions, backs up `%APPDATA%\DayR\Documents`, clears stale `%LOCALAPPDATA%\DayR\CachedFiles`, and updates assets while preserving `Resources/mods`.
+   - **Offline No-GPGS Android Base Builder**: Can still pre-build `DayR_*_offline_base_signed.apk` on PC (`build-android` CLI/UI) with `ModLoader v2`, GPGS disabled, 16 KB `.so` alignment, 4-byte `resources.arsc` alignment, and consistent PKCS#12 v1+v2 signing.
 
 2. **[android-mod-manager/](android-mod-manager)** (Java Android app `DayRModManager.apk`, package `com.rebase.dayrmodloader`)
-   - Manages `.zip` Lua folder mods (`mod.json` + `init.lua`) and `.json` item/recipe packs on Android without root, storage permissions, or rebuilding game APKs per mod.
-   - Verifies whether `com.gm_shaber.dayr` is signed with the Offline No-GPGS keystore and blocks mod injection on Official Play Store / GPGS installs.
-   - Syncs enabled mods and displays boot/hook runtime logs over loopback (`127.0.0.1:47891`).
-   - Includes **Offline Save Vault**: extract saves from Day R, import/export portable `.zip` saves (compatible with PC `%APPDATA%\DayR\Documents`), and atomically restore saves with automatic pre-restore backup.
+   - **Phone-Only 1-Tap Offline Base Builder (`INSTALL BASE` tab)**: Reads Play Store Day R directly off the phone (`/data/app/...`, no root or storage permission required) — or picks any local `.xapk` / `.apk` — disables Google Play Games auth, injects compiled `ModLoader v2`, merges splits/resources with 16 KB `.so` & 4-byte `resources.arsc` alignment, and APK-v2 signs an installable Offline Base APK with a persistent per-device RSA-2048 cert.
+   - **Play Store Ban Guard (`TargetAppInspector`)**: Blocks mod/save injection if `com.gm_shaber.dayr` carries the official Play Store signing certificate (`856CD183...`), while accepting both phone-built and PC-built Offline No-GPGS APKs.
+   - **Dynamic Mod Loader + Offline Save Vault + `EN | VI` UI Toggle**: Imports `.zip`/`.json` mods, syncs over loopback (`127.0.0.1:47891`), displays runtime logs, and extracts/imports/exports/restores portable `.zip` saves compatible with PC `%APPDATA%\DayR\Documents`.
 
 ---
 
 ## Quickstart
 
-### Windows PC & Base APK Builder
+### Android (Phone-Only — No PC Needed)
+1. Install official **Day R Survival** from Google Play Store (or have a `.xapk`/`.apk` file on your phone).
+2. Install **`DayRModManager.apk`** from [Releases](https://github.com/vinhelysia/dayr-mod-loader/releases) (`EN | VI` toggle is in the top-right corner).
+3. Open the **`INSTALL BASE`** tab → tap **`1-TAP PATCH INSTALLED DAY R`** (or **`BUILD FROM .XAPK / .APK...`**).
+4. Once built, tap **`1. UNINSTALL OFFICIAL DAY R`**, then **`2. INSTALL OFFLINE DAY R APK`**.
+5. Import your mods in **`MODS`** and tap **`SYNC & LAUNCH DAY R`**. Rebuilding is only needed when Day R releases a new game update; your persistent per-device key keeps local saves intact across updates.
+
+### Windows PC (`DayR-Launcher.exe` & CLI)
+1. Download **`DayR-Launcher.exe`** from [Releases](https://github.com/vinhelysia/dayr-mod-loader/releases) and an official Day R `.xapk` / `.apk`.
+2. Drop the `.xapk` / `.apk` onto **`DayR-Launcher.exe`** and click **`INSTALL & PLAY`** — it downloads Solar2D, builds `pc-runtime`, and launches `DayR.exe` automatically.
+
 ```powershell
 cargo build --release --manifest-path dayr-launcher/Cargo.toml
 
@@ -37,22 +47,21 @@ cargo build --release --manifest-path dayr-launcher/Cargo.toml
 # Prepare or update PC runtime (save-safe)
 .\dayr-launcher\target\release\dayr-cli.exe update --source "DayR.xapk" --dir "pc-runtime"
 
-# Build Offline No-GPGS Android Base APK (once per game version)
+# Optional PC build of Offline No-GPGS Android Base APK
 .\dayr-launcher\target\release\dayr-cli.exe build-android --source "DayR.xapk" --out "DayR_offline_base_signed.apk" --keystore "mod_signing.p12" --solar2d-dir "solar2d-runtime" --base-only
 ```
 
-### Android Mod & Save Loader (`android-mod-manager`)
+### Building `DayRModManager.apk` from Source
 ```powershell
 $env:JAVA_HOME = "C:\path\to\jdk-17"
 $env:ANDROID_HOME = "C:\path\to\android-sdk"
-# Optional: match the same PKCS#12 keystore used for build-android so target signature verification passes
 $env:DAYR_KEYSTORE_PATH = "..\mod_signing.p12"
 $env:DAYR_KEYSTORE_PASS = "dayrmod"
 $env:DAYR_KEY_ALIAS = "dayrmod"
 $env:DAYR_KEY_PASS = "dayrmod"
 
 cd android-mod-manager
-.\gradlew.bat assembleRelease
+.\gradlew.bat clean assembleRelease
 ```
 
 ---

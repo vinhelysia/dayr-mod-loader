@@ -15,12 +15,15 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 
-use dayr_launcher::bootstrap::{discover_mods, write_mod_index, DiscoveredMod, ModKind};
+use dayr_launcher::bootstrap::{
+    discover_mods, import_mod_archive_or_json, write_mod_index, DiscoveredMod, ModKind,
+};
+use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
-    backup_pc_saves, check_google_play_version, detect_version_from_source,
-    find_newer_local_packages, find_pc_save_dir, prepare_pc_runtime, read_installed_version,
-    RemoteVersionCheck,
+    backup_pc_saves, check_google_play_version, detect_version_from_source, export_pc_saves_zip,
+    find_newer_local_packages, find_pc_save_dir, import_pc_saves_zip, prepare_pc_runtime,
+    read_installed_version, RemoteVersionCheck,
 };
 use dayr_launcher::{android, installer, runtime};
 
@@ -71,6 +74,8 @@ struct LauncherConfig {
     android_no_gpgs: bool,
     #[serde(default)]
     android_bake_mods: bool,
+    #[serde(default)]
+    language: Lang,
     no_console: bool,
     desktop_mode: bool,
     enable_caps: bool,
@@ -124,6 +129,7 @@ struct LauncherApp {
 
     worker_rx: Option<Receiver<WorkerEvent>>,
     busy: bool,
+    auto_launch_after_worker: bool,
     progress: f32,
     status_line: String,
     logs: Vec<String>,
@@ -218,6 +224,7 @@ fn load_or_default_config(base_dir: &Path, config_path: &Path) -> LauncherConfig
         android_modloader: true,
         android_no_gpgs: true,
         android_bake_mods: false,
+        language: Lang::En,
         no_console: true,
         desktop_mode: true,
         enable_caps: true,
@@ -260,6 +267,21 @@ fn open_file_in_os(path: &Path) {
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         let _ = Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+fn open_url_in_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).spawn();
     }
 }
 
@@ -331,6 +353,36 @@ fn install_industrial_fonts(ctx: &egui::Context) {
                 .entry(FontFamily::Proportional)
                 .or_default()
                 .insert(0, "condensed_ui".to_owned());
+            break;
+        }
+    }
+
+    // Fallback font with full Vietnamese diacritics support (e.g. ă, â, đ, ê, ô, ơ, ư)
+    let vn_fallbacks: &[&str] = &[
+        r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\arial.ttf",
+        r"C:\Windows\Fonts\tahoma.ttf",
+        r"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ];
+    for p in vn_fallbacks {
+        let path = Path::new(p);
+        if let Ok(bytes) = fs::read(path) {
+            fonts.font_data.insert(
+                "vietnamese_fallback".to_owned(),
+                Arc::new(FontData::from_owned(bytes)),
+            );
+            let prop = fonts.families.entry(FontFamily::Proportional).or_default();
+            let pos = if prop.first().map(|s| s == "condensed_ui").unwrap_or(false) {
+                1
+            } else {
+                0
+            };
+            prop.insert(pos, "vietnamese_fallback".to_owned());
+            fonts
+                .families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .push("vietnamese_fallback".to_owned());
             break;
         }
     }
@@ -502,6 +554,7 @@ impl LauncherApp {
             checking_updates: false,
             worker_rx: None,
             busy: false,
+            auto_launch_after_worker: false,
             progress: 0.0,
             status_line: "Ready for deployment.".to_string(),
             logs: Vec::new(),
@@ -905,6 +958,149 @@ impl LauncherApp {
         });
     }
 
+    fn start_one_click_setup_worker(&mut self) {
+        if self.busy {
+            return;
+        }
+        let patch_cfg = match self.build_patch_config(PatchTarget::PcDesktop) {
+            Ok(c) => c,
+            Err(e) => {
+                self.log(format!("Patch config error: {e}"));
+                return;
+            }
+        };
+        let source = PathBuf::from(self.cfg.source_path.trim());
+        if !source.is_file() {
+            self.log("Select or drop a valid Day R .xapk or .apk first.");
+            return;
+        }
+        let out_dir = PathBuf::from(self.cfg.runtime_dir.trim());
+        let solar2d_dir = PathBuf::from(self.cfg.solar2d_dir.trim());
+        let need_solar2d = self.detected_solar2d.is_none()
+            && self.cfg.solar2d_override.trim().is_empty()
+            && self.native_exe.is_none();
+
+        self.save_config();
+        self.busy = true;
+        self.auto_launch_after_worker = true;
+        self.progress = 0.03;
+        self.log("Running 1-click setup (Solar2D + PC runtime + launch)...");
+
+        let (tx, rx) = mpsc::channel();
+        self.worker_rx = Some(rx);
+
+        thread::spawn(move || {
+            if need_solar2d {
+                let _ = tx.send(WorkerEvent::Progress(
+                    0.05,
+                    "Installing portable Solar2D runtime...".to_string(),
+                ));
+                if let Err(e) = installer::install_portable_solar2d(&solar2d_dir, |pct, msg| {
+                    let _ = tx.send(WorkerEvent::Progress(pct * 0.4, msg.to_string()));
+                }) {
+                    let _ = tx.send(WorkerEvent::Done(Err(format!("{e:#}"))));
+                    return;
+                }
+            }
+            let res = prepare_pc_runtime(
+                &source,
+                &out_dir,
+                Some(&solar2d_dir),
+                patch_cfg,
+                false,
+                true,
+                |pct, msg| {
+                    let adj = if need_solar2d { 0.4 + pct * 0.6 } else { pct };
+                    let _ = tx.send(WorkerEvent::Progress(adj, msg.to_string()));
+                },
+            );
+            let done = res
+                .map(|r| {
+                    format!(
+                        "Ready v{} ({}/{} modules patched). Launching game...",
+                        r.version_info.version,
+                        r.patch_report.modules_patched,
+                        r.patch_report.total_modules
+                    )
+                })
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(WorkerEvent::Done(done));
+        });
+    }
+
+    fn export_saves_zip_dialog(&mut self) {
+        let Some(save_dir) = find_pc_save_dir() else {
+            self.log("No PC saves found in %APPDATA%\\DayR\\Documents yet.");
+            return;
+        };
+        let default_name = format!("dayr_pc_save_{}.zip", self.installed_version);
+        if let Some(out_zip) = rfd::FileDialog::new()
+            .add_filter("Day R Save Archive", &["zip"])
+            .set_file_name(&default_name)
+            .save_file()
+        {
+            match export_pc_saves_zip(&save_dir, &out_zip) {
+                Ok(n) => self.log(format!(
+                    "Exported {n} PC save file(s) -> {}",
+                    out_zip.display()
+                )),
+                Err(e) => self.log(format!("ERROR exporting save zip: {e:#}")),
+            }
+        }
+    }
+
+    fn import_saves_zip_dialog(&mut self) {
+        let Some(in_zip) = rfd::FileDialog::new()
+            .add_filter("Day R Save Archive", &["zip"])
+            .pick_file()
+        else {
+            return;
+        };
+        let Some(save_dir) = find_pc_save_dir().or_else(|| {
+            std::env::var("APPDATA")
+                .ok()
+                .map(|a| PathBuf::from(a).join("DayR").join("Documents"))
+        }) else {
+            self.log("Unable to locate Day R Documents save folder.");
+            return;
+        };
+        let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
+        let backup_root = rt_dir
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| self.base_dir.clone())
+            .join("save-backups");
+        match import_pc_saves_zip(&in_zip, &save_dir, &backup_root) {
+            Ok((n, bdir)) => {
+                self.save_dir_present = true;
+                let bk_msg = bdir
+                    .map(|p| format!(" (previous save backed up to {})", p.display()))
+                    .unwrap_or_default();
+                self.log(format!("Imported {n} save file(s) from {}{bk_msg}.", in_zip.display()));
+            }
+            Err(e) => self.log(format!("ERROR importing save zip: {e:#}")),
+        }
+    }
+
+    fn import_mod_dialog(&mut self) {
+        let Some(src) = rfd::FileDialog::new()
+            .add_filter("Day R Mod (.zip, .json)", &["zip", "json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let rt = PathBuf::from(&self.cfg.runtime_dir);
+        let mods_dir = runtime::resource_dir_for(&rt).join("mods");
+        match import_mod_archive_or_json(&src, &mods_dir) {
+            Ok(id) => {
+                self.refresh_mods();
+                self.selected_mod_idx = self.mods.iter().position(|m| m.id == id);
+                self.log(format!("Imported & enabled mod `{id}` into {}", mods_dir.display()));
+            }
+            Err(e) => self.log(format!("ERROR importing mod: {e:#}")),
+        }
+    }
+
     fn backup_saves_now(&mut self) {
         let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
         let backup_root = rt_dir
@@ -1059,16 +1255,17 @@ impl LauncherApp {
                     );
                     ui.add_space(22.0);
 
+                    let t = ui_text(self.cfg.language);
                     for (tab, label) in [
-                        (NavTab::Game, "GAME"),
-                        (NavTab::Patches, "PATCHES"),
-                        (NavTab::Mods, "MODS"),
-                        (NavTab::Android, "ANDROID"),
-                        (NavTab::Settings, "SETTINGS"),
+                        (NavTab::Game, t.nav_game),
+                        (NavTab::Patches, t.nav_patches),
+                        (NavTab::Mods, t.nav_mods),
+                        (NavTab::Android, t.nav_android),
+                        (NavTab::Settings, t.nav_settings),
                     ] {
                         let selected = self.active_tab == tab;
                         let resp = ui.add_sized(
-                            [72.0, 36.0],
+                            [82.0, 36.0],
                             egui::Button::new(
                                 RichText::new(label)
                                     .size(12.5)
@@ -1161,12 +1358,35 @@ impl LauncherApp {
                             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
                         }
 
+                        let lang_label = match self.cfg.language {
+                            Lang::En => "EN | VI",
+                            Lang::Vi => "VI | EN",
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(lang_label).size(10.5).strong().color(SAND_BRIGHT),
+                                )
+                                .fill(Color32::from_rgb(26, 28, 34))
+                                .stroke(Stroke::new(1.0, BORDER_STEEL))
+                                .min_size(Vec2::new(56.0, 22.0)),
+                            )
+                            .clicked()
+                        {
+                            self.cfg.language = match self.cfg.language {
+                                Lang::En => Lang::Vi,
+                                Lang::Vi => Lang::En,
+                            };
+                            self.save_config();
+                        }
+
                         ui.add_space(10.0);
+                        let t = ui_text(self.cfg.language);
                         ui.label(
                             RichText::new(if self.cfg.premium {
-                                "OFFLINE PREMIUM"
+                                t.offline_premium
                             } else {
-                                "OFFLINE STANDARD"
+                                t.offline_standard
                             })
                             .size(10.5)
                             .color(SAND_BASE),
@@ -1341,35 +1561,44 @@ impl LauncherApp {
 
                         ui.add_space(8.0);
 
+                        let t = ui_text(self.cfg.language);
                         ui.horizontal(|ui| {
                             if dock_action_link(
                                 ui,
                                 if self.checking_updates {
-                                    "Checking Updates..."
+                                    t.dock_checking_updates
                                 } else {
-                                    "Check Updates"
+                                    t.dock_check_updates
                                 },
                                 !self.checking_updates && !self.busy,
                             ) {
                                 self.start_update_check();
                             }
                             dock_sep(ui);
-                            if dock_action_link(ui, "Update / Check Integrity", !self.busy) {
+                            if dock_action_link(ui, t.dock_update_verify, !self.busy) {
                                 self.start_prepare_worker(None, false);
                             }
                             dock_sep(ui);
-                            if dock_action_link(ui, "Backup Saves", !self.busy) {
+                            if dock_action_link(ui, t.dock_backup_saves, !self.busy) {
                                 self.backup_saves_now();
                             }
                             dock_sep(ui);
-                            if dock_action_link(ui, "Open Game Folder", true) {
+                            if dock_action_link(ui, t.dock_export_save, !self.busy) {
+                                self.export_saves_zip_dialog();
+                            }
+                            dock_sep(ui);
+                            if dock_action_link(ui, t.dock_import_save, !self.busy) {
+                                self.import_saves_zip_dialog();
+                            }
+                            dock_sep(ui);
+                            if dock_action_link(ui, t.dock_open_game_dir, true) {
                                 open_folder(&PathBuf::from(&self.cfg.runtime_dir));
                             }
                             if self.detected_solar2d.is_none() && self.native_exe.is_none() {
                                 dock_sep(ui);
                                 if dock_action_link(
                                     ui,
-                                    &format!("Install Solar2D {}", installer::SOLAR2D_VERSION),
+                                    &format!("{} {}", t.dock_install_solar2d, installer::SOLAR2D_VERSION),
                                     !self.busy,
                                 ) {
                                     self.start_solar2d_install_worker();
@@ -1390,32 +1619,32 @@ impl LauncherApp {
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let t = ui_text(self.cfg.language);
                         let in_game = self.is_in_game();
                         let has_engine =
                             self.native_exe.is_some() || self.detected_solar2d.is_some();
-                        let can_prepare = !self.busy
-                            && !self.game_ready
-                            && Path::new(self.cfg.source_path.trim()).is_file();
+                        let has_source = Path::new(self.cfg.source_path.trim()).is_file();
+                        let can_install_play = !self.busy && !self.game_ready && has_source;
 
-                        let (cta_text, cta_enabled, is_play_action) = if self.busy {
-                            ("WORKING...", false, false)
+                        let (cta_text, cta_enabled, action_mode) = if self.busy {
+                            (t.btn_working, false, 0u8)
                         } else if in_game {
-                            ("IN GAME", false, false)
+                            (t.btn_in_game, false, 0u8)
                         } else if self.game_ready && has_engine {
-                            ("PLAY", true, true)
-                        } else if can_prepare {
-                            ("PREPARE", true, false)
+                            (t.btn_play, true, 1u8)
+                        } else if can_install_play {
+                            (t.btn_install_and_play, true, 2u8)
                         } else {
-                            ("SETUP", false, false)
+                            (t.btn_setup, false, 0u8)
                         };
 
                         if tactical_play_button(ui, cta_text, cta_enabled, in_game).clicked()
                             && cta_enabled
                         {
-                            if is_play_action {
-                                self.launch_game();
-                            } else {
-                                self.start_prepare_worker(None, false);
+                            match action_mode {
+                                1 => self.launch_game(),
+                                2 => self.start_one_click_setup_worker(),
+                                _ => {}
                             }
                         }
                     });
@@ -1423,7 +1652,9 @@ impl LauncherApp {
             });
     }
 
-    fn ui_game_tab(&mut self, ui: &mut egui::Ui) {
+    fn ui_game_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let t = ui_text(self.cfg.language);
+        let has_source = Path::new(self.cfg.source_path.trim()).is_file();
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.add_space(22.0);
@@ -1464,6 +1695,61 @@ impl LauncherApp {
                     .color(SAND_HOVER),
                 );
 
+                // First-time 2-step onboarding card when setup is incomplete or no source package selected
+                if !self.game_ready || !has_source {
+                    ui.add_space(12.0);
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(24, 30, 24, 232))
+                        .stroke(Stroke::new(1.0, SAND_HOVER))
+                        .corner_radius(CornerRadius::same(1))
+                        .inner_margin(egui::Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(396.0);
+                            ui.label(
+                                RichText::new(t.setup_card_title)
+                                    .size(11.5)
+                                    .strong()
+                                    .color(SAND_BRIGHT),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(t.setup_step1).size(11.5).color(TEXT_BONE));
+                            if has_source {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "✔ {}",
+                                        Path::new(self.cfg.source_path.trim())
+                                            .file_name()
+                                            .and_then(|s| s.to_str())
+                                            .unwrap_or(&self.cfg.source_path)
+                                    ))
+                                    .size(11.0)
+                                    .color(OLIVE_READY),
+                                );
+                            }
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                if ui.button(t.btn_select_xapk).clicked() {
+                                    if let Some(p) = rfd::FileDialog::new()
+                                        .add_filter("Android Package", &["xapk", "apk"])
+                                        .pick_file()
+                                    {
+                                        self.cfg.source_path = p.display().to_string();
+                                        self.save_config();
+                                        self.refresh_state(ctx);
+                                    }
+                                }
+                                if ui.button(t.btn_download_apkpure).clicked() {
+                                    open_url_in_browser(
+                                        "https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr",
+                                    );
+                                }
+                            });
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(t.setup_step2).size(11.0).color(TEXT_MUTED));
+                            ui.label(RichText::new(t.drop_hint).size(10.5).color(TEXT_DIM));
+                        });
+                }
+
                 // Live update notification banner when a newer local package or Play Store update exists
                 if let Some(upd) = self.update_status.clone() {
                     let is_remote_avail = matches!(
@@ -1480,7 +1766,7 @@ impl LauncherApp {
                             .show(ui, |ui| {
                                 ui.set_width(396.0);
                                 ui.label(
-                                    RichText::new("UPDATE AVAILABLE (SAVE-SAFE)")
+                                    RichText::new(t.update_avail_title)
                                         .size(11.0)
                                         .strong()
                                         .color(SAND_BRIGHT),
@@ -1508,7 +1794,7 @@ impl LauncherApp {
                                     } else if ui
                                         .add_enabled(
                                             !self.busy,
-                                            egui::Button::new("Select New .xapk/.apk & Update"),
+                                            egui::Button::new(t.update_select_pkg),
                                         )
                                         .clicked()
                                     {
@@ -1524,7 +1810,7 @@ impl LauncherApp {
                     }
                 }
 
-                ui.add_space(18.0);
+                ui.add_space(16.0);
 
                 egui::Frame::new()
                     .fill(BG_CARD_GLASS)
@@ -1535,14 +1821,14 @@ impl LauncherApp {
                         ui.set_width(396.0);
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("OPERATIONAL BRIEFING")
+                                RichText::new(t.briefing_title)
                                     .size(12.0)
                                     .strong()
                                     .color(SAND_BRIGHT),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new(if self.game_ready { "READY" } else { "SETUP NEEDED" })
+                                    RichText::new(if self.game_ready { t.status_ready } else { t.status_setup_needed })
                                         .size(10.5)
                                         .strong()
                                         .color(if self.game_ready { OLIVE_READY } else { RUST_WARN }),
@@ -1570,17 +1856,15 @@ impl LauncherApp {
                             }
                             ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new("Cross-Platform ModLoader v2")
+                                    RichText::new(t.briefing_subtitle_title)
                                         .size(13.5)
                                         .strong()
                                         .color(TEXT_BONE),
                                 );
                                 ui.label(
-                                    RichText::new(
-                                        "Signature-patched for updates without wiping saves. Mods work identically on PC and Android APKs.",
-                                    )
-                                    .size(11.5)
-                                    .color(TEXT_MUTED),
+                                    RichText::new(t.briefing_subtitle_body)
+                                        .size(11.5)
+                                        .color(TEXT_MUTED),
                                 );
                             });
                         });
@@ -1607,13 +1891,13 @@ impl LauncherApp {
                             active_items.push("No-Wear BelAZ".to_string());
                         }
                         let patch_summary = if active_items.is_empty() {
-                            "Vanilla (no patches enabled)".to_string()
+                            t.vanilla_label.to_string()
                         } else {
                             active_items.join("  •  ")
                         };
 
                         ui.label(
-                            RichText::new("ACTIVE CONFIGURATION")
+                            RichText::new(t.active_cfg_label)
                                 .size(11.0)
                                 .strong()
                                 .color(SAND_BASE),
@@ -1659,6 +1943,7 @@ impl LauncherApp {
     }
 
     fn ui_log_drawer(&self, ui: &mut egui::Ui, width: f32, height: f32) {
+        let t = ui_text(self.cfg.language);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
             .stroke(Stroke::new(1.0, BORDER_STEEL))
@@ -1668,7 +1953,7 @@ impl LauncherApp {
                 ui.set_width(width);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("LAUNCHER DIAGNOSTICS")
+                        RichText::new(t.diag_title)
                             .size(11.0)
                             .strong()
                             .color(SAND_BASE),
@@ -1677,7 +1962,7 @@ impl LauncherApp {
                     if err_log.is_file() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
-                                .button(RichText::new("Open Crash Log").size(10.5).color(RUST_WARN))
+                                .button(RichText::new(t.open_crash_log).size(10.5).color(RUST_WARN))
                                 .clicked()
                             {
                                 open_file_in_os(&err_log);
@@ -1703,6 +1988,7 @@ impl LauncherApp {
     }
 
     fn ui_patches_tab(&mut self, ui: &mut egui::Ui) {
+        let t = ui_text(self.cfg.language);
         ui.add_space(14.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
@@ -1712,7 +1998,7 @@ impl LauncherApp {
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 28.0).max(520.0));
                 ui.label(
-                    RichText::new("SIGNATURE BYTECODE PATCHES  //  assets/resource.car")
+                    RichText::new(t.patches_header)
                         .size(13.0)
                         .strong()
                         .color(SAND_BRIGHT),
@@ -1721,38 +2007,23 @@ impl LauncherApp {
                 ui.separator();
                 ui.add_space(10.0);
 
-                ui.checkbox(
-                    &mut self.cfg.desktop_mode,
-                    "PC Desktop Mode (WINDOWS = true, offline simulator auth, WASD/mouse controls, menu unlock)",
-                );
+                ui.checkbox(&mut self.cfg.desktop_mode, t.patch_desktop);
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.cfg.enable_caps, "Override Caps Balance:");
+                    ui.checkbox(&mut self.cfg.enable_caps, t.patch_caps);
                     ui.add_enabled(
                         self.cfg.enable_caps,
                         egui::TextEdit::singleline(&mut self.cfg.caps_value).desired_width(140.0),
                     );
                 });
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.cfg.premium,
-                    "Unlock Basic Premium & Premium Extra (Raven, Premium Chests, Extra Perks)",
-                );
+                ui.checkbox(&mut self.cfg.premium, t.patch_premium);
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.cfg.shop_bypass,
-                    "Offline Shop & Licensing Bypass (skip GPGS and Play Integrity gates)",
-                );
+                ui.checkbox(&mut self.cfg.shop_bypass, t.patch_shop_bypass);
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.cfg.grant_belaz,
-                    "One-Time BelAZ Grant on New Game / Save Load",
-                );
+                ui.checkbox(&mut self.cfg.grant_belaz, t.patch_grant_belaz);
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.cfg.unbreakable_belaz,
-                    "Unbreakable BelAZ (disable durability bar & repair wear)",
-                );
+                ui.checkbox(&mut self.cfg.unbreakable_belaz, t.patch_unbreakable_belaz);
 
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
@@ -1760,7 +2031,7 @@ impl LauncherApp {
                         .add_enabled(
                             !self.busy,
                             egui::Button::new(
-                                RichText::new("APPLY PATCHES (FAST)")
+                                RichText::new(t.btn_apply_patches_fast)
                                     .strong()
                                     .color(SAND_BRIGHT),
                             )
@@ -1774,7 +2045,7 @@ impl LauncherApp {
                     if ui
                         .add_enabled(
                             !self.busy,
-                            egui::Button::new("FULL RE-EXTRACT + PATCH")
+                            egui::Button::new(t.btn_full_reextract)
                                 .min_size(Vec2::new(195.0, 32.0)),
                         )
                         .clicked()
@@ -1786,6 +2057,7 @@ impl LauncherApp {
     }
 
     fn ui_mods_tab(&mut self, ui: &mut egui::Ui) {
+        let t = ui_text(self.cfg.language);
         ui.add_space(14.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
@@ -1796,22 +2068,28 @@ impl LauncherApp {
                 ui.set_width((ui.available_width() - 28.0).max(520.0));
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("MOD LOADER V2  //  Resources/mods (PC + Android Shared)")
+                        RichText::new(t.mods_header)
                             .size(13.0)
                             .strong()
                             .color(SAND_BRIGHT),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Open Mods Folder").clicked() {
+                        if ui.button(t.btn_open_mods_dir).clicked() {
                             let rt = PathBuf::from(&self.cfg.runtime_dir);
                             open_folder(&runtime::resource_dir_for(&rt).join("mods"));
                         }
-                        if ui.button("Refresh Index").clicked() {
+                        if ui.button(t.btn_refresh_index).clicked() {
                             let rt = PathBuf::from(&self.cfg.runtime_dir);
                             let mdir = runtime::resource_dir_for(&rt).join("mods");
                             let _ = write_mod_index(&mdir);
                             self.refresh_mods();
                             self.log("Regenerated mods/mod_index.json.");
+                        }
+                        if ui
+                            .button(RichText::new(t.btn_import_mod).color(SAND_BRIGHT))
+                            .clicked()
+                        {
+                            self.import_mod_dialog();
                         }
                     });
                 });
@@ -1820,10 +2098,7 @@ impl LauncherApp {
                 ui.add_space(10.0);
 
                 if self.mods.is_empty() {
-                    ui.label(
-                        RichText::new("No folder mods or .json packs found in Resources/mods/.")
-                            .color(TEXT_MUTED),
-                    );
+                    ui.label(RichText::new(t.mods_empty).color(TEXT_MUTED));
                     return;
                 }
 
@@ -1834,7 +2109,7 @@ impl LauncherApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(left_w);
-                        ui.label(RichText::new("DISCOVERED MODS").size(11.0).color(SAND_BASE));
+                        ui.label(RichText::new(t.mods_discovered).size(11.0).color(SAND_BASE));
                         ui.add_space(4.0);
                         egui::ScrollArea::vertical()
                             .id_salt("mods_list_scroll")
@@ -1904,10 +2179,7 @@ impl LauncherApp {
                                     );
                                 });
                         } else {
-                            ui.label(
-                                RichText::new("Select a mod to inspect its manifest & script.")
-                                    .color(TEXT_MUTED),
-                            );
+                            ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
                         }
                     });
                 });
@@ -1919,6 +2191,7 @@ impl LauncherApp {
     }
 
     fn ui_android_tab(&mut self, ui: &mut egui::Ui) {
+        let t = ui_text(self.cfg.language);
         ui.add_space(14.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
@@ -1928,7 +2201,7 @@ impl LauncherApp {
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 28.0).max(520.0));
                 ui.label(
-                    RichText::new("ANDROID APK BUILDER  //  SAVE-PRESERVING SIGNER + MODLOADER V2")
+                    RichText::new(t.android_header)
                         .size(13.0)
                         .strong()
                         .color(SAND_BRIGHT),
@@ -1940,7 +2213,7 @@ impl LauncherApp {
                 ui.horizontal(|ui| {
                     meta_kv(
                         ui,
-                        "SOURCE VERSION:",
+                        t.android_src_ver,
                         self.source_version.as_deref().unwrap_or("Not selected"),
                         TEXT_BONE,
                     );
@@ -1948,11 +2221,11 @@ impl LauncherApp {
                     let ks_exists = Path::new(self.cfg.android_keystore.trim()).is_file();
                     meta_kv(
                         ui,
-                        "KEYSTORE:",
+                        t.android_keystore_label,
                         if ks_exists {
-                            "Persistent (saves preserved on update)"
+                            t.android_keystore_ok
                         } else {
-                            "Will create new mod_signing.p12"
+                            t.android_keystore_new
                         },
                         if ks_exists { OLIVE_READY } else { SAND_BRIGHT },
                     );
@@ -1961,9 +2234,9 @@ impl LauncherApp {
                         ui,
                         "LUAC 5.1:",
                         if self.luac_detected.is_some() {
-                            "Ready"
+                            t.android_luac_ready
                         } else {
-                            "Missing (install Solar2D)"
+                            t.android_luac_missing
                         },
                         if self.luac_detected.is_some() {
                             OLIVE_READY
@@ -1976,7 +2249,7 @@ impl LauncherApp {
                 ui.add_space(12.0);
                 if settings_path_row(
                     ui,
-                    "Output Signed APK:",
+                    t.android_out_apk,
                     &mut self.cfg.android_out_apk,
                     None,
                 ) {
@@ -1992,7 +2265,7 @@ impl LauncherApp {
 
                 if settings_path_row(
                     ui,
-                    "Signing Keystore (.p12):",
+                    t.android_ks_path,
                     &mut self.cfg.android_keystore,
                     None,
                 ) {
@@ -2006,31 +2279,13 @@ impl LauncherApp {
                 }
 
                 ui.add_space(10.0);
-                if ui
-                    .checkbox(
-                        &mut self.cfg.android_modloader,
-                        "Inject ModLoader v2 into Android resource.car (supports DayRModManager live sync)",
-                    )
-                    .changed()
-                {
+                if ui.checkbox(&mut self.cfg.android_modloader, t.android_cb_modloader).changed() {
                     self.save_config();
                 }
-                if ui
-                    .checkbox(
-                        &mut self.cfg.android_no_gpgs,
-                        "Disable Google Play Games auth (Offline Base APK - avoids online account bans)",
-                    )
-                    .changed()
-                {
+                if ui.checkbox(&mut self.cfg.android_no_gpgs, t.android_cb_no_gpgs).changed() {
                     self.save_config();
                 }
-                if ui
-                    .checkbox(
-                        &mut self.cfg.android_bake_mods,
-                        "Also bake enabled PC Resources/mods into APK (optional; DayRModManager syncs dynamically)",
-                    )
-                    .changed()
-                {
+                if ui.checkbox(&mut self.cfg.android_bake_mods, t.android_cb_bake_mods).changed() {
                     self.save_config();
                 }
 
@@ -2043,7 +2298,7 @@ impl LauncherApp {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(if !self.cfg.android_bake_mods {
-                        "Mode: Offline No-GPGS Base APK — install once on Android, then toggle & inject mods via DayRModManager.apk without rebuilding.".to_string()
+                        t.android_base_mode_hint.to_string()
                     } else if active_mods.is_empty() {
                         "Enabled mods to bundle: 0 (toggle mods in the MODS tab; live Documents/mods also supported on Android)".to_string()
                     } else {
@@ -2066,7 +2321,7 @@ impl LauncherApp {
                         .add_enabled(
                             can_build,
                             egui::Button::new(
-                                RichText::new("BUILD ANDROID APK")
+                                RichText::new(t.btn_build_android_apk)
                                     .strong()
                                     .color(SAND_BRIGHT),
                             )
@@ -2077,7 +2332,7 @@ impl LauncherApp {
                         self.start_android_build_worker();
                     }
                     ui.add_space(10.0);
-                    if ui.button("Open APK Folder").clicked() {
+                    if ui.button(t.btn_open_apk_dir).clicked() {
                         let parent = PathBuf::from(&self.cfg.android_out_apk)
                             .parent()
                             .map(|p| p.to_path_buf())
@@ -2089,6 +2344,7 @@ impl LauncherApp {
     }
 
     fn ui_settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let t = ui_text(self.cfg.language);
         ui.add_space(14.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
@@ -2098,7 +2354,7 @@ impl LauncherApp {
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 28.0).max(520.0));
                 ui.label(
-                    RichText::new("ENGINE & DIRECTORY SETTINGS")
+                    RichText::new(t.settings_header)
                         .size(13.0)
                         .strong()
                         .color(SAND_BRIGHT),
@@ -2107,7 +2363,7 @@ impl LauncherApp {
                 ui.separator();
                 ui.add_space(10.0);
 
-                if settings_path_row(ui, "Source .xapk/.apk:", &mut self.cfg.source_path, None) {
+                if settings_path_row(ui, t.settings_src_pkg, &mut self.cfg.source_path, None) {
                     if let Some(p) = rfd::FileDialog::new()
                         .add_filter("Android Package", &["xapk", "apk"])
                         .pick_file()
@@ -2119,7 +2375,7 @@ impl LauncherApp {
                 }
                 ui.add_space(8.0);
 
-                if settings_path_row(ui, "Game Runtime Dir:", &mut self.cfg.runtime_dir, None) {
+                if settings_path_row(ui, t.settings_runtime_dir, &mut self.cfg.runtime_dir, None) {
                     if let Some(p) = rfd::FileDialog::new().pick_folder() {
                         self.cfg.runtime_dir = p.display().to_string();
                         self.textures_loaded = false;
@@ -2129,8 +2385,7 @@ impl LauncherApp {
                 }
                 ui.add_space(8.0);
 
-                if settings_path_row(ui, "Portable Solar2D Dir:", &mut self.cfg.solar2d_dir, None)
-                {
+                if settings_path_row(ui, t.settings_solar2d_dir, &mut self.cfg.solar2d_dir, None) {
                     if let Some(p) = rfd::FileDialog::new().pick_folder() {
                         self.cfg.solar2d_dir = p.display().to_string();
                         self.save_config();
@@ -2141,7 +2396,7 @@ impl LauncherApp {
 
                 if settings_path_row(
                     ui,
-                    "Solar2D Binary Override:",
+                    t.settings_solar2d_override,
                     &mut self.cfg.solar2d_override,
                     Some("Blank = prefer standalone DayR.exe (auto-fallback to Solar2D)"),
                 ) {
@@ -2153,31 +2408,25 @@ impl LauncherApp {
                 }
 
                 ui.add_space(10.0);
-                if ui
-                    .checkbox(
-                        &mut self.cfg.no_console,
-                        "Suppress Solar2D Simulator Console (applies only when using Simulator override)",
-                    )
-                    .changed()
-                {
+                if ui.checkbox(&mut self.cfg.no_console, t.settings_no_console).changed() {
                     self.save_config();
                 }
 
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Save & Rescan").clicked() {
+                    if ui.button(t.btn_save_rescan).clicked() {
                         self.textures_loaded = false;
                         self.save_config();
                         self.refresh_state(ctx);
                         self.log("Configuration saved and paths rescanned.");
                     }
                     ui.add_space(8.0);
-                    if ui.button("Open Game Folder").clicked() {
+                    if ui.button(t.dock_open_game_dir).clicked() {
                         open_folder(&PathBuf::from(&self.cfg.runtime_dir));
                     }
                     ui.add_space(8.0);
                     if ui
-                        .add_enabled(!self.busy, egui::Button::new("Download Portable Solar2D"))
+                        .add_enabled(!self.busy, egui::Button::new(t.btn_download_solar2d))
                         .clicked()
                     {
                         self.start_solar2d_install_worker();
@@ -2190,6 +2439,22 @@ impl LauncherApp {
 impl eframe::App for LauncherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_running_child(ctx);
+
+        // Handle drag-and-drop .xapk / .apk packages cleanly
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if let Some(path) = dropped.into_iter().filter_map(|df| df.path).find(|p| {
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            ext == "xapk" || ext == "apk"
+        }) {
+            self.cfg.source_path = path.display().to_string();
+            self.save_config();
+            self.refresh_state(ctx);
+            self.log(format!("Selected package via drag-and-drop: {}", path.display()));
+        }
 
         if let Some(rx) = &self.update_rx {
             if let Ok(summary) = rx.try_recv() {
@@ -2219,18 +2484,23 @@ impl eframe::App for LauncherApp {
                 self.worker_rx = None;
                 self.busy = false;
                 self.textures_loaded = false;
+                let auto_launch = std::mem::take(&mut self.auto_launch_after_worker);
                 match res {
                     Ok(ok_msg) => {
                         self.progress = 1.0;
                         self.log(ok_msg);
+                        self.refresh_state(ctx);
+                        if auto_launch {
+                            self.launch_game();
+                        }
                     }
                     Err(err_msg) => {
                         self.progress = 0.0;
                         self.show_logs = true;
                         self.log(format!("ERROR: {err_msg}"));
+                        self.refresh_state(ctx);
                     }
                 }
-                self.refresh_state(ctx);
             } else {
                 ctx.request_repaint();
             }
@@ -2249,7 +2519,7 @@ impl eframe::App for LauncherApp {
                     .inner_margin(egui::Margin::symmetric(18, 12)),
             )
             .show(ctx, |ui| match self.active_tab {
-                NavTab::Game => self.ui_game_tab(ui),
+                NavTab::Game => self.ui_game_tab(ui, ctx),
                 NavTab::Patches => self.ui_patches_tab(ui),
                 NavTab::Mods => self.ui_mods_tab(ui),
                 NavTab::Android => self.ui_android_tab(ui),

@@ -2,6 +2,7 @@ pub mod android;
 pub mod bootstrap;
 pub mod car;
 pub mod extract;
+pub mod i18n;
 pub mod installer;
 pub mod lua51;
 pub mod patches;

@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -1822,4 +1822,236 @@ pub fn write_bootstrap_files(resource_dir: &Path, version_info: &GameVersionInfo
 
     let _ = write_mod_index(&mods_dir)?;
     Ok(())
+}
+
+fn sanitize_mod_id(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn locate_extracted_mod_root(stage: &Path) -> Option<PathBuf> {
+    if stage.join("mod.json").is_file() || stage.join("init.lua").is_file() {
+        return Some(stage.to_path_buf());
+    }
+    let dirs: Vec<PathBuf> = fs::read_dir(stage)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name().and_then(|s| s.to_str()) != Some("__MACOSX")
+        })
+        .collect();
+    if dirs.len() == 1 {
+        let single = &dirs[0];
+        if single.join("mod.json").is_file() || single.join("init.lua").is_file() {
+            return Some(single.clone());
+        }
+    }
+    None
+}
+
+fn copy_mod_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let sp = entry.path();
+        let dp = dst.join(entry.file_name());
+        if sp.is_dir() {
+            copy_mod_dir_recursive(&sp, &dp)?;
+        } else if sp.is_file() {
+            fs::copy(&sp, &dp)?;
+        }
+    }
+    Ok(())
+}
+
+/// Import a flat `.json` mod pack or a `.zip` folder mod into `mods_dir` and update `mod_index.json`.
+pub fn import_mod_archive_or_json(src_path: &Path, mods_dir: &Path) -> Result<String> {
+    fs::create_dir_all(mods_dir)?;
+    let fname = src_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .context("selected mod file has no valid UTF-8 filename")?;
+    let lower = fname.to_ascii_lowercase();
+
+    if lower.ends_with(".json") {
+        let raw = fs::read(src_path)
+            .with_context(|| format!("failed to read {}", src_path.display()))?;
+        let _: serde_json::Value = serde_json::from_slice(&raw)
+            .with_context(|| format!("invalid JSON in `{fname}`"))?;
+        let mut safe_name: String = fname
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if safe_name.eq_ignore_ascii_case("mod_index.json") {
+            safe_name = "custom_pack.json".to_string();
+        }
+        fs::write(mods_dir.join(&safe_name), &raw)?;
+        let _ = write_mod_index(mods_dir)?;
+        return Ok(safe_name);
+    }
+
+    if !lower.ends_with(".zip") {
+        anyhow::bail!("unsupported mod file `{fname}` (expected .zip folder mod or .json pack)");
+    }
+
+    let file = fs::File::open(src_path)
+        .with_context(|| format!("failed to open {}", src_path.display()))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .with_context(|| format!("invalid zip archive `{fname}`"))?;
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let stage = std::env::temp_dir().join(format!("dayr_mod_import_{}_{}", std::process::id(), stamp));
+    if stage.exists() {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    fs::create_dir_all(&stage)?;
+
+    let result: Result<String> = (|| {
+        for i in 0..archive.len() {
+            let mut zf = archive.by_index(i)?;
+            let raw_name = zf.name().replace('\\', "/");
+            if raw_name.starts_with("__MACOSX/")
+                || raw_name.ends_with("/.DS_Store")
+                || raw_name == ".DS_Store"
+            {
+                continue;
+            }
+            let Some(enclosed) = zf.enclosed_name() else {
+                anyhow::bail!("blocked unsafe zip path `{}`", zf.name());
+            };
+            let out_path = stage.join(enclosed);
+            if zf.is_dir() {
+                fs::create_dir_all(&out_path)?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let mut out_f = fs::File::create(&out_path)?;
+                std::io::copy(&mut zf, &mut out_f)?;
+            }
+        }
+
+        let mod_root = locate_extracted_mod_root(&stage).context(
+            "zip archive must contain mod.json or init.lua at root or in one top-level folder",
+        )?;
+
+        let mut mod_id = None;
+        let meta_path = mod_root.join("mod.json");
+        if meta_path.is_file() {
+            if let Ok(raw_meta) = fs::read_to_string(&meta_path) {
+                if let Ok(meta) = serde_json::from_str::<ModMetadata>(&raw_meta) {
+                    if let Some(id) = meta.id {
+                        let trimmed = id.trim().to_string();
+                        if !trimmed.is_empty() {
+                            mod_id = Some(trimmed);
+                        }
+                    }
+                }
+            }
+        }
+        let mod_id = sanitize_mod_id(&mod_id.unwrap_or_else(|| {
+            if mod_root != stage {
+                mod_root
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("custom_mod")
+                    .to_string()
+            } else {
+                src_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("custom_mod")
+                    .to_string()
+            }
+        }));
+        let mod_id = if mod_id.is_empty() {
+            "custom_mod".to_string()
+        } else {
+            mod_id
+        };
+
+        let dest = mods_dir.join(&mod_id);
+        let disabled_dest = mods_dir.join(format!("{mod_id}.disabled"));
+        if disabled_dest.exists() {
+            let _ = fs::remove_dir_all(&disabled_dest);
+        }
+        if dest.exists() {
+            fs::remove_dir_all(&dest)?;
+        }
+        copy_mod_dir_recursive(&mod_root, &dest)?;
+        let _ = write_mod_index(mods_dir)?;
+        Ok(mod_id)
+    })();
+
+    let _ = fs::remove_dir_all(&stage);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn import_mod_supports_json_and_zip_and_blocks_zip_slip() {
+        let base = std::env::temp_dir().join(format!("dayr_bs_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let mods_dir = base.join("mods");
+        fs::create_dir_all(&mods_dir).unwrap();
+
+        // 1. Flat JSON import
+        let json_src = base.join("pack.json");
+        fs::write(&json_src, r#"{"strings_en":{"a":"b"}}"#).unwrap();
+        let imported_json = import_mod_archive_or_json(&json_src, &mods_dir).unwrap();
+        assert_eq!(imported_json, "pack.json");
+        assert!(mods_dir.join("pack.json").is_file());
+
+        // 2. Folder zip import
+        let zip_src = base.join("cool_mod.zip");
+        {
+            let f = fs::File::create(&zip_src).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("cool_mod/mod.json", opts).unwrap();
+            zw.write_all(br#"{"id":"cool_mod","name":"Cool Mod"}"#).unwrap();
+            zw.start_file("cool_mod/init.lua", opts).unwrap();
+            zw.write_all(b"local api = ...\n").unwrap();
+            zw.finish().unwrap();
+        }
+        let imported_zip = import_mod_archive_or_json(&zip_src, &mods_dir).unwrap();
+        assert_eq!(imported_zip, "cool_mod");
+        assert!(mods_dir.join("cool_mod").join("init.lua").is_file());
+
+        // 3. Zip-slip rejection
+        let bad_zip = base.join("evil.zip");
+        {
+            let f = fs::File::create(&bad_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            zw.start_file("../escape.txt", SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"nope").unwrap();
+            zw.finish().unwrap();
+        }
+        assert!(import_mod_archive_or_json(&bad_zip, &mods_dir).is_err());
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
