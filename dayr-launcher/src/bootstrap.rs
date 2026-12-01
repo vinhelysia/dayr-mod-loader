@@ -1498,14 +1498,94 @@ local function makeNoopProxy(name)
     return proxy
 end
 
-for _, modName in ipairs({ "com.dayr.gpgs", "licensing" }) do
+for _, modName in ipairs({ "com.dayr.gpgs", "licensing", "plugin.huaweiIAP", "plugin.getapp_inapp", "com.dayr.rustore", "com.dayr.yookassa" }) do
     package.preload[modName] = function()
         return makeNoopProxy(modName)
     end
 end
+
+package.preload["plugin.google.iap.billing.v2"] = function()
+    local billingListener = nil
+    local billing = {
+        isActive = false,
+        canMakePayments = false,
+        isAvailable = function() return false end,
+        isLoaded = function() return false end,
+        init = function(cbOrStore, cbOpt)
+            local cb = type(cbOrStore) == "function" and cbOrStore or cbOpt
+            if type(cb) == "function" then
+                billingListener = cb
+            end
+        end,
+        loadProducts = function() end,
+        restore = function() end,
+        consumePurchase = function() end,
+        finishTransaction = function() end,
+        purchase = function(pid)
+            if type(billingListener) == "function" then
+                pcall(billingListener, {
+                    name = "storeTransaction",
+                    transaction = {
+                        state = "cancelled",
+                        productIdentifier = tostring(pid or ""),
+                        isError = true,
+                        errorType = "offline",
+                        errorString = "Real-money purchases are disabled in Day R Offline.",
+                    },
+                })
+            end
+        end,
+    }
+    return billing
+end
 "#
     } else {
         "_G.DAYR_OFFLINE_NO_GPGS = false\n"
+    };
+
+    let offline_iap_hooks = if disable_gpgs {
+        r#"
+if ModAPI and type(ModAPI.onModule) == "function" then
+    ModAPI.onModule("lib.inapp.inapp_logic", function(t)
+        if type(t) ~= "table" then return t end
+        t.checkOfferOff = function() return true end
+        t.checkLoad = function() return false end
+        t.checkAvilability = function() return false end
+        t.loadProducts = function() return false end
+        t.restoreProducts = function() return false end
+        t.purchase = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            return false
+        end
+        return t
+    end)
+
+    ModAPI.onModule("lib.inapp.method.inapp_method", function(t)
+        if type(t) ~= "table" then return t end
+        t.checkRunBuyInapp = function() return false end
+        t.buyInapp = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            return false
+        end
+        t.runBuyInapp = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            if native and native.showAlert then
+                pcall(native.showAlert, "Day R Offline", "Real-money store offers are disabled in Offline mode. Use Caps items in the Shop instead.", { "OK" })
+            end
+            return false
+        end
+        return t
+    end)
+end
+"#
+    } else {
+        ""
     };
 
     format!(
@@ -1529,6 +1609,7 @@ end
 {gpgs_preamble}
 local ModAPI = require("dayr_modloader")
 ModAPI._discoverAndLoad()
+{offline_iap_hooks}
 
 -- Wrap _G.require directly so hooks fire regardless of Corona's internal loader slot order
 local origRequire = _G.require
