@@ -188,169 +188,6 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
     return bytes(out)
 
 
-GUARD_APP_CLASS = "androidx.multidex.MultiDexApplication"
-GUARD_COMPONENT_FACTORY = "androidx.core.app.CoreComponentFactory"
-
-GUARD_COMPONENT_TAGS = {"activity", "activity-alias", "service", "receiver", "provider", "meta-data"}
-
-
-def is_guard_entry(name: str) -> bool:
-    low = name.lower()
-    return "libpairipcore.so" in low or low.startswith("assets/pairip/") or "/pairip/" in low
-
-
-def _is_guard_class(value: str | None) -> bool:
-    if not value:
-        return False
-    low = value.lower()
-    return low.startswith("com.pairip.") or ".pairip." in low or "pairipcore" in low
-
-
-def _serialize_pool_any(strs: list[str], flags: int) -> bytes:
-    """Reserialize an AXML string pool honouring the original UTF-8/UTF-16 flag."""
-    utf8 = bool(flags & 0x100)
-    offs: list[int] = []
-    data = bytearray()
-    for s in strs:
-        offs.append(len(data))
-        if utf8:
-            u8 = s.encode("utf-8")
-            u16_len = len(s.encode("utf-16-le")) // 2
-            data.extend(_enc_len_utf8(u16_len))
-            data.extend(_enc_len_utf8(len(u8)))
-            data.extend(u8)
-            data.append(0)
-        else:
-            u16 = s.encode("utf-16-le")
-            n = len(u16) // 2
-            if n < 0x8000:
-                data.extend(struct.pack("<H", n))
-            else:
-                data.extend(struct.pack("<HH", ((n >> 16) & 0x7FFF) | 0x8000, n & 0xFFFF))
-            data.extend(u16)
-            data.extend(b"\x00\x00")
-    while len(data) % 4 != 0:
-        data.append(0)
-    hsz = 28
-    sstart = hsz + 4 * len(strs)
-    csz = sstart + len(data)
-    out = bytearray(struct.pack("<HHIIIIII", 0x0001, hsz, csz, len(strs), 0, flags, sstart, 0))
-    if offs:
-        out.extend(struct.pack(f"<{len(offs)}I", *offs))
-    out.extend(data)
-    return bytes(out)
-
-
-def normalize_manifest_axml(axml: bytes) -> bytes:
-    """Repoint the startup Application class to the app's own class and drop guard components.
-
-    The vendor guard initialises from a wrapper Application (and a content provider that runs
-    before Application). With both gone, its native payload is never loaded and its startup
-    check never runs. Dormant guard classes are left in the DEX.
-    """
-    rtype, rhsz, rcsz = struct.unpack_from("<HHI", axml, 0)
-    assert rtype == 0x0003 and rhsz == 8 and rcsz == len(axml)
-
-    strings: list[str] = []
-    res_ids: list[int] = []
-    pool_flags = 0
-    chunks: list[tuple[int, int]] = []
-    pos = 8
-    while pos + 8 <= len(axml):
-        ctype, hsz, csz = struct.unpack_from("<HHI", axml, pos)
-        assert csz >= 8 and pos + csz <= len(axml), f"Bad AXML chunk at {pos}"
-        if ctype == 0x0001:
-            strings = _read_axml_strings(axml, pos)
-            pool_flags = struct.unpack_from("<I", axml, pos + 16)[0]
-        elif ctype == 0x0180:
-            cnt = (csz - hsz) // 4
-            res_ids = list(struct.unpack_from(f"<{cnt}I", axml, pos + hsz))
-        chunks.append((pos, csz))
-        pos += csz
-    assert strings, "AXML string pool missing"
-
-    new_strings = list(strings)
-    appended: dict[str, int] = {}
-
-    def get_idx(value: str) -> int:
-        idx = appended.get(value)
-        if idx is None:
-            idx = len(new_strings)
-            new_strings.append(value)
-            appended[value] = idx
-        return idx
-
-    body = bytearray()
-    skip_depth = 0
-    changed = False
-
-    for off, size in chunks:
-        ctype = struct.unpack_from("<H", axml, off)[0]
-        if ctype == 0x0001:
-            continue
-        if skip_depth:
-            if ctype == 0x0102:
-                skip_depth += 1
-            elif ctype == 0x0103:
-                skip_depth -= 1
-            continue
-        if ctype != 0x0102:
-            body.extend(axml[off : off + size])
-            continue
-
-        name_idx = struct.unpack_from("<I", axml, off + 20)[0]
-        tag = strings[name_idx]
-        attr_start, attr_sz, attr_cnt = struct.unpack_from("<HHH", axml, off + 24)
-
-        name_val = None
-        for i in range(attr_cnt):
-            ao = off + 16 + attr_start + i * attr_sz
-            _, an_idx, _raw, _, _, atype, adata = struct.unpack_from("<IIIHBBI", axml, ao)
-            aname = strings[an_idx]
-            rid = res_ids[an_idx] if an_idx < len(res_ids) else 0
-            if (rid == 0x01010003 or aname == "name") and atype == 3 and adata < len(strings):
-                name_val = strings[adata]
-                break
-
-        if tag in GUARD_COMPONENT_TAGS and _is_guard_class(name_val):
-            skip_depth = 1
-            changed = True
-            continue
-
-        chunk = bytearray(axml[off : off + size])
-        if tag == "application":
-            for i in range(attr_cnt):
-                ao = 16 + attr_start + i * attr_sz
-                _, an_idx, _raw, _, _, atype, adata = struct.unpack_from("<IIIHBBI", chunk, ao)
-                if atype != 3 or adata >= len(strings):
-                    continue
-                aname = strings[an_idx]
-                rid = res_ids[an_idx] if an_idx < len(res_ids) else 0
-                cur = strings[adata]
-                repl = None
-                if (rid == 0x01010003 or aname == "name") and _is_guard_class(cur):
-                    repl = GUARD_APP_CLASS
-                elif (rid == 0x0101057A or aname == "appComponentFactory") and _is_guard_class(cur):
-                    repl = GUARD_COMPONENT_FACTORY
-                if repl is None or repl == cur:
-                    continue
-                new_idx = get_idx(repl)
-                raw_val = struct.unpack_from("<I", chunk, ao + 8)[0]
-                if raw_val != 0xFFFFFFFF:
-                    struct.pack_into("<I", chunk, ao + 8, new_idx)
-                struct.pack_into("<I", chunk, ao + 16, new_idx)
-                changed = True
-        body.extend(chunk)
-
-    if not changed:
-        return axml
-
-    pool = _serialize_pool_any(new_strings, pool_flags & ~0x01)
-    out = bytearray(axml[:8]) + pool + bytes(body)
-    struct.pack_into("<I", out, 4, len(out))
-    return bytes(out)
-
-
 def _parse_res_string_pool(buf: bytes, pos: int) -> tuple[list[str], int, int]:
     ctype, hsz, csz = struct.unpack_from("<HHI", buf, pos)
     assert ctype == 0x0001
@@ -676,9 +513,16 @@ def build_unsigned_apk(
             split_zips = [zipfile.ZipFile(io.BytesIO(zsrc.read(sf)), "r") for sf in extra_splits]
             try:
                 with zipfile.ZipFile(io.BytesIO(base_raw), "r") as zbase:
-                    patched_manifest = normalize_manifest_axml(
-                        patch_manifest_standalone(zbase.read("AndroidManifest.xml"))
-                    )
+                    for zchk in [zbase, *split_zips]:
+                        hit = detect_pairip_in_apk(zchk)
+                        if hit is not None:
+                            raise RuntimeError(
+                                f"Google Play Pairip protection detected ({hit}). "
+                                "Paid Day R Premium APKs redirect repacked Android APKs to Google Play on launch. "
+                                "Use a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk with the launcher's "
+                                "'Unlock Basic Premium & Premium Extra' patch enabled instead."
+                            )
+                    patched_manifest = patch_manifest_standalone(zbase.read("AndroidManifest.xml"))
                     arsc_splits = [
                         sz.read("resources.arsc")
                         for sz in split_zips
@@ -707,8 +551,6 @@ def build_unsigned_apk(
                         for info in zbase.infolist():
                             if info.is_dir() or is_sig_entry(info.filename) or info.filename in mod_names:
                                 continue
-                            if is_guard_entry(info.filename):
-                                continue
                             if info.filename == "AndroidManifest.xml":
                                 write_entry(info, patched_manifest)
                             elif info.filename == "resources.arsc":
@@ -725,7 +567,6 @@ def build_unsigned_apk(
                                     or is_sig_entry(info.filename)
                                     or info.filename in ("AndroidManifest.xml", "resources.arsc")
                                     or info.filename in mod_names
-                                    or is_guard_entry(info.filename)
                                 ):
                                     continue
                                 write_entry(info, zsp.read(info.filename))
@@ -740,18 +581,19 @@ def build_unsigned_apk(
                     sz.close()
         else:
             # Standalone APK source
+            hit = detect_pairip_in_apk(zsrc)
+            if hit is not None:
+                raise RuntimeError(
+                    f"Google Play Pairip protection detected ({hit}). "
+                    "Paid Day R Premium APKs redirect repacked Android APKs to Google Play on launch. "
+                    "Use a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk with the launcher's "
+                    "'Unlock Basic Premium & Premium Extra' patch enabled instead."
+                )
             with zipfile.ZipFile(out_unsigned_apk, "w") as zout:
                 for info in zsrc.infolist():
                     if info.is_dir() or is_sig_entry(info.filename) or info.filename in mod_names:
                         continue
-                    if is_guard_entry(info.filename):
-                        continue
-                    if info.filename == "assets/resource.car":
-                        data = patched_car
-                    elif info.filename == "AndroidManifest.xml":
-                        data = normalize_manifest_axml(zsrc.read(info.filename))
-                    else:
-                        data = zsrc.read(info.filename)
+                    data = patched_car if info.filename == "assets/resource.car" else zsrc.read(info.filename)
                     zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
                     zi.compress_type = info.compress_type
                     zi.external_attr = info.external_attr

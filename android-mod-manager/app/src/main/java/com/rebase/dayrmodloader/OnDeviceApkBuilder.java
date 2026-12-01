@@ -106,9 +106,9 @@ public final class OnDeviceApkBuilder {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
         }
-        String guardHit = detectPairipProtection(baseApk, splitApks);
-        if (guardHit != null) {
-            cb.onProgress(6, "Normalizing startup manifest...");
+        String pairipHit = detectPairipProtection(baseApk, splitApks);
+        if (pairipHit != null) {
+            throw new PairipProtectedException(pairipHit);
         }
         cb.onProgress(8, "Reading resource.car...");
         byte[] rawCar = findResourceCar(baseApk, splitApks);
@@ -142,8 +142,7 @@ public final class OnDeviceApkBuilder {
                     if (manEntry == null) {
                         throw new IOException("AndroidManifest.xml missing from base APK");
                     }
-                    byte[] patchedManifest = ManifestFixer.normalizeManifest(
-                            patchManifestStandalone(readEntryBytes(zBase, manEntry), CLONE_PACKAGE));
+                    byte[] patchedManifest = patchManifestStandalone(readEntryBytes(zBase, manEntry), CLONE_PACKAGE);
 
                     byte[] mergedArsc = null;
                     ZipEntry baseArscEntry = zBase.getEntry("resources.arsc");
@@ -438,9 +437,6 @@ public final class OnDeviceApkBuilder {
             String name = ze.getName();
             if (isSigEntry(name) || seen.contains(name)) {
                 continue;
-            }
-            if (ManifestFixer.isGuardEntry(name)) {
-                continue; // vendor guard payloads never reach the clone
             }
             seen.add(name);
 

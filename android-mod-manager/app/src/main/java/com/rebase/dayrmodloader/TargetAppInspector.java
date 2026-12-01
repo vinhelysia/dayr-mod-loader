@@ -190,17 +190,16 @@ public final class TargetAppInspector {
         boolean cloneHasPairip = clone.installed
                 && OnDeviceApkBuilder.hasPairipProtection(clone.sourceDir, clone.splitSourceDirs);
 
-        // Source priority: free official -> paid premium (Pairip stripped during build) -> existing clone.
-        PkgSnapshot source = null;
+        // Only free com.gm_shaber.dayr (never Pairip-protected com.gm_shaber.dayrpremium or a Pairip-infected clone) is usable for 1-tap cloning.
+        String freeSourceDir = "";
+        String[] freeSplitDirs = null;
         if (officialFree.installed && !officialFree.sourceDir.isEmpty()) {
-            source = officialFree;
-        } else if (officialPremium.installed && !officialPremium.sourceDir.isEmpty()) {
-            source = officialPremium;
-        } else if (clone.installed && !clone.sourceDir.isEmpty()) {
-            source = clone;
+            freeSourceDir = officialFree.sourceDir;
+            freeSplitDirs = officialFree.splitSourceDirs;
+        } else if (clone.installed && !cloneHasPairip && !clone.sourceDir.isEmpty()) {
+            freeSourceDir = clone.sourceDir;
+            freeSplitDirs = clone.splitSourceDirs;
         }
-        String buildSourceDir = source != null ? source.sourceDir : "";
-        String[] buildSplitDirs = source != null ? source.splitSourceDirs : null;
 
         if (clone.installed) {
             if (cloneHasPairip) {
@@ -209,8 +208,8 @@ public final class TargetAppInspector {
                         "",
                         clone.versionName,
                         clone.certSha256,
-                        buildSourceDir,
-                        buildSplitDirs,
+                        freeSourceDir,
+                        freeSplitDirs,
                         officialFree.installed,
                         officialFree.installed ? officialFree.versionName : officialPremium.versionName,
                         !officialFree.installed && officialPremium.installed,
@@ -221,8 +220,8 @@ public final class TargetAppInspector {
                     OFFLINE_PACKAGE,
                     clone.versionName,
                     clone.certSha256,
-                    buildSourceDir,
-                    buildSplitDirs,
+                    freeSourceDir,
+                    freeSplitDirs,
                     officialFree.installed,
                     officialFree.versionName,
                     false,
@@ -261,13 +260,13 @@ public final class TargetAppInspector {
                     "",
                     "",
                     "",
-                    buildSourceDir,
-                    buildSplitDirs,
+                    "",
+                    null,
                     true,
                     officialPremium.versionName,
                     true);
         }
-        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", buildSourceDir, buildSplitDirs, false, "", false, cloneHasPairip);
+        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", "", null, false, "", false);
     }
 
     private static String sha256Hex(byte[] data) {

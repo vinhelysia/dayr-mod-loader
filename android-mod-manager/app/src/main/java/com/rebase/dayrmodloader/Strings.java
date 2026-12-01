@@ -118,26 +118,26 @@ public final class Strings {
 
     public static String targetPremiumOnlyTitle(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — SẼ CHUẨN HÓA KHI BUILD"
-                : "DAY R PREMIUM DETECTED (v" + ver + ") — STARTUP LAYER WILL BE NORMALIZED";
+                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — KHÔNG THỂ CLONE TRỰC TIẾP"
+                : "DAY R PREMIUM DETECTED (v" + ver + ") — USE .XAPK / .APK";
     }
 
     public static String targetPremiumOnlyDetail(String l) {
         return isVi(l)
-                ? "Bản Premium trả phí có lớp kiểm tra bản quyền Play ở lúc khởi động. Bấm 1-CHẠM TẠO: công cụ trỏ lại lớp Application gốc của app, bỏ các component kiểm tra, xóa payload native đi kèm, rồi build bản Day R Offline chạy song song (giữ nguyên bản Premium gốc)."
-                : "Paid Premium carries a Play licensing layer at startup. Tap 1-TAP BUILD: the tool repoints startup to the app's own Application class, drops the guard components, removes the guard's native payload, then builds a side-by-side Day R Offline APK (official Premium stays untouched).";
+                ? "Bản Premium trả phí có khóa Google Play Pairip nên không dùng để build offline được (sẽ tự chuyển sang Google Play). Hãy giữ bản Premium, chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) trong CÀI BẢN OFFLINE và bật 'Mở khóa Premium (Basic + Extra)'."
+                : "Paid Day R Premium uses Google Play Pairip licensing, so cloning it redirects straight to Google Play on launch. Keep Premium installed, pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk inside INSTALL BASE, and enable 'Unlock Premium (Basic + Extra)'.";
     }
 
     public static String targetClonePairipTitle(String l) {
         return isVi(l)
-                ? "DAY R OFFLINE CÒN LỚP KIỂM TRA — BẤM BUILD LẠI"
-                : "DAY R OFFLINE STILL CARRIES THE STARTUP GUARD — REBUILD";
+                ? "DAY R OFFLINE ĐƯỢC TẠO TỪ BẢN PREMIUM CÓ PAIRIP — CẦN BUILD LẠI"
+                : "DAY R OFFLINE BUILT FROM PAIRIP PREMIUM — REBUILD REQUIRED";
     }
 
     public static String targetClonePairipDetail(String l) {
         return isVi(l)
-                ? "Bản Day R Offline hiện tại được build từ Premium trước khi có bước chuẩn hóa. Bấm 1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP — lớp kiểm tra sẽ được bỏ tự động, không cần cài lại bản Premium."
-                : "This Day R Offline build predates the manifest normalizer. Tap 1-TAP BUILD STANDALONE DAY R OFFLINE — the startup guard is removed automatically, no need to touch the installed Premium.";
+                ? "Bản Day R Offline hiện tại chứa khóa Google Play Pairip từ bản Premium trả phí nên sẽ tự chuyển sang Google Play khi mở. Hãy vào CÀI BẢN OFFLINE, bật Mở khóa Premium (Basic + Extra), rồi tạo từ bản Day R Survival miễn phí (com.gm_shaber.dayr)."
+                : "This Day R Offline APK contains Google Play Pairip from paid Day R Premium, which redirects to Google Play on launch. Open INSTALL BASE, enable Unlock Premium (Basic + Extra), and build from free Day R Survival (com.gm_shaber.dayr).";
     }
 
     public static String installOptionsTitle(String l) {
@@ -166,14 +166,14 @@ public final class Strings {
 
     public static String installPremiumOnlyError(String l) {
         return isVi(l)
-                ? "Máy đang có bản Day R Premium trả phí (có lớp kiểm tra khởi động).\n\nBấm 1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP — công cụ tự chuẩn hóa lớp khởi động, bỏ component và payload kiểm tra, rồi build bản Offline chạy song song."
-                : "Only paid Day R Premium (with a startup licensing layer) is installed.\n\nTap 1-TAP BUILD STANDALONE DAY R OFFLINE — the tool normalizes the startup layer, drops the guard components and payload, then builds a side-by-side Offline APK.";
+                ? "Máy đang chỉ có bản Day R Premium trả phí (có khóa Google Play Pairip), không thể vá 1 chạm từ bản này.\n\nHãy bật 'Mở khóa Premium (Basic + Extra)', bấm TẠO TỪ FILE .XAPK / .APK... và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) để tạo bản Day R Offline."
+                : "Only paid Day R Premium (protected by Google Play Pairip) is installed, so 1-Tap cloning cannot run from it.\n\nEnable 'Unlock Premium (Basic + Extra)', tap BUILD FROM .XAPK / .APK..., and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk file instead.";
     }
 
     public static String installPairipBlockedError(String l) {
         return isVi(l)
-                ? "Không chuẩn hóa được manifest của APK nguồn này.\n\nKiểm tra: APK có lớp Application kiểm tra và payload native trong lib/<abi>/. Nếu manifest đã bị sửa tay, chọn lại file .xapk/.apk gốc rồi build lại."
-                : "The source APK manifest could not be normalized.\n\nCheck that the APK carries the guard Application class and its native payload under lib/<abi>/. If the manifest was hand-edited, pick the original .xapk/.apk again and rebuild.";
+                ? "File APK/XAPK này chứa khóa bản quyền Google Play Pairip (từ Day R Premium trả phí), khiến bản Offline bị tự động chuyển sang Google Play khi mở.\n\nCách khắc phục:\n1. Dùng bản Day R Survival miễn phí (com.gm_shaber.dayr) từ Play Store hoặc file .xapk/.apk.\n2. Bật công tắc 'Mở khóa Premium (Basic + Extra)' trong TÙY CHỌN KHI TẠO BẢN OFFLINE.\n3. Tạo và cài lại Day R Offline (vẫn giữ bản Premium gốc chạy song song)."
+                : "This APK/XAPK contains Google Play Pairip protection (from paid Day R Premium), which redirects cloned offline APKs straight to Google Play on launch.\n\nFix:\n1. Use free Day R Survival (com.gm_shaber.dayr) from Play Store or .xapk/.apk.\n2. Turn ON 'Unlock Premium (Basic + Extra)' in OFFLINE BUILD OPTIONS.\n3. Rebuild and install Day R Offline (keeps official Day R Premium untouched side-by-side).";
     }
 
     public static String tabMods(String l) {
