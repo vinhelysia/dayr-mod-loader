@@ -445,12 +445,24 @@ def build_unsigned_apk(
     seen_names: set[str] = set()
 
     with zipfile.ZipFile(source_path, "r") as zsrc:
-        is_xapk = "com.gm_shaber.dayr.apk" in zsrc.namelist()
+        names = set(zsrc.namelist())
+        base_entry_name = next(
+            (
+                cand
+                for cand in (
+                    "com.gm_shaber.dayr.apk",
+                    "com.gm_shaber.dayrpremium.apk",
+                    "base.apk",
+                )
+                if cand in names
+            ),
+            None,
+        )
 
-        if is_xapk:
-            base_raw = zsrc.read("com.gm_shaber.dayr.apk")
+        if base_entry_name is not None:
+            base_raw = zsrc.read(base_entry_name)
             manifest = {}
-            if "manifest.json" in zsrc.namelist():
+            if "manifest.json" in names:
                 manifest = json.loads(zsrc.read("manifest.json").decode("utf-8"))
             split_files = [item["file"] for item in manifest.get("split_apks", [])]
             if not split_files:
@@ -460,11 +472,12 @@ def build_unsigned_apk(
             extra_splits: list[str] = []
             for preferred in [
                 "config.arm64_v8a.apk",
+                "config.armeabi_v7a.apk",
                 "config.en.apk",
                 "config.mdpi.apk",
                 "preloadedAssets.apk",
             ]:
-                if preferred in split_files and preferred != "com.gm_shaber.dayr.apk":
+                if preferred in split_files and preferred != base_entry_name:
                     extra_splits.append(preferred)
 
             split_zips = [zipfile.ZipFile(io.BytesIO(zsrc.read(sf)), "r") for sf in extra_splits]

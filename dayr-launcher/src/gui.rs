@@ -21,9 +21,10 @@ use dayr_launcher::bootstrap::{
 use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
-    backup_pc_saves, check_google_play_version, detect_version_from_source, export_pc_saves_zip,
-    find_newer_local_packages, find_pc_save_dir, import_pc_saves_zip, prepare_pc_runtime,
-    read_installed_version, RemoteVersionCheck,
+    backup_pc_saves, check_google_play_version, detect_version_from_source,
+    export_pc_saves_zip_with_mods, find_newer_local_packages, find_pc_save_dir,
+    import_pc_saves_zip, prepare_pc_runtime, read_installed_version, read_save_zip_meta,
+    RemoteVersionCheck, SavedModRef,
 };
 use dayr_launcher::{android, installer, runtime};
 
@@ -1039,9 +1040,20 @@ impl LauncherApp {
             .set_file_name(&default_name)
             .save_file()
         {
-            match export_pc_saves_zip(&save_dir, &out_zip) {
+            let active_mods: Vec<SavedModRef> = self
+                .mods
+                .iter()
+                .filter(|m| m.enabled)
+                .map(|m| SavedModRef {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    version: m.version.clone(),
+                })
+                .collect();
+            match export_pc_saves_zip_with_mods(&save_dir, &out_zip, Some(&active_mods)) {
                 Ok(n) => self.log(format!(
-                    "Exported {n} PC save file(s) -> {}",
+                    "Exported {n} PC save file(s) ({} active mod tag(s)) -> {}",
+                    active_mods.len(),
                     out_zip.display()
                 )),
                 Err(e) => self.log(format!("ERROR exporting save zip: {e:#}")),
@@ -1056,6 +1068,44 @@ impl LauncherApp {
         else {
             return;
         };
+        if let Ok(Some(req_mods)) = read_save_zip_meta(&in_zip) {
+            let mut missing_lines = Vec::new();
+            for req in &req_mods {
+                match self.mods.iter().find(|m| m.id == req.id) {
+                    None => {
+                        let label = if req.name.is_empty() {
+                            req.id.as_str()
+                        } else {
+                            req.name.as_str()
+                        };
+                        missing_lines.push(format!("• {label} ({}) [NOT INSTALLED]", req.id));
+                    }
+                    Some(cur) if !cur.enabled => {
+                        missing_lines.push(format!("• {} ({}) [DISABLED]", cur.name, cur.id));
+                    }
+                    Some(_) => {}
+                }
+            }
+            if !missing_lines.is_empty() {
+                let details = missing_lines.join("\n");
+                self.log(format!(
+                    "WARNING: Save `{}` requires disabled/missing mods:\n{details}",
+                    in_zip.display()
+                ));
+                let res = rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_title("MISSING / DISABLED MODS WARNING")
+                    .set_description(format!(
+                        "This save was created with mod(s) that are currently disabled or not installed:\n\n{details}\n\nLoading without them can strip modded items on autosave or crash in combat. Import anyway?"
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show();
+                if res != rfd::MessageDialogResult::Yes {
+                    self.log("Save import cancelled so you can enable or install the required mod(s) first.");
+                    return;
+                }
+            }
+        }
         let Some(save_dir) = find_pc_save_dir().or_else(|| {
             std::env::var("APPDATA")
                 .ok()

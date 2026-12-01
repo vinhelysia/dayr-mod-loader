@@ -224,6 +224,20 @@ public final class CarPatcher {
             return -1;
         }
 
+        boolean hasNum(double val) {
+            return findNumConst(val) >= 0;
+        }
+
+        int findNumConst(double val) {
+            for (int i = 0; i < consts.size(); i++) {
+                LuaConst c = consts.get(i);
+                if (c.type == 3 && Double.compare(c.dVal, val) == 0) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
         int addNumConst(double val) {
             for (int i = 0; i < consts.size(); i++) {
                 LuaConst c = consts.get(i);
@@ -591,11 +605,48 @@ public final class CarPatcher {
         return true;
     }
 
+    private static boolean patchProfilePremium(LuaProto profProto) {
+        LuaProto isPrem = findSubProto(profProto, p ->
+                p.hasStr("PREMIUM_APK") && p.hasStr("PREMIUM") && p.hasStr("checkPremiumAfk")
+        );
+        if (isPrem == null) {
+            return false;
+        }
+        isPrem.code = new int[]{
+                encABC(OP_LOADBOOL, 0, 1, 0),
+                encABC(OP_RETURN, 0, 2, 0)
+        };
+        return true;
+    }
+
+    private static boolean patchPremiumManager(LuaProto pmProto) {
+        LuaProto pmIsPrem = findSubProto(pmProto, p ->
+                p.hasStr("basic") && p.hasStr("extra") && p.hasNum(0.0)
+        );
+        if (pmIsPrem == null) {
+            return false;
+        }
+        int kZero = pmIsPrem.findNumConst(0.0);
+        if (kZero < 0) {
+            return false;
+        }
+        pmIsPrem.code = new int[]{
+                encABC(OP_LOADBOOL, 0, 1, 0),
+                encABx(OP_LOADK, 1, kZero),
+                encABC(OP_RETURN, 0, 3, 0)
+        };
+        return true;
+    }
+
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu) throws IOException {
-        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, false);
+        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, false, false);
     }
 
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps) throws IOException {
+        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, false);
+    }
+
+    public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps, boolean unlockPremium) throws IOException {
         if (!startsWith(modloaderLu, LUA51_HDR_32) || !startsWith(mainNoGpgsLu, LUA51_HDR_32)) {
             throw new IOException("Bundled ModLoader binaries do not have expected Lua 5.1 32-bit header");
         }
@@ -651,17 +702,41 @@ public final class CarPatcher {
         String profName = "lib.profile.lu";
         String origProfBackup = "dayr_orig_profile.lu";
         if (car.map.containsKey(profName)) {
-            if (infiniteCaps) {
+            if (infiniteCaps || unlockPremium) {
                 if (!car.map.containsKey(origProfBackup)) {
                     car.upsert(origProfBackup, car.map.get(profName));
                 }
                 LuaChunk c = LuaChunk.parse(car.map.get(origProfBackup));
-                if (patchProfileCaps(c.proto, INFINITE_CAPS_VALUE)) {
+                boolean profChanged = false;
+                if (infiniteCaps && patchProfileCaps(c.proto, INFINITE_CAPS_VALUE)) {
+                    profChanged = true;
+                }
+                if (unlockPremium && patchProfilePremium(c.proto)) {
+                    profChanged = true;
+                }
+                if (profChanged) {
                     car.upsert(profName, c.serialize());
                     patched++;
                 }
             } else if (car.map.containsKey(origProfBackup)) {
                 car.upsert(profName, car.map.get(origProfBackup));
+                patched++;
+            }
+        }
+        String pmName = "lib.managers.premium_manager.lu";
+        String origPmBackup = "dayr_orig_premium_manager.lu";
+        if (car.map.containsKey(pmName)) {
+            if (unlockPremium) {
+                if (!car.map.containsKey(origPmBackup)) {
+                    car.upsert(origPmBackup, car.map.get(pmName));
+                }
+                LuaChunk c = LuaChunk.parse(car.map.get(origPmBackup));
+                if (patchPremiumManager(c.proto)) {
+                    car.upsert(pmName, c.serialize());
+                    patched++;
+                }
+            } else if (car.map.containsKey(origPmBackup)) {
+                car.upsert(pmName, car.map.get(origPmBackup));
                 patched++;
             }
         }

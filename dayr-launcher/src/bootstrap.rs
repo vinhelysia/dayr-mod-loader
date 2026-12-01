@@ -1431,6 +1431,41 @@ for _, modName in ipairs(mobileShims) do
     end
 end
 
+package.preload["plugin.google.iap.billing.v2"] = function()
+    local billingListener = nil
+    local billing = {
+        isActive = false,
+        canMakePayments = false,
+        isAvailable = function() return false end,
+        isLoaded = function() return false end,
+        init = function(cbOrStore, cbOpt)
+            local cb = type(cbOrStore) == "function" and cbOrStore or cbOpt
+            if type(cb) == "function" then
+                billingListener = cb
+            end
+        end,
+        loadProducts = function() end,
+        restore = function() end,
+        consumePurchase = function() end,
+        finishTransaction = function() end,
+        purchase = function(pid)
+            if type(billingListener) == "function" then
+                pcall(billingListener, {
+                    name = "storeTransaction",
+                    transaction = {
+                        state = "cancelled",
+                        productIdentifier = tostring(pid or ""),
+                        isError = true,
+                        errorType = "offline",
+                        errorString = "Real-money purchases are disabled in offline mode.",
+                    },
+                })
+            end
+        end,
+    }
+    return billing
+end
+
 package.preload["bit"] = function()
     return require("plugin.bit")
 end
@@ -1453,6 +1488,147 @@ if not modLoaderPath then
 end
 local ModAPI = assert(loadfile(modLoaderPath))()
 ModAPI._discoverAndLoad()
+
+if ModAPI and type(ModAPI.onModule) == "function" then
+    ModAPI.onModule("lib.inapp.inapp_logic", function(t)
+        if type(t) ~= "table" then return t end
+        t.checkOfferOff = function() return true end
+        t.checkLoad = function() return false end
+        t.checkAvilability = function() return false end
+        t.loadProducts = function() return false end
+        t.restoreProducts = function() return false end
+        t.purchase = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            return false
+        end
+        return t
+    end)
+
+    ModAPI.onModule("lib.inapp.method.inapp_method", function(t)
+        if type(t) ~= "table" then return t end
+        t.checkRunBuyInapp = function() return false end
+        t.buyInapp = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            return false
+        end
+        t.runBuyInapp = function()
+            if main and main.interface and main.interface.close then
+                pcall(main.interface.close, "loading")
+            end
+            if native and native.showAlert then
+                pcall(native.showAlert, "Day R Offline", "Real-money store offers are disabled in Offline mode. Use Caps items in the Shop instead.", { "OK" })
+            end
+            return false
+        end
+        return t
+    end)
+
+    local function scanUnknownSaveItems()
+        local ok, missingList = pcall(function()
+            if type(main) ~= "table" or type(main.character) ~= "table" or type(main.character.get) ~= "function" then
+                return nil
+            end
+            if type(main.itemlist) ~= "table" or type(main.itemlist.get) ~= "function" then
+                return nil
+            end
+            local seen = {}
+            local missing = {}
+            local function checkId(rawId)
+                if type(rawId) ~= "string" or rawId == "" or seen[rawId] then
+                    return
+                end
+                seen[rawId] = true
+                local okGet, obj = pcall(main.itemlist.get, rawId)
+                if okGet and obj == nil then
+                    missing[#missing + 1] = rawId
+                end
+            end
+
+            local okInv, inv = pcall(main.character.get, "inventory")
+            if okInv and type(inv) == "table" then
+                for k, v in pairs(inv) do
+                    if type(k) == "string" and (type(v) == "table" or type(v) == "number") then
+                        checkId(k)
+                    elseif type(k) == "number" and type(v) == "table" then
+                        if type(v.id) == "string" then
+                            checkId(v.id)
+                        elseif type(v[1]) == "string" then
+                            checkId(v[1])
+                        end
+                    end
+                end
+            end
+
+            local okEq, eq = pcall(main.character.get, "equip")
+            if okEq and type(eq) == "table" then
+                for _, slotVal in pairs(eq) do
+                    if type(slotVal) == "string" then
+                        checkId(slotVal)
+                    elseif type(slotVal) == "table" then
+                        if type(slotVal.id) == "string" then
+                            checkId(slotVal.id)
+                        elseif type(slotVal[1]) == "string" then
+                            checkId(slotVal[1])
+                        end
+                    end
+                end
+            end
+
+            if #missing > 0 then
+                table.sort(missing)
+                return missing
+            end
+            return nil
+        end)
+
+        if ok and type(missingList) == "table" and #missingList > 0 then
+            local sig = table.concat(missingList, ",")
+            if _G.__dayr_missing_items_alerted ~= sig then
+                _G.__dayr_missing_items_alerted = sig
+                local shown = {}
+                local limit = math.min(#missingList, 12)
+                for i = 1, limit do
+                    shown[i] = missingList[i]
+                end
+                local tail = (#missingList > limit) and (" (+" .. (#missingList - limit) .. " more)") or ""
+                if native and native.showAlert then
+                    pcall(
+                        native.showAlert,
+                        "MISSING MOD DETECTED",
+                        "This save contains item ID(s) from a disabled or missing mod:\n"
+                            .. table.concat(shown, ", ") .. tail
+                            .. "\n\nClose Day R now and enable the missing mod(s) in Day R Launcher before autosaving.",
+                        { "OK" }
+                    )
+                end
+            end
+        end
+    end
+
+    ModAPI.onModule("lib.inventory", function(t)
+        if type(t) ~= "table" or type(t.checkAll) ~= "function" then return t end
+        local origCheckAll = t.checkAll
+        t.checkAll = function(...)
+            scanUnknownSaveItems()
+            return origCheckAll(...)
+        end
+        return t
+    end)
+
+    ModAPI.onModule("lib.equipment", function(t)
+        if type(t) ~= "table" or type(t.verifyAll) ~= "function" then return t end
+        local origVerifyAll = t.verifyAll
+        t.verifyAll = function(...)
+            scanUnknownSaveItems()
+            return origVerifyAll(...)
+        end
+        return t
+    end)
+end
 
 table.insert(package.loaders, 2, function(modName)
     local entryName = modName .. ".lu"
@@ -2236,5 +2412,15 @@ mod tests {
         assert!(import_mod_archive_or_json(&bad_zip, &mods_dir).is_err());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pc_main_lua_includes_offline_iap_and_missing_mod_guards() {
+        assert!(MAIN_LUA.contains("plugin.google.iap.billing.v2"));
+        assert!(MAIN_LUA.contains("lib.inapp.inapp_logic"));
+        assert!(MAIN_LUA.contains("lib.inapp.method.inapp_method"));
+        assert!(MAIN_LUA.contains("scanUnknownSaveItems"));
+        assert!(MAIN_LUA.contains("lib.inventory"));
+        assert!(MAIN_LUA.contains("lib.equipment"));
     }
 }

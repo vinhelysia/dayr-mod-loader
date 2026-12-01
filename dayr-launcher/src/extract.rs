@@ -80,6 +80,12 @@ fn extract_assets_from_apk<R: Read + Seek>(
     })
 }
 
+const XAPK_BASE_CANDIDATES: &[&str] = &[
+    "com.gm_shaber.dayr.apk",
+    "com.gm_shaber.dayrpremium.apk",
+    "base.apk",
+];
+
 pub fn read_car_from_source(source: &Path) -> Result<Vec<u8>> {
     let f = fs::File::open(source)
         .with_context(|| format!("failed to open source package {}", source.display()))?;
@@ -91,16 +97,18 @@ pub fn read_car_from_source(source: &Path) -> Result<Vec<u8>> {
         return Ok(buf);
     }
 
-    if let Ok(mut base_apk) = outer.by_name("com.gm_shaber.dayr.apk") {
-        let mut apk_bytes = Vec::with_capacity(base_apk.size() as usize);
-        base_apk.read_to_end(&mut apk_bytes)?;
-        let mut inner = ZipArchive::new(Cursor::new(apk_bytes))?;
-        let mut car_entry = inner
-            .by_name("assets/resource.car")
-            .context("assets/resource.car missing from com.gm_shaber.dayr.apk")?;
-        let mut buf = Vec::with_capacity(car_entry.size() as usize);
-        car_entry.read_to_end(&mut buf)?;
-        return Ok(buf);
+    for base_name in XAPK_BASE_CANDIDATES {
+        if let Ok(mut base_apk) = outer.by_name(base_name) {
+            let mut apk_bytes = Vec::with_capacity(base_apk.size() as usize);
+            base_apk.read_to_end(&mut apk_bytes)?;
+            let mut inner = ZipArchive::new(Cursor::new(apk_bytes))?;
+            let mut car_entry = inner
+                .by_name("assets/resource.car")
+                .with_context(|| format!("assets/resource.car missing from {base_name}"))?;
+            let mut buf = Vec::with_capacity(car_entry.size() as usize);
+            car_entry.read_to_end(&mut buf)?;
+            return Ok(buf);
+        }
     }
 
     bail!(
@@ -114,15 +122,18 @@ pub fn extract_assets_from_source(source: &Path, out_dir: &Path) -> Result<Extra
         .with_context(|| format!("failed to open source package {}", source.display()))?;
     let mut outer = ZipArchive::new(f).context("source is not a valid ZIP/APK/XAPK archive")?;
 
-    let is_xapk = outer.by_name("com.gm_shaber.dayr.apk").is_ok();
-    if !is_xapk {
+    let base_apk_name = XAPK_BASE_CANDIDATES
+        .iter()
+        .copied()
+        .find(|cand| outer.by_name(cand).is_ok());
+    let Some(base_name) = base_apk_name else {
         return extract_assets_from_apk(&mut outer, out_dir);
-    }
+    };
 
     let mut total_files = 0usize;
     let mut total_bytes = 0u64;
 
-    for split_name in ["com.gm_shaber.dayr.apk", "preloadedAssets.apk"] {
+    for split_name in [base_name, "preloadedAssets.apk"] {
         if let Ok(mut split_entry) = outer.by_name(split_name) {
             let mut split_bytes = Vec::with_capacity(split_entry.size() as usize);
             split_entry.read_to_end(&mut split_bytes)?;

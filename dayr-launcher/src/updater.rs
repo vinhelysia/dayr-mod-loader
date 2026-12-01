@@ -387,7 +387,32 @@ pub fn is_allowed_save_file(name: &str) -> bool {
 }
 
 /// Export all Day R save files in `save_dir` into a portable `.zip` compatible with Android `DayRModManager`.
+pub const SAVE_META_FILE: &str = "dayr_save_meta.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedModRef {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SaveMetaFile {
+    schema: u32,
+    mods: Vec<SavedModRef>,
+}
+
 pub fn export_pc_saves_zip(save_dir: &Path, out_zip: &Path) -> Result<usize> {
+    export_pc_saves_zip_with_mods(save_dir, out_zip, None)
+}
+
+pub fn export_pc_saves_zip_with_mods(
+    save_dir: &Path,
+    out_zip: &Path,
+    active_mods: Option<&[SavedModRef]>,
+) -> Result<usize> {
     if !save_dir.is_dir() {
         bail!("PC save directory not found: {}", save_dir.display());
     }
@@ -424,12 +449,56 @@ pub fn export_pc_saves_zip(save_dir: &Path, out_zip: &Path) -> Result<usize> {
         let bytes = fs::read(path)?;
         std::io::Write::write_all(&mut zw, &bytes)?;
     }
+    if let Some(mods) = active_mods {
+        let meta = SaveMetaFile {
+            schema: 1,
+            mods: mods.to_vec(),
+        };
+        let meta_bytes = serde_json::to_vec_pretty(&meta)?;
+        zw.start_file(SAVE_META_FILE, opts)?;
+        std::io::Write::write_all(&mut zw, &meta_bytes)?;
+    }
     zw.finish()?;
     if out_zip.exists() {
         fs::remove_file(out_zip)?;
     }
     fs::rename(&tmp_zip, out_zip)?;
     Ok(entries.len())
+}
+
+pub fn read_save_zip_meta(in_zip: &Path) -> Result<Option<Vec<SavedModRef>>> {
+    let f = fs::File::open(in_zip)
+        .with_context(|| format!("failed to open save zip {}", in_zip.display()))?;
+    let mut archive = ZipArchive::new(f)
+        .with_context(|| format!("invalid save zip {}", in_zip.display()))?;
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let raw_name = entry.name().replace('\\', "/");
+        if raw_name.contains("..") || raw_name.starts_with('/') {
+            continue;
+        }
+        let leaf = if let Some((_top, rest)) = raw_name.split_once('/') {
+            if rest.contains('/') {
+                continue;
+            }
+            rest
+        } else {
+            raw_name.as_str()
+        };
+        if leaf == SAVE_META_FILE {
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf)?;
+            if let Ok(meta) = serde_json::from_slice::<SaveMetaFile>(&buf) {
+                return Ok(Some(meta.mods));
+            }
+            return Ok(Some(Vec::new()));
+        }
+    }
+    Ok(None)
 }
 
 /// Import a portable `.zip` save (from Android Save Vault or PC backup) into `save_dir` after backing up existing saves.
@@ -728,6 +797,39 @@ mod tests {
         assert_eq!(fs::read(save_b.join("data_1.txt")).unwrap(), b"SAVE_PAYLOAD_1");
         assert_eq!(fs::read(save_b.join("profile.txt")).unwrap(), b"PROFILE_1");
         assert!(!save_b.join("ignored.log").exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_zip_meta_round_trip_and_import_ignores_meta_file() {
+        let base = std::env::temp_dir().join(format!("dayr_save_meta_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let save_a = base.join("save_a");
+        let save_b = base.join("save_b");
+        let backups = base.join("backups");
+        fs::create_dir_all(&save_a).unwrap();
+        fs::create_dir_all(&save_b).unwrap();
+
+        fs::write(save_a.join("data_1.txt"), b"SAVE_META_1").unwrap();
+        let mods = vec![SavedModRef {
+            id: "arsenal_9x39".to_string(),
+            name: "Arsenal 9x39".to_string(),
+            version: "1.2.0".to_string(),
+        }];
+        let zip_path = base.join("exported_with_meta.zip");
+        let exported = export_pc_saves_zip_with_mods(&save_a, &zip_path, Some(&mods)).unwrap();
+        assert_eq!(exported, 1);
+
+        let parsed_meta = read_save_zip_meta(&zip_path)
+            .unwrap()
+            .expect("expected dayr_save_meta.json");
+        assert_eq!(parsed_meta, mods);
+
+        let (imported, _) = import_pc_saves_zip(&zip_path, &save_b, &backups).unwrap();
+        assert_eq!(imported, 1);
+        assert!(save_b.join("data_1.txt").is_file());
+        assert!(!save_b.join(SAVE_META_FILE).exists());
 
         let _ = fs::remove_dir_all(&base);
     }

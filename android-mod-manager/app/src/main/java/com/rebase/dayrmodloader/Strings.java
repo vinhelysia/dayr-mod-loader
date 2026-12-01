@@ -11,6 +11,7 @@ public final class Strings {
     private static final String PREFS = "dayr_ui_prefs";
     private static final String KEY_LANG = "ui_lang";
     private static final String KEY_INF_CAPS = "opt_infinite_caps";
+    private static final String KEY_UNLOCK_PREMIUM = "opt_unlock_premium";
 
     private Strings() {}
 
@@ -22,6 +23,17 @@ public final class Strings {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_INF_CAPS, enabled)
+                .apply();
+    }
+
+    public static boolean getUnlockPremiumOption(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_UNLOCK_PREMIUM, false);
+    }
+
+    public static void setUnlockPremiumOption(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_UNLOCK_PREMIUM, enabled)
                 .apply();
     }
 
@@ -128,6 +140,16 @@ public final class Strings {
         return isVi(l)
                 ? "Khóa số nắp chai ở mức tối đa và không bị trừ khi mua đồ hoặc quay gacha trong Cửa hàng (áp dụng khi build APK bên dưới)."
                 : "Locks Caps at max value and prevents spending Caps in the offline shop (applied when building the APK below).";
+    }
+
+    public static String optUnlockPremiumTitle(String l) {
+        return isVi(l) ? "Mở khóa Premium (Basic + Extra)" : "Unlock Premium (Basic + Extra)";
+    }
+
+    public static String optUnlockPremiumDesc(String l) {
+        return isVi(l)
+                ? "Mở khóa Premium cơ bản & Premium Extra (Quạ đồng hành, Rương Premium, đặc quyền thêm — giống bản PC Launcher, áp dụng khi build APK bên dưới)."
+                : "Unlocks Basic Premium & Premium Extra (Raven pet, Premium chests, extra perks — same patch as PC Launcher, applied when building the APK below).";
     }
 
     public static String installPremiumOnlyError(String l) {
