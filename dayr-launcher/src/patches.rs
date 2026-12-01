@@ -302,8 +302,14 @@ fn patch_profile_premium(prof_proto: &mut LuaProto, pm_proto: &mut LuaProto) -> 
         enc_abc(Op::Return, 0, 2, 0),
     ];
 
+    // Match isPremium(type) specifically: only its extra-tier branch reads specialPurchases
+    // and validates the prem2 purchase ids against the login cache code.
     let pm_is_prem = find_subproto_mut(pm_proto, &|p| {
-        proto_has_str(p, "basic") && proto_has_str(p, "extra") && proto_has_num(p, 0.0)
+        proto_has_str(p, "specialPurchases")
+            && proto_has_str(p, "prem2Id")
+            && proto_has_str(p, "prem2MailId")
+            && proto_has_str(p, "login")
+            && proto_has_str(p, "CACHE_CODE2")
     })
     .context("lib.managers.premium_manager.isPremium signature not found")?;
     let k_zero = find_num_const(pm_is_prem, 0.0).context("0.0 const missing")?;

@@ -620,8 +620,12 @@ public final class CarPatcher {
     }
 
     private static boolean patchPremiumManager(LuaProto pmProto) {
+        // Match isPremium(type) specifically: only its extra-tier branch reads specialPurchases
+        // and validates the prem2 purchase ids against the login cache code.
         LuaProto pmIsPrem = findSubProto(pmProto, p ->
-                p.hasStr("basic") && p.hasStr("extra") && p.hasNum(0.0)
+                p.hasStr("specialPurchases") && p.hasStr("prem2Id")
+                        && p.hasStr("prem2MailId") && p.hasStr("login")
+                        && p.hasStr("CACHE_CODE2")
         );
         if (pmIsPrem == null) {
             return false;
