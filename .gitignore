@@ -1,0 +1,35 @@
+# Game packages, keystores, backups, binaries, and extracted runtime assets
+*.xapk
+*.apk
+*.ap_
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.car
+*.exe
+*.dll
+*.so
+*.log
+*.zip
+
+pc-runtime/
+solar2d-runtime/
+save-backups/
+DayRLauncher/
+launcher_config.json
+patch_dayr.py
+
+# Rust build artifacts
+dayr-launcher/target/
+**/target/
+
+# Android Studio / Gradle local artifacts
+android-mod-manager/.android-sdk/
+android-mod-manager/.gradle/
+android-mod-manager/local.properties
+android-mod-manager/build/
+android-mod-manager/app/build/
+android-mod-manager/app/src/main/assets/starter_mods/
+*.iml
+.idea/

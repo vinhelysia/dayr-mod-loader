@@ -1,0 +1,47 @@
+plugins {
+    id "com.android.application"
+}
+
+def customKeystorePath = System.getenv("DAYR_KEYSTORE_PATH") ?: "../../mod_signing.p12"
+def customKeystoreFile = file(customKeystorePath)
+def hasCustomKeystore = customKeystoreFile.isFile()
+
+android {
+    namespace "com.rebase.dayrmodloader"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.rebase.dayrmodloader"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasCustomKeystore) {
+            release {
+                storeFile customKeystoreFile
+                storeType "PKCS12"
+                storePassword System.getenv("DAYR_KEYSTORE_PASS") ?: "dayrmod"
+                keyAlias System.getenv("DAYR_KEY_ALIAS") ?: "dayrmod"
+                keyPassword System.getenv("DAYR_KEY_PASS") ?: "dayrmod"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hasCustomKeystore ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            signingConfig hasCustomKeystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -1,0 +1,474 @@
+package com.rebase.dayrmodloader;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public final class ModStore {
+    private static final String PREFS_NAME = "dayr_mod_prefs";
+    private static final String KEY_DISABLED = "disabled_ids";
+    private static final String KEY_SEEDED_V1 = "starter_seeded_v1";
+    private static final String KEY_LAST_MOD_REPORT = "last_mod_report";
+
+    private final Context context;
+    private final File modsRoot;
+
+    public ModStore(Context context) {
+        this.context = context.getApplicationContext();
+        this.modsRoot = new File(this.context.getFilesDir(), "mods");
+        if (!modsRoot.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            modsRoot.mkdirs();
+        }
+        seedStarterModsOnce();
+    }
+
+    public File getModsRoot() {
+        return modsRoot;
+    }
+
+    private SharedPreferences prefs() {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private Set<String> getDisabledSet() {
+        Set<String> stored = prefs().getStringSet(KEY_DISABLED, null);
+        return stored == null ? new HashSet<>() : new HashSet<>(stored);
+    }
+
+    private void saveDisabledSet(Set<String> disabled) {
+        prefs().edit().putStringSet(KEY_DISABLED, disabled).apply();
+    }
+
+    public void setLastModReport(String report) {
+        prefs().edit().putString(KEY_LAST_MOD_REPORT, report != null ? report : "").apply();
+    }
+
+    public String getLastModReport() {
+        return prefs().getString(KEY_LAST_MOD_REPORT, "");
+    }
+
+    private void seedStarterModsOnce() {
+        SharedPreferences sp = prefs();
+        if (sp.getBoolean(KEY_SEEDED_V1, false)) {
+            return;
+        }
+        try {
+            AssetManager am = context.getAssets();
+            String[] starterDirs = am.list("starter_mods");
+            if (starterDirs != null) {
+                for (String dir : starterDirs) {
+                    File dstDir = new File(modsRoot, dir);
+                    if (!dstDir.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        dstDir.mkdirs();
+                    }
+                    String[] files = am.list("starter_mods/" + dir);
+                    if (files != null) {
+                        for (String fn : files) {
+                            File out = new File(dstDir, fn);
+                            if (!out.exists()) {
+                                try (InputStream in = am.open("starter_mods/" + dir + "/" + fn);
+                                     FileOutputStream fos = new FileOutputStream(out)) {
+                                    copyStream(in, fos);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            sp.edit().putBoolean(KEY_SEEDED_V1, true).apply();
+        } catch (IOException ignored) {
+        }
+    }
+
+    public List<ModEntry> listMods() {
+        List<ModEntry> out = new ArrayList<>();
+        Set<String> disabled = getDisabledSet();
+        File[] children = modsRoot.listFiles();
+        if (children == null) {
+            return out;
+        }
+        Arrays.sort(children, Comparator.comparing(File::getName));
+
+        for (File child : children) {
+            String fname = child.getName();
+            if ("mod_index.json".equals(fname)) {
+                continue;
+            }
+            if (child.isDirectory()) {
+                String id = fname;
+                String name = id;
+                String version = "1.0";
+                String author = "Custom";
+                String description = "";
+                String entryScript = "init.lua";
+                File jsonFile = new File(child, "mod.json");
+                boolean hasJson = jsonFile.isFile();
+                StringBuilder preview = new StringBuilder();
+
+                if (hasJson) {
+                    String raw = readTextFile(jsonFile);
+                    preview.append(raw);
+                    try {
+                        JSONObject obj = new JSONObject(raw);
+                        if (obj.has("name")) name = obj.optString("name", name);
+                        if (obj.has("version")) version = obj.optString("version", version);
+                        if (obj.has("author")) author = obj.optString("author", author);
+                        if (obj.has("description")) description = obj.optString("description", description);
+                        if (obj.has("entry")) entryScript = obj.optString("entry", entryScript);
+                    } catch (Exception ignored) {
+                    }
+                }
+                File scriptFile = new File(child, entryScript);
+                if (scriptFile.isFile()) {
+                    if (preview.length() > 0) {
+                        preview.append("\n\n--- ").append(entryScript).append(" ---\n");
+                    }
+                    preview.append(readTextFile(scriptFile));
+                }
+                if (hasJson || scriptFile.isFile()) {
+                    out.add(new ModEntry(
+                            id,
+                            name,
+                            version,
+                            author,
+                            description,
+                            entryScript,
+                            ModEntry.Kind.FOLDER_LUA,
+                            !disabled.contains(id),
+                            fname,
+                            hasJson,
+                            preview.toString()
+                    ));
+                }
+            } else if (child.isFile() && fname.endsWith(".json")) {
+                String id = fname.substring(0, fname.length() - 5);
+                out.add(new ModEntry(
+                        fname,
+                        fname,
+                        "-",
+                        "JSON",
+                        "Flat JSON item/recipe pack",
+                        fname,
+                        ModEntry.Kind.FLAT_JSON,
+                        !disabled.contains(fname),
+                        fname,
+                        true,
+                        readTextFile(child)
+                ));
+            }
+        }
+        return out;
+    }
+
+    public void setEnabled(String modId, boolean enabled) {
+        Set<String> disabled = getDisabledSet();
+        if (enabled) {
+            disabled.remove(modId);
+        } else {
+            disabled.add(modId);
+        }
+        saveDisabledSet(disabled);
+    }
+
+    public void deleteMod(ModEntry mod) {
+        File target = new File(modsRoot, mod.storageName);
+        deleteRecursively(target);
+        Set<String> disabled = getDisabledSet();
+        disabled.remove(mod.id);
+        saveDisabledSet(disabled);
+    }
+
+    public String importModStream(String displayName, InputStream rawStream) throws IOException {
+        String lower = displayName.toLowerCase();
+        if (lower.endsWith(".json")) {
+            byte[] data = readAllBytes(rawStream);
+            try {
+                new JSONObject(new String(data, StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                throw new IOException("Invalid JSON file: " + e.getMessage());
+            }
+            String safeName = sanitizeFilename(displayName);
+            if (!safeName.endsWith(".json")) {
+                safeName = safeName + ".json";
+            }
+            if ("mod_index.json".equals(safeName)) {
+                safeName = "custom_pack.json";
+            }
+            try (FileOutputStream fos = new FileOutputStream(new File(modsRoot, safeName))) {
+                fos.write(data);
+            }
+            setEnabled(safeName, true);
+            return safeName;
+        }
+        if (lower.endsWith(".zip")) {
+            return importZipMod(displayName, rawStream);
+        }
+        throw new IOException("Unsupported mod format (select a .zip folder mod or .json pack)");
+    }
+
+    private String importZipMod(String displayName, InputStream rawStream) throws IOException {
+        File stage = new File(context.getCacheDir(), "mod_import_" + System.currentTimeMillis());
+        if (!stage.mkdirs()) {
+            throw new IOException("Failed to create temp staging directory");
+        }
+        try {
+            String stageCanonical = stage.getCanonicalPath() + File.separator;
+            try (ZipInputStream zis = new ZipInputStream(rawStream)) {
+                ZipEntry entry;
+                while ((entry = zis.getNextEntry()) != null) {
+                    String name = entry.getName().replace('\\', '/');
+                    if (name.startsWith("__MACOSX/") || name.endsWith("/.DS_Store") || name.equals(".DS_Store")) {
+                        continue;
+                    }
+                    File out = new File(stage, name);
+                    String outCanonical = out.getCanonicalPath();
+                    if (!outCanonical.startsWith(stageCanonical)) {
+                        throw new IOException("Blocked unsafe zip path: " + name);
+                    }
+                    if (entry.isDirectory()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        out.mkdirs();
+                    } else {
+                        File parent = out.getParentFile();
+                        if (parent != null && !parent.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            parent.mkdirs();
+                        }
+                        try (FileOutputStream fos = new FileOutputStream(out)) {
+                            copyStream(zis, fos);
+                        }
+                    }
+                }
+            }
+
+            File sourceDir = locateExtractedModRoot(stage);
+            if (sourceDir == null) {
+                throw new IOException("Zip must contain mod.json or init.lua at root or in one top-level folder");
+            }
+
+            String modId = null;
+            File modJson = new File(sourceDir, "mod.json");
+            if (modJson.isFile()) {
+                try {
+                    JSONObject obj = new JSONObject(readTextFile(modJson));
+                    modId = obj.optString("id", "").trim();
+                } catch (Exception ignored) {
+                }
+            }
+            if (modId == null || modId.isEmpty()) {
+                if (!sourceDir.equals(stage)) {
+                    modId = sourceDir.getName();
+                } else {
+                    modId = displayName.replaceFirst("\\.[^.]+$", "");
+                }
+            }
+            modId = sanitizeId(modId);
+            if (modId.isEmpty()) {
+                modId = "custom_mod_" + (System.currentTimeMillis() % 10000);
+            }
+
+            File destDir = new File(modsRoot, modId);
+            deleteRecursively(destDir);
+            copyDirRecursive(sourceDir, destDir);
+            setEnabled(modId, true);
+            return modId;
+        } finally {
+            deleteRecursively(stage);
+        }
+    }
+
+    private File locateExtractedModRoot(File stage) {
+        if (new File(stage, "mod.json").isFile() || new File(stage, "init.lua").isFile()) {
+            return stage;
+        }
+        File[] children = stage.listFiles();
+        if (children != null) {
+            List<File> dirs = new ArrayList<>();
+            for (File f : children) {
+                if (f.isDirectory() && !"__MACOSX".equals(f.getName())) {
+                    dirs.add(f);
+                }
+            }
+            if (dirs.size() == 1) {
+                File single = dirs.get(0);
+                if (new File(single, "mod.json").isFile() || new File(single, "init.lua").isFile()) {
+                    return single;
+                }
+            }
+        }
+        return null;
+    }
+
+    public String writeIndexAndBuildManifestJson() throws IOException {
+        try {
+            List<ModEntry> all = listMods();
+            JSONArray modsArray = new JSONArray();
+            JSONArray filesArray = new JSONArray();
+
+            JSONObject idxFileItem = new JSONObject();
+            idxFileItem.put("path", "mod_index.json");
+            idxFileItem.put("url", "/file/mod_index.json");
+            filesArray.put(idxFileItem);
+
+            for (ModEntry m : all) {
+                if (!m.enabled) {
+                    continue;
+                }
+                JSONObject item = new JSONObject();
+                item.put("id", m.id);
+                if (m.kind == ModEntry.Kind.FOLDER_LUA) {
+                    item.put("kind", "folder");
+                    item.put("entry", m.entryScript);
+                    item.put("has_json", m.hasJson);
+                    modsArray.put(item);
+
+                    File modDir = new File(modsRoot, m.storageName);
+                    collectRelativeFiles(modDir, m.id, filesArray);
+                } else {
+                    item.put("kind", "json");
+                    item.put("file", m.storageName);
+                    modsArray.put(item);
+
+                    JSONObject fItem = new JSONObject();
+                    fItem.put("path", m.storageName);
+                    fItem.put("url", "/file/" + m.storageName);
+                    filesArray.put(fItem);
+                }
+            }
+
+            JSONObject indexObj = new JSONObject();
+            indexObj.put("schema", 2);
+            indexObj.put("mods", modsArray);
+            byte[] indexBytes = indexObj.toString(2).replace("\\/", "/").getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream fos = new FileOutputStream(new File(modsRoot, "mod_index.json"))) {
+                fos.write(indexBytes);
+            }
+
+            JSONObject manifest = new JSONObject();
+            manifest.put("schema", 2);
+            manifest.put("mods", modsArray);
+            manifest.put("files", filesArray);
+            return manifest.toString(2).replace("\\/", "/");
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("Failed to build mod manifest: " + e.getMessage(), e);
+        }
+    }
+
+    private void collectRelativeFiles(File dir, String relPrefix, JSONArray filesArray) throws Exception {
+        File[] list = dir.listFiles();
+        if (list == null) {
+            return;
+        }
+        Arrays.sort(list, Comparator.comparing(File::getName));
+        for (File f : list) {
+            String rel = relPrefix + "/" + f.getName();
+            if (f.isDirectory()) {
+                collectRelativeFiles(f, rel, filesArray);
+            } else if (f.isFile()) {
+                JSONObject obj = new JSONObject();
+                obj.put("path", rel);
+                obj.put("url", "/file/" + rel);
+                filesArray.put(obj);
+            }
+        }
+    }
+
+    private static String sanitizeId(String raw) {
+        return raw.replaceAll("[^A-Za-z0-9_\\-]", "_");
+    }
+
+    private static String sanitizeFilename(String raw) {
+        String base = raw.replace('\\', '/');
+        int slash = base.lastIndexOf('/');
+        if (slash >= 0) {
+            base = base.substring(slash + 1);
+        }
+        return base.replaceAll("[^A-Za-z0-9._\\-]", "_");
+    }
+
+    private static void copyDirRecursive(File src, File dst) throws IOException {
+        if (!dst.exists() && !dst.mkdirs()) {
+            throw new IOException("Failed to create dir " + dst);
+        }
+        File[] list = src.listFiles();
+        if (list == null) {
+            return;
+        }
+        for (File f : list) {
+            File target = new File(dst, f.getName());
+            if (f.isDirectory()) {
+                copyDirRecursive(f, target);
+            } else if (f.isFile()) {
+                try (FileInputStream fis = new FileInputStream(f);
+                     FileOutputStream fos = new FileOutputStream(target)) {
+                    copyStream(fis, fos);
+                }
+            }
+        }
+    }
+
+    private static void deleteRecursively(File f) {
+        if (f == null || !f.exists()) {
+            return;
+        }
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) {
+                    deleteRecursively(c);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private static void copyStream(InputStream in, FileOutputStream out) throws IOException {
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
+    private static String readTextFile(File f) {
+        try (FileInputStream fis = new FileInputStream(f)) {
+            return new String(readAllBytes(fis), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+}
