@@ -3,6 +3,9 @@ package com.rebase.dayrmodloader;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -10,9 +13,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -26,6 +31,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public final class SaveStore {
+    public static final String META_FILE = "dayr_save_meta.json";
     private static final String PREFS_NAME = "dayr_save_prefs";
     private static final String KEY_LAST_RESULT = "last_save_result";
     private static final long MAX_IMPORT_BYTES = 32L * 1024L * 1024L;
@@ -34,19 +40,47 @@ public final class SaveStore {
             "^(data_[0-9]+(_backup)?\\.txt|profile(_backup)?\\.txt|setting\\.lua|config\\.cfg|settings\\.json)$"
     );
 
+    public static final class SavedModRef {
+        public final String id;
+        public final String name;
+        public final String version;
+
+        public SavedModRef(String id, String name, String version) {
+            this.id = id != null ? id : "";
+            this.name = (name != null && !name.isEmpty()) ? name : this.id;
+            this.version = version != null ? version : "";
+        }
+    }
+
     public static final class SaveSnapshot {
         public final String fileName;
         public final long lastModifiedMs;
         public final int fileCount;
         public final long totalBytes;
         public final List<String> fileNames;
+        public final List<SavedModRef> requiredMods;
+        public final boolean hasModMeta;
 
         public SaveSnapshot(String fileName, long lastModifiedMs, int fileCount, long totalBytes, List<String> fileNames) {
+            this(fileName, lastModifiedMs, fileCount, totalBytes, fileNames, Collections.emptyList(), false);
+        }
+
+        public SaveSnapshot(
+                String fileName,
+                long lastModifiedMs,
+                int fileCount,
+                long totalBytes,
+                List<String> fileNames,
+                List<SavedModRef> requiredMods,
+                boolean hasModMeta
+        ) {
             this.fileName = fileName;
             this.lastModifiedMs = lastModifiedMs;
             this.fileCount = fileCount;
             this.totalBytes = totalBytes;
             this.fileNames = fileNames;
+            this.requiredMods = requiredMods != null ? requiredMods : Collections.emptyList();
+            this.hasModMeta = hasModMeta;
         }
     }
 
@@ -96,11 +130,19 @@ public final class SaveStore {
             }
             List<String> entryNames = new ArrayList<>();
             long totalSize = 0;
+            List<SavedModRef> reqMods = Collections.emptyList();
+            boolean hasMeta = false;
             try (ZipFile zf = new ZipFile(f)) {
                 Enumeration<? extends ZipEntry> en = zf.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry ze = en.nextElement();
-                    if (!ze.isDirectory() && isAllowedSaveFile(ze.getName())) {
+                    if (ze.isDirectory()) {
+                        continue;
+                    }
+                    if (META_FILE.equals(ze.getName())) {
+                        hasMeta = true;
+                        reqMods = parseMetaJsonBytes(readZipEntryBytes(zf, ze));
+                    } else if (isAllowedSaveFile(ze.getName())) {
                         entryNames.add(ze.getName());
                         long sz = ze.getSize();
                         if (sz > 0) {
@@ -114,12 +156,78 @@ public final class SaveStore {
             if (totalSize == 0) {
                 totalSize = f.length();
             }
-            out.add(new SaveSnapshot(f.getName(), f.lastModified(), entryNames.size(), totalSize, entryNames));
+            out.add(new SaveSnapshot(f.getName(), f.lastModified(), entryNames.size(), totalSize, entryNames, reqMods, hasMeta));
         }
         return out;
     }
 
+    public static byte[] encodeActiveModsMeta(List<ModEntry> activeMods) throws IOException {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("schema", 1);
+            JSONArray arr = new JSONArray();
+            if (activeMods != null) {
+                for (ModEntry m : activeMods) {
+                    if (m == null || m.id == null || m.id.isEmpty()) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("id", m.id);
+                    o.put("name", m.name != null ? m.name : m.id);
+                    o.put("version", m.version != null ? m.version : "");
+                    arr.put(o);
+                }
+            }
+            root.put("mods", arr);
+            return root.toString(2).getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new IOException("Failed to serialize " + META_FILE, e);
+        }
+    }
+
+    public static List<SavedModRef> parseMetaJsonBytes(byte[] raw) {
+        List<SavedModRef> out = new ArrayList<>();
+        if (raw == null || raw.length == 0) {
+            return out;
+        }
+        try {
+            JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+            JSONArray arr = root.optJSONArray("mods");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String id = o.optString("id", "");
+                    if (id.isEmpty()) continue;
+                    out.add(new SavedModRef(id, o.optString("name", id), o.optString("version", "")));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static byte[] readZipEntryBytes(ZipFile zf, ZipEntry ze) throws IOException {
+        try (InputStream is = zf.getInputStream(ze);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > 1024 * 1024) break;
+            }
+            return bos.toByteArray();
+        }
+    }
+
     public String createSnapshotFromMap(String prefix, Map<String, byte[]> files) throws IOException {
+        return createSnapshotFromMap(prefix, files, null);
+    }
+
+    public String createSnapshotFromMap(String prefix, Map<String, byte[]> files, List<ModEntry> activeMods) throws IOException {
+        byte[] metaBytes = activeMods != null ? encodeActiveModsMeta(activeMods) : null;
+        return writeSnapshotArchive(prefix, files, metaBytes);
+    }
+
+    private String writeSnapshotArchive(String prefix, Map<String, byte[]> files, byte[] metaBytes) throws IOException {
         LinkedHashMap<String, byte[]> valid = new LinkedHashMap<>();
         for (Map.Entry<String, byte[]> e : files.entrySet()) {
             if (isAllowedSaveFile(e.getKey()) && e.getValue() != null) {
@@ -148,12 +256,19 @@ public final class SaveStore {
                 zos.write(e.getValue());
                 zos.closeEntry();
             }
+            if (metaBytes != null) {
+                ZipEntry me = new ZipEntry(META_FILE);
+                zos.putNextEntry(me);
+                zos.write(metaBytes);
+                zos.closeEntry();
+            }
         }
         return zipName;
     }
 
     public String importSaveZip(String displayName, InputStream rawStream) throws IOException {
         LinkedHashMap<String, byte[]> extracted = new LinkedHashMap<>();
+        byte[] importedMetaBytes = null;
         long totalRead = 0;
 
         try (ZipInputStream zis = new ZipInputStream(rawStream)) {
@@ -175,7 +290,8 @@ public final class SaveStore {
                     }
                     leaf = rawName.substring(slash + 1);
                 }
-                if (!isAllowedSaveFile(leaf)) {
+                boolean isMeta = META_FILE.equals(leaf);
+                if (!isMeta && !isAllowedSaveFile(leaf)) {
                     continue;
                 }
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -188,7 +304,11 @@ public final class SaveStore {
                     }
                     bos.write(buf, 0, n);
                 }
-                extracted.put(leaf, bos.toByteArray());
+                if (isMeta) {
+                    importedMetaBytes = bos.toByteArray();
+                } else {
+                    extracted.put(leaf, bos.toByteArray());
+                }
             }
         }
 
@@ -205,7 +325,7 @@ public final class SaveStore {
         if (baseLabel.isEmpty()) {
             baseLabel = "imported";
         }
-        return createSnapshotFromMap(baseLabel, extracted);
+        return writeSnapshotArchive(baseLabel, extracted, importedMetaBytes);
     }
 
     public LinkedHashMap<String, byte[]> readSnapshotFiles(String fileName) throws IOException {

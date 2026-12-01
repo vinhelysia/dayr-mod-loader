@@ -34,8 +34,10 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final int REQ_IMPORT_MOD = 9001;
@@ -616,6 +618,7 @@ public final class MainActivity extends Activity {
         }
 
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        Map<String, ModEntry> installedById = buildInstalledModMap();
         for (SaveStore.SaveSnapshot snap : snaps) {
             LinearLayout card = makeBox(COL_PANEL, COL_BORDER);
             TextView nameTv = new TextView(this);
@@ -634,6 +637,38 @@ public final class MainActivity extends Activity {
             metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             metaTv.setPadding(0, dp(2), 0, dp(2));
             card.addView(metaTv);
+
+            TextView modsTv = new TextView(this);
+            modsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            modsTv.setPadding(0, dp(2), 0, dp(4));
+            if (!snap.hasModMeta) {
+                modsTv.setText(Strings.saveModsUnknown(lang));
+                modsTv.setTextColor(COL_MUTED);
+            } else if (snap.requiredMods.isEmpty()) {
+                modsTv.setText(Strings.saveModsVanilla(lang));
+                modsTv.setTextColor(COL_MUTED);
+            } else {
+                List<String> okNames = new ArrayList<>();
+                List<String> badNames = new ArrayList<>();
+                for (SaveStore.SavedModRef ref : snap.requiredMods) {
+                    ModEntry cur = installedById.get(ref.id);
+                    if (cur == null) {
+                        badNames.add(ref.name + " [NOT INSTALLED]");
+                    } else if (!cur.enabled) {
+                        badNames.add(cur.name + " [DISABLED]");
+                    } else {
+                        okNames.add(cur.name);
+                    }
+                }
+                if (!badNames.isEmpty()) {
+                    modsTv.setText(Strings.saveModsMissingBadge(lang, String.join(", ", badNames)));
+                    modsTv.setTextColor(COL_WARN_BORDER);
+                } else {
+                    modsTv.setText(Strings.saveModsOk(lang, String.join(", ", okNames)));
+                    modsTv.setTextColor(COL_OK);
+                }
+            }
+            card.addView(modsTv);
 
             TextView filesTv = new TextView(this);
             filesTv.setText("Files: " + String.join(", ", snap.fileNames));
@@ -774,10 +809,59 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private Map<String, ModEntry> buildInstalledModMap() {
+        Map<String, ModEntry> map = new HashMap<>();
+        for (ModEntry m : modStore.listMods()) {
+            map.put(m.id, m);
+        }
+        return map;
+    }
+
     private void onRestoreSaveClicked(SaveStore.SaveSnapshot snap) {
         if (!ensureOfflineTargetReady()) {
             return;
         }
+        if (snap.hasModMeta && !snap.requiredMods.isEmpty()) {
+            Map<String, ModEntry> installedById = buildInstalledModMap();
+            List<SaveStore.SavedModRef> missing = new ArrayList<>();
+            List<ModEntry> disabled = new ArrayList<>();
+            StringBuilder details = new StringBuilder();
+            for (SaveStore.SavedModRef ref : snap.requiredMods) {
+                ModEntry cur = installedById.get(ref.id);
+                if (cur == null) {
+                    missing.add(ref);
+                    details.append("• ").append(ref.name).append(" (").append(ref.id).append(") [NOT INSTALLED]\n");
+                } else if (!cur.enabled) {
+                    disabled.add(cur);
+                    details.append("• ").append(cur.name).append(" (").append(cur.id).append(") [DISABLED]\n");
+                }
+            }
+            if (!missing.isEmpty() || !disabled.isEmpty()) {
+                AlertDialog.Builder dlg = new AlertDialog.Builder(this)
+                        .setTitle(Strings.dlgMissingModsTitle(lang))
+                        .setMessage(Strings.dlgMissingModsMsg(lang, snap.fileName, details.toString().trim()))
+                        .setNeutralButton(Strings.dlgLoadAnywayRisk(lang), (d, w) -> showConfirmRestoreDialog(snap))
+                        .setNegativeButton(Strings.dlgCancel(lang), null);
+                if (missing.isEmpty()) {
+                    dlg.setPositiveButton(Strings.dlgEnableModsAndLoad(lang), (d, w) -> {
+                        for (ModEntry m : disabled) {
+                            modStore.setEnabled(m.id, true);
+                        }
+                        refreshAll();
+                        startSyncAndLaunch(ModSyncService.SAVE_MODE_RESTORE, snap.fileName,
+                                "Enabled " + disabled.size() + " mod(s) & loading `" + snap.fileName + "`...");
+                    });
+                } else {
+                    dlg.setPositiveButton(Strings.dlgOpenModsTab(lang), (d, w) -> switchTab(Tab.MODS));
+                }
+                dlg.show();
+                return;
+            }
+        }
+        showConfirmRestoreDialog(snap);
+    }
+
+    private void showConfirmRestoreDialog(SaveStore.SaveSnapshot snap) {
         new AlertDialog.Builder(this)
                 .setTitle(Strings.dlgRestoreTitle(lang))
                 .setMessage(Strings.dlgRestoreMsg(lang, snap.fileName, snap.fileCount))

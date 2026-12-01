@@ -1582,6 +1582,108 @@ if ModAPI and type(ModAPI.onModule) == "function" then
         end
         return t
     end)
+
+    local function scanUnknownSaveItems()
+        local ok, missingList = pcall(function()
+            if type(main) ~= "table" or type(main.character) ~= "table" or type(main.character.get) ~= "function" then
+                return nil
+            end
+            if type(main.itemlist) ~= "table" or type(main.itemlist.get) ~= "function" then
+                return nil
+            end
+            local seen = {}
+            local missing = {}
+            local function checkId(rawId)
+                if type(rawId) ~= "string" or rawId == "" or seen[rawId] then
+                    return
+                end
+                seen[rawId] = true
+                local okGet, obj = pcall(main.itemlist.get, rawId)
+                if okGet and obj == nil then
+                    missing[#missing + 1] = rawId
+                end
+            end
+
+            local okInv, inv = pcall(main.character.get, "inventory")
+            if okInv and type(inv) == "table" then
+                for k, v in pairs(inv) do
+                    if type(k) == "string" and (type(v) == "table" or type(v) == "number") then
+                        checkId(k)
+                    elseif type(k) == "number" and type(v) == "table" then
+                        if type(v.id) == "string" then
+                            checkId(v.id)
+                        elseif type(v[1]) == "string" then
+                            checkId(v[1])
+                        end
+                    end
+                end
+            end
+
+            local okEq, eq = pcall(main.character.get, "equip")
+            if okEq and type(eq) == "table" then
+                for _, slotVal in pairs(eq) do
+                    if type(slotVal) == "string" then
+                        checkId(slotVal)
+                    elseif type(slotVal) == "table" then
+                        if type(slotVal.id) == "string" then
+                            checkId(slotVal.id)
+                        elseif type(slotVal[1]) == "string" then
+                            checkId(slotVal[1])
+                        end
+                    end
+                end
+            end
+
+            if #missing > 0 then
+                table.sort(missing)
+                return missing
+            end
+            return nil
+        end)
+
+        if ok and type(missingList) == "table" and #missingList > 0 then
+            local sig = table.concat(missingList, ",")
+            if _G.__dayr_missing_items_alerted ~= sig then
+                _G.__dayr_missing_items_alerted = sig
+                local shown = {}
+                local limit = math.min(#missingList, 12)
+                for i = 1, limit do
+                    shown[i] = missingList[i]
+                end
+                local tail = (#missingList > limit) and (" (+" .. (#missingList - limit) .. " more)") or ""
+                if native and native.showAlert then
+                    pcall(
+                        native.showAlert,
+                        "MISSING MOD DETECTED",
+                        "This save contains item ID(s) from a disabled or missing mod:\n"
+                            .. table.concat(shown, ", ") .. tail
+                            .. "\n\nClose Day R now and enable the missing mod(s) in Day R Mod Loader before autosaving.",
+                        { "OK" }
+                    )
+                end
+            end
+        end
+    end
+
+    ModAPI.onModule("lib.inventory", function(t)
+        if type(t) ~= "table" or type(t.checkAll) ~= "function" then return t end
+        local origCheckAll = t.checkAll
+        t.checkAll = function(...)
+            scanUnknownSaveItems()
+            return origCheckAll(...)
+        end
+        return t
+    end)
+
+    ModAPI.onModule("lib.equipment", function(t)
+        if type(t) ~= "table" or type(t.verifyAll) ~= "function" then return t end
+        local origVerifyAll = t.verifyAll
+        t.verifyAll = function(...)
+            scanUnknownSaveItems()
+            return origVerifyAll(...)
+        end
+        return t
+    end)
 end
 "#
     } else {

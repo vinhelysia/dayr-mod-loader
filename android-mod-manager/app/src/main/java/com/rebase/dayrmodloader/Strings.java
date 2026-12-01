@@ -363,6 +363,54 @@ public final class Strings {
         return isVi(l) ? "Sao lưu & Nạp Save" : "Auto-Backup & Load Save";
     }
 
+    public static String saveModsOk(String l, String names) {
+        return isVi(l)
+                ? "Mod của save (đang bật): " + names
+                : "Mods in save (active): " + names;
+    }
+
+    public static String saveModsMissingBadge(String l, String issues) {
+        return isVi(l)
+                ? "⚠ THIẾU / TẮT MOD: " + issues
+                : "⚠ MISSING / DISABLED MODS: " + issues;
+    }
+
+    public static String saveModsVanilla(String l) {
+        return isVi(l) ? "Mod của save: Không có (Vanilla)" : "Mods in save: None (Vanilla)";
+    }
+
+    public static String saveModsUnknown(String l) {
+        return isVi(l)
+                ? "Save cũ chưa ghi danh sách mod — hãy bật đúng mod trước khi nạp nếu có đồ mod"
+                : "Legacy save (no mod list tag) — make sure matching mods are enabled before loading";
+    }
+
+    public static String dlgMissingModsTitle(String l) {
+        return isVi(l) ? "⚠ CẢNH BÁO: THIẾU / CHƯA BẬT MOD" : "⚠ MISSING / DISABLED MODS WARNING";
+    }
+
+    public static String dlgMissingModsMsg(String l, String fileName, String details) {
+        return isVi(l)
+                ? "File save `" + fileName + "` được tạo cùng các mod sau nhưng hiện chưa bật/chưa cài:\n\n"
+                        + details
+                        + "\n\nNếu nạp save khi thiếu mod, đồ mod trong túi đồ có thể bị xóa khi game tự lưu hoặc gây văng game khi mở trang bị/chiến đấu."
+                : "Save `" + fileName + "` was created with these mods that are currently disabled or not installed:\n\n"
+                        + details
+                        + "\n\nLoading without them can strip modded items on autosave or crash if a modded weapon is equipped.";
+    }
+
+    public static String dlgEnableModsAndLoad(String l) {
+        return isVi(l) ? "Bật Mod & Nạp Save" : "Enable Mods & Load";
+    }
+
+    public static String dlgOpenModsTab(String l) {
+        return isVi(l) ? "Mở tab Mod" : "Open Mods Tab";
+    }
+
+    public static String dlgLoadAnywayRisk(String l) {
+        return isVi(l) ? "Vẫn nạp (Rủi ro)" : "Load Anyway";
+    }
+
     public static String dlgLogTitle(String l) {
         return isVi(l) ? "Nhật ký Mod Loader" : "Mod Loader Runtime Log";
     }

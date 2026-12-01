@@ -27,8 +27,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -298,7 +300,7 @@ public final class ModSyncService extends Service {
                 synchronized (extractUploads) {
                     copy = new LinkedHashMap<>(extractUploads);
                 }
-                String zipName = saveStore.createSnapshotFromMap("extracted", copy);
+                String zipName = saveStore.createSnapshotFromMap("extracted", copy, listEnabledMods());
                 saveStore.setLastResult("Extracted " + copy.size() + " save file(s) -> " + zipName);
                 updateNotification("Day R Save Extracted", copy.size() + " file(s) saved to " + zipName);
             } else {
@@ -325,7 +327,7 @@ public final class ModSyncService extends Service {
                 synchronized (preRestoreUploads) {
                     copy = new LinkedHashMap<>(preRestoreUploads);
                 }
-                String bkName = saveStore.createSnapshotFromMap("pre_restore", copy);
+                String bkName = saveStore.createSnapshotFromMap("pre_restore", copy, listEnabledMods());
                 backupMsg = " (auto-backup: " + bkName + ")";
             }
             preRestoreUploads.clear();
@@ -346,6 +348,16 @@ public final class ModSyncService extends Service {
         } else {
             writeResponse(out, 404, "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    private List<ModEntry> listEnabledMods() {
+        List<ModEntry> out = new ArrayList<>();
+        for (ModEntry m : new ModStore(this).listMods()) {
+            if (m.enabled) {
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     private String buildSaveActionJson() {
