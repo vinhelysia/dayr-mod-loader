@@ -17,6 +17,7 @@ pc-runtime/
 solar2d-runtime/
 save-backups/
 DayRLauncher/
+mods/
 launcher_config.json
 patch_dayr.py
 
