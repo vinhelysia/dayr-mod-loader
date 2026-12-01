@@ -87,6 +87,7 @@ public final class MainActivity extends Activity {
     private TextView installBuiltStatusView;
     private ProgressBar installProgressBar;
     private TextView installProgressView;
+    private Switch infiniteCapsSwitch;
     private Button patchInstalledBtn;
     private Button buildFromFileBtn;
     private Button installOfflineBtn;
@@ -375,7 +376,45 @@ public final class MainActivity extends Activity {
         installProgressView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         installProgressView.setText(lastInstallProgressMsg);
         progressBox.addView(installProgressView);
-        installInner.addView(progressBox, lpWithBottomMargin(10));
+        installInner.addView(progressBox, lpWithBottomMargin(8));
+
+        LinearLayout optsBox = makeBox(COL_PANEL, COL_BORDER);
+        TextView optsHeader = new TextView(this);
+        optsHeader.setText(Strings.installOptionsTitle(lang));
+        optsHeader.setTextColor(COL_SAND);
+        optsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        optsHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        optsBox.addView(optsHeader);
+
+        LinearLayout capsRow = new LinearLayout(this);
+        capsRow.setOrientation(LinearLayout.HORIZONTAL);
+        capsRow.setGravity(Gravity.CENTER_VERTICAL);
+        capsRow.setPadding(0, dp(6), 0, 0);
+
+        LinearLayout capsTextCol = new LinearLayout(this);
+        capsTextCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView capsTitle = new TextView(this);
+        capsTitle.setText(Strings.optInfiniteCapsTitle(lang));
+        capsTitle.setTextColor(COL_BONE);
+        capsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        capsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        capsTextCol.addView(capsTitle);
+
+        TextView capsDesc = new TextView(this);
+        capsDesc.setText(Strings.optInfiniteCapsDesc(lang));
+        capsDesc.setTextColor(COL_MUTED);
+        capsDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        capsTextCol.addView(capsDesc);
+
+        capsRow.addView(capsTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        infiniteCapsSwitch = new Switch(this);
+        infiniteCapsSwitch.setChecked(Strings.getInfiniteCapsOption(this));
+        infiniteCapsSwitch.setOnCheckedChangeListener((btn, checked) -> Strings.setInfiniteCapsOption(this, checked));
+        capsRow.addView(infiniteCapsSwitch);
+        optsBox.addView(capsRow);
+        installInner.addView(optsBox, lpWithBottomMargin(10));
 
         patchInstalledBtn = makeActionButton(Strings.btnPatchInstalled(lang), COL_SAND, Color.parseColor("#14130F"));
         patchInstalledBtn.setOnClickListener(v -> onPatchInstalledClicked());
@@ -451,9 +490,15 @@ public final class MainActivity extends Activity {
                 break;
             case NOT_INSTALLED:
             default:
-                targetStatusView.setText(Strings.targetNotInstalled(lang));
-                targetStatusView.setTextColor(COL_SAND);
-                targetDetailView.setText(Strings.targetNotInstalledDetail(lang));
+                if (lastInspection.premiumOnlyInstalled) {
+                    targetStatusView.setText(Strings.targetPremiumOnlyTitle(lang, lastInspection.officialVersionName));
+                    targetStatusView.setTextColor(COL_SAND);
+                    targetDetailView.setText(Strings.targetPremiumOnlyDetail(lang));
+                } else {
+                    targetStatusView.setText(Strings.targetNotInstalled(lang));
+                    targetStatusView.setTextColor(COL_SAND);
+                    targetDetailView.setText(Strings.targetNotInstalledDetail(lang));
+                }
                 goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
         }
@@ -663,6 +708,9 @@ public final class MainActivity extends Activity {
             buildFromFileBtn.setEnabled(enabled);
             buildFromFileBtn.setAlpha(enabled ? 1f : 0.55f);
         }
+        if (infiniteCapsSwitch != null) {
+            infiniteCapsSwitch.setEnabled(enabled);
+        }
     }
 
     private boolean ensureOfflineTargetReady() {
@@ -743,10 +791,15 @@ public final class MainActivity extends Activity {
     private void onPatchInstalledClicked() {
         if (isBuildingApk) return;
         TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
+        if (insp.premiumOnlyInstalled) {
+            showErrorDialog(Strings.installIntroTitle(lang), Strings.installPremiumOnlyError(lang));
+            return;
+        }
         if (insp.sourceDir.isEmpty() || !new File(insp.sourceDir).canRead()) {
             showErrorDialog(Strings.installIntroTitle(lang), Strings.installNeedSourceError(lang));
             return;
         }
+        final boolean infiniteCaps = Strings.getInfiniteCapsOption(this);
         final File baseApk = new File(insp.sourceDir);
         final List<File> splits = new ArrayList<>();
         if (insp.splitSourceDirs != null) {
@@ -766,7 +819,7 @@ public final class MainActivity extends Activity {
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromApkList(
-                    baseApk, splits, modBytes, mainBytes, workDir, outApk, mat, this::setInstallProgress);
+                    baseApk, splits, modBytes, mainBytes, infiniteCaps, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 
@@ -785,6 +838,7 @@ public final class MainActivity extends Activity {
             rawName = rawName + ".xapk";
         }
         final String fileName = rawName;
+        final boolean infiniteCaps = Strings.getInfiniteCapsOption(this);
         setInstallProgress(2, Strings.installCopyingFile(lang));
         runBuilderWorker(workDir -> {
             File localCopy = new File(workDir, fileName);
@@ -802,7 +856,7 @@ public final class MainActivity extends Activity {
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromXapkOrApkFile(
-                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, workDir, outApk, mat, this::setInstallProgress);
+                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, infiniteCaps, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 

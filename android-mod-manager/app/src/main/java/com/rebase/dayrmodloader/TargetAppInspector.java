@@ -35,9 +35,10 @@ public final class TargetAppInspector {
         public final String[] splitSourceDirs;
         public final boolean officialInstalled;
         public final String officialVersionName;
+        public final boolean premiumOnlyInstalled;
 
         public InspectionResult(Status status, String versionName, String certSha256) {
-            this(status, OFFLINE_PACKAGE, versionName, certSha256, "", null, false, "");
+            this(status, OFFLINE_PACKAGE, versionName, certSha256, "", null, false, "", false);
         }
 
         public InspectionResult(
@@ -46,7 +47,7 @@ public final class TargetAppInspector {
                 String certSha256,
                 String sourceDir,
                 String[] splitSourceDirs) {
-            this(status, OFFLINE_PACKAGE, versionName, certSha256, sourceDir, splitSourceDirs, false, "");
+            this(status, OFFLINE_PACKAGE, versionName, certSha256, sourceDir, splitSourceDirs, false, "", false);
         }
 
         public InspectionResult(
@@ -58,6 +59,19 @@ public final class TargetAppInspector {
                 String[] splitSourceDirs,
                 boolean officialInstalled,
                 String officialVersionName) {
+            this(status, targetPackage, versionName, certSha256, sourceDir, splitSourceDirs, officialInstalled, officialVersionName, false);
+        }
+
+        public InspectionResult(
+                Status status,
+                String targetPackage,
+                String versionName,
+                String certSha256,
+                String sourceDir,
+                String[] splitSourceDirs,
+                boolean officialInstalled,
+                String officialVersionName,
+                boolean premiumOnlyInstalled) {
             this.status = status;
             this.targetPackage = targetPackage != null ? targetPackage : "";
             this.versionName = versionName;
@@ -66,6 +80,7 @@ public final class TargetAppInspector {
             this.splitSourceDirs = splitSourceDirs;
             this.officialInstalled = officialInstalled;
             this.officialVersionName = officialVersionName != null ? officialVersionName : "";
+            this.premiumOnlyInstalled = premiumOnlyInstalled;
         }
     }
 
@@ -156,27 +171,12 @@ public final class TargetAppInspector {
         PkgSnapshot officialPremium = queryPackage(pm, OFFICIAL_PREMIUM_PACKAGE);
         PkgSnapshot clone = queryPackage(pm, OFFLINE_PACKAGE);
 
-        PkgSnapshot officialSource = null;
-        String officialSourceLabelVersion = "";
-        if (officialPremium.installed && !officialPremium.sourceDir.isEmpty()) {
-            officialSource = officialPremium;
-            officialSourceLabelVersion = officialPremium.versionName + " (Premium)";
-        } else if (officialFree.installed && !officialFree.sourceDir.isEmpty()) {
-            officialSource = officialFree;
-            officialSourceLabelVersion = officialFree.versionName;
-        } else if (officialPremium.installed) {
-            officialSource = officialPremium;
-            officialSourceLabelVersion = officialPremium.versionName + " (Premium)";
-        } else if (officialFree.installed) {
-            officialSource = officialFree;
-            officialSourceLabelVersion = officialFree.versionName;
-        }
-
-        String bestSourceDir = (officialSource != null && !officialSource.sourceDir.isEmpty())
-                ? officialSource.sourceDir
+        // Only free com.gm_shaber.dayr (never Pairip-protected com.gm_shaber.dayrpremium) is usable for 1-tap cloning.
+        String freeSourceDir = officialFree.installed && !officialFree.sourceDir.isEmpty()
+                ? officialFree.sourceDir
                 : clone.sourceDir;
-        String[] bestSplitDirs = (officialSource != null && !officialSource.sourceDir.isEmpty())
-                ? officialSource.splitSourceDirs
+        String[] freeSplitDirs = officialFree.installed && !officialFree.sourceDir.isEmpty()
+                ? officialFree.splitSourceDirs
                 : clone.splitSourceDirs;
 
         if (clone.installed) {
@@ -185,24 +185,11 @@ public final class TargetAppInspector {
                     OFFLINE_PACKAGE,
                     clone.versionName,
                     clone.certSha256,
-                    bestSourceDir,
-                    bestSplitDirs,
-                    officialSource != null,
-                    officialSourceLabelVersion);
-        }
-        if (officialPremium.installed
-                && !officialPremium.isOfficialCert
-                && !officialPremium.certSha256.isEmpty()
-                && hasModloaderMarker(officialPremium.sourceDir)) {
-            return new InspectionResult(
-                    Status.OFFLINE_BASE_OK,
-                    OFFICIAL_PREMIUM_PACKAGE,
-                    officialPremium.versionName + " (Premium)",
-                    officialPremium.certSha256,
-                    officialPremium.sourceDir,
-                    officialPremium.splitSourceDirs,
-                    false,
-                    "");
+                    freeSourceDir,
+                    freeSplitDirs,
+                    officialFree.installed,
+                    officialFree.versionName,
+                    false);
         }
         if (officialFree.installed
                 && !officialFree.isOfficialCert
@@ -216,20 +203,34 @@ public final class TargetAppInspector {
                     officialFree.sourceDir,
                     officialFree.splitSourceDirs,
                     false,
-                    "");
+                    "",
+                    false);
         }
-        if (officialSource != null) {
+        if (officialFree.installed) {
             return new InspectionResult(
                     Status.OFFICIAL_OR_UNKNOWN_BAN_RISK,
                     "",
-                    officialSourceLabelVersion,
-                    officialSource.certSha256,
-                    officialSource.sourceDir,
-                    officialSource.splitSourceDirs,
+                    officialFree.versionName,
+                    officialFree.certSha256,
+                    officialFree.sourceDir,
+                    officialFree.splitSourceDirs,
                     true,
-                    officialSourceLabelVersion);
+                    officialFree.versionName,
+                    false);
         }
-        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", "", null, false, "");
+        if (officialPremium.installed) {
+            return new InspectionResult(
+                    Status.NOT_INSTALLED,
+                    "",
+                    "",
+                    "",
+                    "",
+                    null,
+                    true,
+                    officialPremium.versionName,
+                    true);
+        }
+        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", "", null, false, "", false);
     }
 
     private static String sha256Hex(byte[] data) {

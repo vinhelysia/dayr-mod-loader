@@ -16,6 +16,7 @@ import java.util.Map;
  * Applies signature-based Offline No-GPGS & ModLoader v2 injection on-device.
  */
 public final class CarPatcher {
+    public static final double INFINITE_CAPS_VALUE = 2_147_483_647.0;
     private static final byte[] LUA51_HDR_32 = new byte[]{
             0x1B, 'L', 'u', 'a', 0x51, 0x00, 0x01, 0x04, 0x04, 0x04, 0x08, 0x00
     };
@@ -221,6 +222,17 @@ public final class CarPatcher {
                 if (s.equals(consts.get(i).asStr())) return i;
             }
             return -1;
+        }
+
+        int addNumConst(double val) {
+            for (int i = 0; i < consts.size(); i++) {
+                LuaConst c = consts.get(i);
+                if (c.type == 3 && Double.compare(c.dVal, val) == 0) {
+                    return i;
+                }
+            }
+            consts.add(new LuaConst(3, false, val, null, null));
+            return consts.size() - 1;
         }
     }
 
@@ -558,7 +570,32 @@ public final class CarPatcher {
         return true;
     }
 
+    private static boolean patchProfileCaps(LuaProto profProto, double capsVal) {
+        LuaProto getCaps = findSubProto(profProto, p ->
+                p.hasStr("capsInfo") && p.hasStr("cipherToNum")
+        );
+        LuaProto spendCaps = findSubProto(profProto, p ->
+                p.hasStr("getCaps") && p.hasStr("setCaps") && p.hasStr("math") && p.hasStr("max")
+        );
+        if (getCaps == null || spendCaps == null) {
+            return false;
+        }
+        int kCaps = getCaps.addNumConst(capsVal);
+        getCaps.code = new int[]{
+                encABx(OP_LOADK, 0, kCaps),
+                encABC(OP_RETURN, 0, 2, 0)
+        };
+        spendCaps.code = new int[]{
+                encABC(OP_RETURN, 0, 1, 0)
+        };
+        return true;
+    }
+
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu) throws IOException {
+        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, false);
+    }
+
+    public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps) throws IOException {
         if (!startsWith(modloaderLu, LUA51_HDR_32) || !startsWith(mainNoGpgsLu, LUA51_HDR_32)) {
             throw new IOException("Bundled ModLoader binaries do not have expected Lua 5.1 32-bit header");
         }
@@ -607,6 +644,16 @@ public final class CarPatcher {
             if (patchMscLicensing(c.proto)) {
                 car.upsert(mscName, c.serialize());
                 patched++;
+            }
+        }
+        if (infiniteCaps) {
+            String profName = "lib.profile.lu";
+            if (car.map.containsKey(profName)) {
+                LuaChunk c = LuaChunk.parse(car.map.get(profName));
+                if (patchProfileCaps(c.proto, INFINITE_CAPS_VALUE)) {
+                    car.upsert(profName, c.serialize());
+                    patched++;
+                }
             }
         }
 

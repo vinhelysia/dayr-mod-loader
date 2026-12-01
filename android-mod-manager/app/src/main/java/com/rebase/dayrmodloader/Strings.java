@@ -10,8 +10,20 @@ public final class Strings {
     public static final String LANG_VI = "vi";
     private static final String PREFS = "dayr_ui_prefs";
     private static final String KEY_LANG = "ui_lang";
+    private static final String KEY_INF_CAPS = "opt_infinite_caps";
 
     private Strings() {}
+
+    public static boolean getInfiniteCapsOption(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_INF_CAPS, false);
+    }
+
+    public static void setInfiniteCapsOption(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_INF_CAPS, enabled)
+                .apply();
+    }
 
     public static String getLang(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -90,6 +102,38 @@ public final class Strings {
         return isVi(l)
                 ? "Cài Day R từ Play Store rồi vá 1 chạm (không cần gỡ), hoặc chọn file .xapk/.apk trong tab CÀI BẢN OFFLINE."
                 : "Install Day R from Play Store (no uninstall needed!) or pick a .xapk/.apk inside INSTALL BASE.";
+    }
+
+    public static String targetPremiumOnlyTitle(String l, String ver) {
+        return isVi(l)
+                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — KHÔNG THỂ CLONE TRỰC TIẾP"
+                : "DAY R PREMIUM DETECTED (v" + ver + ") — USE .XAPK / .APK";
+    }
+
+    public static String targetPremiumOnlyDetail(String l) {
+        return isVi(l)
+                ? "Bản Premium trả phí có khóa kiểm tra bản quyền Google Play (Pairip) nên không clone trực tiếp được. Hãy giữ bản Premium và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) trong CÀI BẢN OFFLINE."
+                : "Paid Day R Premium uses Google Play Pairip licensing so 1-tap cloning cannot launch it. Keep Premium installed and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk inside INSTALL BASE.";
+    }
+
+    public static String installOptionsTitle(String l) {
+        return isVi(l) ? "TÙY CHỌN KHI TẠO BẢN OFFLINE" : "OFFLINE BUILD OPTIONS";
+    }
+
+    public static String optInfiniteCapsTitle(String l) {
+        return isVi(l) ? "Nắp chai vô hạn (2,147,483,647 Caps)" : "Infinite Caps (2,147,483,647)";
+    }
+
+    public static String optInfiniteCapsDesc(String l) {
+        return isVi(l)
+                ? "Khóa số nắp chai ở mức tối đa và không bị trừ khi mua đồ hoặc quay gacha trong Cửa hàng (áp dụng khi build APK bên dưới)."
+                : "Locks Caps at max value and prevents spending Caps in the offline shop (applied when building the APK below).";
+    }
+
+    public static String installPremiumOnlyError(String l) {
+        return isVi(l)
+                ? "Máy đang chỉ có bản Day R Premium trả phí (có khóa Google Play Pairip), không thể vá 1 chạm từ bản này.\n\nHãy bấm TẠO TỪ FILE .XAPK / .APK... và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) để tạo bản Day R Offline."
+                : "Only paid Day R Premium (protected by Google Play Pairip) is installed, so 1-Tap cloning cannot run from it.\n\nTap BUILD FROM .XAPK / .APK... and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk file instead.";
     }
 
     public static String tabMods(String l) {
