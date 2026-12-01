@@ -602,7 +602,9 @@ public final class CarPatcher {
         CarArchive car = CarArchive.parse(rawCar);
         int patched = 0;
 
-        byte[] origMainRaw = car.map.get("main.lu");
+        byte[] origMainRaw = car.map.containsKey("dayr_orig_main.lu")
+                ? car.map.get("dayr_orig_main.lu")
+                : car.map.get("main.lu");
         if (origMainRaw == null) {
             throw new IOException("main.lu missing from Android resource.car");
         }
@@ -646,14 +648,21 @@ public final class CarPatcher {
                 patched++;
             }
         }
-        if (infiniteCaps) {
-            String profName = "lib.profile.lu";
-            if (car.map.containsKey(profName)) {
-                LuaChunk c = LuaChunk.parse(car.map.get(profName));
+        String profName = "lib.profile.lu";
+        String origProfBackup = "dayr_orig_profile.lu";
+        if (car.map.containsKey(profName)) {
+            if (infiniteCaps) {
+                if (!car.map.containsKey(origProfBackup)) {
+                    car.upsert(origProfBackup, car.map.get(profName));
+                }
+                LuaChunk c = LuaChunk.parse(car.map.get(origProfBackup));
                 if (patchProfileCaps(c.proto, INFINITE_CAPS_VALUE)) {
                     car.upsert(profName, c.serialize());
                     patched++;
                 }
+            } else if (car.map.containsKey(origProfBackup)) {
+                car.upsert(profName, car.map.get(origProfBackup));
+                patched++;
             }
         }
 
