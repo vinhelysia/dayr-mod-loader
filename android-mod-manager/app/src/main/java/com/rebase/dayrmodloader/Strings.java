@@ -118,14 +118,26 @@ public final class Strings {
 
     public static String targetPremiumOnlyTitle(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — KHÔNG THỂ CLONE TRỰC TIẾP"
-                : "DAY R PREMIUM DETECTED (v" + ver + ") — USE .XAPK / .APK";
+                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — SẼ CHUẨN HÓA KHI BUILD"
+                : "DAY R PREMIUM DETECTED (v" + ver + ") — STARTUP LAYER WILL BE NORMALIZED";
     }
 
     public static String targetPremiumOnlyDetail(String l) {
         return isVi(l)
-                ? "Bản Premium trả phí có khóa kiểm tra bản quyền Google Play (Pairip) nên không clone trực tiếp được. Hãy giữ bản Premium và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) trong CÀI BẢN OFFLINE."
-                : "Paid Day R Premium uses Google Play Pairip licensing so 1-tap cloning cannot launch it. Keep Premium installed and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk inside INSTALL BASE.";
+                ? "Bản Premium trả phí có lớp kiểm tra bản quyền Play ở lúc khởi động. Bấm 1-CHẠM TẠO: công cụ trỏ lại lớp Application gốc của app, bỏ các component kiểm tra, xóa payload native đi kèm, rồi build bản Day R Offline chạy song song (giữ nguyên bản Premium gốc)."
+                : "Paid Premium carries a Play licensing layer at startup. Tap 1-TAP BUILD: the tool repoints startup to the app's own Application class, drops the guard components, removes the guard's native payload, then builds a side-by-side Day R Offline APK (official Premium stays untouched).";
+    }
+
+    public static String targetClonePairipTitle(String l) {
+        return isVi(l)
+                ? "DAY R OFFLINE CÒN LỚP KIỂM TRA — BẤM BUILD LẠI"
+                : "DAY R OFFLINE STILL CARRIES THE STARTUP GUARD — REBUILD";
+    }
+
+    public static String targetClonePairipDetail(String l) {
+        return isVi(l)
+                ? "Bản Day R Offline hiện tại được build từ Premium trước khi có bước chuẩn hóa. Bấm 1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP — lớp kiểm tra sẽ được bỏ tự động, không cần cài lại bản Premium."
+                : "This Day R Offline build predates the manifest normalizer. Tap 1-TAP BUILD STANDALONE DAY R OFFLINE — the startup guard is removed automatically, no need to touch the installed Premium.";
     }
 
     public static String installOptionsTitle(String l) {
@@ -154,8 +166,14 @@ public final class Strings {
 
     public static String installPremiumOnlyError(String l) {
         return isVi(l)
-                ? "Máy đang chỉ có bản Day R Premium trả phí (có khóa Google Play Pairip), không thể vá 1 chạm từ bản này.\n\nHãy bấm TẠO TỪ FILE .XAPK / .APK... và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) để tạo bản Day R Offline."
-                : "Only paid Day R Premium (protected by Google Play Pairip) is installed, so 1-Tap cloning cannot run from it.\n\nTap BUILD FROM .XAPK / .APK... and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk file instead.";
+                ? "Máy đang có bản Day R Premium trả phí (có lớp kiểm tra khởi động).\n\nBấm 1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP — công cụ tự chuẩn hóa lớp khởi động, bỏ component và payload kiểm tra, rồi build bản Offline chạy song song."
+                : "Only paid Day R Premium (with a startup licensing layer) is installed.\n\nTap 1-TAP BUILD STANDALONE DAY R OFFLINE — the tool normalizes the startup layer, drops the guard components and payload, then builds a side-by-side Offline APK.";
+    }
+
+    public static String installPairipBlockedError(String l) {
+        return isVi(l)
+                ? "Không chuẩn hóa được manifest của APK nguồn này.\n\nKiểm tra: APK có lớp Application kiểm tra và payload native trong lib/<abi>/. Nếu manifest đã bị sửa tay, chọn lại file .xapk/.apk gốc rồi build lại."
+                : "The source APK manifest could not be normalized.\n\nCheck that the APK carries the guard Application class and its native payload under lib/<abi>/. If the manifest was hand-edited, pick the original .xapk/.apk again and rebuild.";
     }
 
     public static String tabMods(String l) {

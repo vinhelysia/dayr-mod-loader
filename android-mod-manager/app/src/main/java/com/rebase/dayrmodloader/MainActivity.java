@@ -530,7 +530,11 @@ public final class MainActivity extends Activity {
                 break;
             case NOT_INSTALLED:
             default:
-                if (lastInspection.premiumOnlyInstalled) {
+                if (lastInspection.cloneHasPairip) {
+                    targetStatusView.setText(Strings.targetClonePairipTitle(lang));
+                    targetStatusView.setTextColor(COL_WARN_BORDER);
+                    targetDetailView.setText(Strings.targetClonePairipDetail(lang));
+                } else if (lastInspection.premiumOnlyInstalled) {
                     targetStatusView.setText(Strings.targetPremiumOnlyTitle(lang, lastInspection.officialVersionName));
                     targetStatusView.setTextColor(COL_SAND);
                     targetDetailView.setText(Strings.targetPremiumOnlyDetail(lang));
@@ -916,10 +920,6 @@ public final class MainActivity extends Activity {
     private void onPatchInstalledClicked() {
         if (isBuildingApk) return;
         TargetAppInspector.InspectionResult insp = TargetAppInspector.inspect(this);
-        if (insp.premiumOnlyInstalled) {
-            showErrorDialog(Strings.installIntroTitle(lang), Strings.installPremiumOnlyError(lang));
-            return;
-        }
         if (insp.sourceDir.isEmpty() || !new File(insp.sourceDir).canRead()) {
             showErrorDialog(Strings.installIntroTitle(lang), Strings.installNeedSourceError(lang));
             return;
@@ -1008,6 +1008,15 @@ public final class MainActivity extends Activity {
                     lastInstallProgressMsg = doneMsg;
                     refreshAll();
                     Toast.makeText(this, "Offline Day R v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
+                });
+            } catch (OnDeviceApkBuilder.PairipProtectedException e) {
+                // Legacy guard class; normalization now happens inline and never throws.
+                final String friendly = Strings.installPairipBlockedError(lang);
+                runOnUiThread(() -> {
+                    isBuildingApk = false;
+                    lastInstallProgressMsg = "Manifest normalize failed";
+                    refreshAll();
+                    showErrorDialog("Manifest Normalize Failed", friendly);
                 });
             } catch (Exception e) {
                 final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();

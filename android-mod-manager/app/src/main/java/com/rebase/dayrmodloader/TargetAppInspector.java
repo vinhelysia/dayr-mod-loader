@@ -36,9 +36,10 @@ public final class TargetAppInspector {
         public final boolean officialInstalled;
         public final String officialVersionName;
         public final boolean premiumOnlyInstalled;
+        public final boolean cloneHasPairip;
 
         public InspectionResult(Status status, String versionName, String certSha256) {
-            this(status, OFFLINE_PACKAGE, versionName, certSha256, "", null, false, "", false);
+            this(status, OFFLINE_PACKAGE, versionName, certSha256, "", null, false, "", false, false);
         }
 
         public InspectionResult(
@@ -47,7 +48,7 @@ public final class TargetAppInspector {
                 String certSha256,
                 String sourceDir,
                 String[] splitSourceDirs) {
-            this(status, OFFLINE_PACKAGE, versionName, certSha256, sourceDir, splitSourceDirs, false, "", false);
+            this(status, OFFLINE_PACKAGE, versionName, certSha256, sourceDir, splitSourceDirs, false, "", false, false);
         }
 
         public InspectionResult(
@@ -59,7 +60,7 @@ public final class TargetAppInspector {
                 String[] splitSourceDirs,
                 boolean officialInstalled,
                 String officialVersionName) {
-            this(status, targetPackage, versionName, certSha256, sourceDir, splitSourceDirs, officialInstalled, officialVersionName, false);
+            this(status, targetPackage, versionName, certSha256, sourceDir, splitSourceDirs, officialInstalled, officialVersionName, false, false);
         }
 
         public InspectionResult(
@@ -72,6 +73,20 @@ public final class TargetAppInspector {
                 boolean officialInstalled,
                 String officialVersionName,
                 boolean premiumOnlyInstalled) {
+            this(status, targetPackage, versionName, certSha256, sourceDir, splitSourceDirs, officialInstalled, officialVersionName, premiumOnlyInstalled, false);
+        }
+
+        public InspectionResult(
+                Status status,
+                String targetPackage,
+                String versionName,
+                String certSha256,
+                String sourceDir,
+                String[] splitSourceDirs,
+                boolean officialInstalled,
+                String officialVersionName,
+                boolean premiumOnlyInstalled,
+                boolean cloneHasPairip) {
             this.status = status;
             this.targetPackage = targetPackage != null ? targetPackage : "";
             this.versionName = versionName;
@@ -81,6 +96,7 @@ public final class TargetAppInspector {
             this.officialInstalled = officialInstalled;
             this.officialVersionName = officialVersionName != null ? officialVersionName : "";
             this.premiumOnlyInstalled = premiumOnlyInstalled;
+            this.cloneHasPairip = cloneHasPairip;
         }
     }
 
@@ -171,24 +187,45 @@ public final class TargetAppInspector {
         PkgSnapshot officialPremium = queryPackage(pm, OFFICIAL_PREMIUM_PACKAGE);
         PkgSnapshot clone = queryPackage(pm, OFFLINE_PACKAGE);
 
-        // Only free com.gm_shaber.dayr (never Pairip-protected com.gm_shaber.dayrpremium) is usable for 1-tap cloning.
-        String freeSourceDir = officialFree.installed && !officialFree.sourceDir.isEmpty()
-                ? officialFree.sourceDir
-                : clone.sourceDir;
-        String[] freeSplitDirs = officialFree.installed && !officialFree.sourceDir.isEmpty()
-                ? officialFree.splitSourceDirs
-                : clone.splitSourceDirs;
+        boolean cloneHasPairip = clone.installed
+                && OnDeviceApkBuilder.hasPairipProtection(clone.sourceDir, clone.splitSourceDirs);
+
+        // Source priority: free official -> paid premium (Pairip stripped during build) -> existing clone.
+        PkgSnapshot source = null;
+        if (officialFree.installed && !officialFree.sourceDir.isEmpty()) {
+            source = officialFree;
+        } else if (officialPremium.installed && !officialPremium.sourceDir.isEmpty()) {
+            source = officialPremium;
+        } else if (clone.installed && !clone.sourceDir.isEmpty()) {
+            source = clone;
+        }
+        String buildSourceDir = source != null ? source.sourceDir : "";
+        String[] buildSplitDirs = source != null ? source.splitSourceDirs : null;
 
         if (clone.installed) {
+            if (cloneHasPairip) {
+                return new InspectionResult(
+                        Status.NOT_INSTALLED,
+                        "",
+                        clone.versionName,
+                        clone.certSha256,
+                        buildSourceDir,
+                        buildSplitDirs,
+                        officialFree.installed,
+                        officialFree.installed ? officialFree.versionName : officialPremium.versionName,
+                        !officialFree.installed && officialPremium.installed,
+                        true);
+            }
             return new InspectionResult(
                     Status.OFFLINE_BASE_OK,
                     OFFLINE_PACKAGE,
                     clone.versionName,
                     clone.certSha256,
-                    freeSourceDir,
-                    freeSplitDirs,
+                    buildSourceDir,
+                    buildSplitDirs,
                     officialFree.installed,
                     officialFree.versionName,
+                    false,
                     false);
         }
         if (officialFree.installed
@@ -224,13 +261,13 @@ public final class TargetAppInspector {
                     "",
                     "",
                     "",
-                    "",
-                    null,
+                    buildSourceDir,
+                    buildSplitDirs,
                     true,
                     officialPremium.versionName,
                     true);
         }
-        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", "", null, false, "", false);
+        return new InspectionResult(Status.NOT_INSTALLED, "", "", "", buildSourceDir, buildSplitDirs, false, "", false, cloneHasPairip);
     }
 
     private static String sha256Hex(byte[] data) {

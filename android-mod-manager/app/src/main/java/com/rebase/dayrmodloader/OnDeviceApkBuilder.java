@@ -37,6 +37,16 @@ public final class OnDeviceApkBuilder {
         void onProgress(int pct, String message);
     }
 
+    public static final class PairipProtectedException extends IOException {
+        public final String reason;
+
+        public PairipProtectedException(String reason) {
+            super("Google Play Pairip protection detected (" + reason
+                    + "). Use free Day R Survival (com.gm_shaber.dayr) and enable Unlock Premium (Basic + Extra).");
+            this.reason = reason;
+        }
+    }
+
     public static final class BuildReport {
         public final File outputApk;
         public final String gameVersion;
@@ -96,6 +106,10 @@ public final class OnDeviceApkBuilder {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
         }
+        String guardHit = detectPairipProtection(baseApk, splitApks);
+        if (guardHit != null) {
+            cb.onProgress(6, "Normalizing startup manifest...");
+        }
         cb.onProgress(8, "Reading resource.car...");
         byte[] rawCar = findResourceCar(baseApk, splitApks);
         if (rawCar == null) {
@@ -128,7 +142,8 @@ public final class OnDeviceApkBuilder {
                     if (manEntry == null) {
                         throw new IOException("AndroidManifest.xml missing from base APK");
                     }
-                    byte[] patchedManifest = patchManifestStandalone(readEntryBytes(zBase, manEntry), CLONE_PACKAGE);
+                    byte[] patchedManifest = ManifestFixer.normalizeManifest(
+                            patchManifestStandalone(readEntryBytes(zBase, manEntry), CLONE_PACKAGE));
 
                     byte[] mergedArsc = null;
                     ZipEntry baseArscEntry = zBase.getEntry("resources.arsc");
@@ -231,7 +246,7 @@ public final class OnDeviceApkBuilder {
             cb.onProgress(4, "Scanning package archive...");
             try (ZipFile zf = new ZipFile(sourceFile)) {
                 String baseEntryName = null;
-                for (String candidate : new String[]{"com.gm_shaber.dayrpremium.apk", "com.gm_shaber.dayr.apk", "base.apk"}) {
+                for (String candidate : new String[]{"com.gm_shaber.dayr.apk", "com.gm_shaber.dayrpremium.apk", "base.apk"}) {
                     if (zf.getEntry(candidate) != null) {
                         baseEntryName = candidate;
                         break;
@@ -291,6 +306,106 @@ public final class OnDeviceApkBuilder {
         return null;
     }
 
+    public static boolean hasPairipProtection(String sourceDir, String[] splitSourceDirs) {
+        if (sourceDir == null || sourceDir.isEmpty()) {
+            return false;
+        }
+        File base = new File(sourceDir);
+        if (!base.isFile() || !base.canRead()) {
+            return false;
+        }
+        List<File> splits = new ArrayList<>();
+        if (splitSourceDirs != null) {
+            for (String sp : splitSourceDirs) {
+                if (sp != null && !sp.isEmpty()) {
+                    File f = new File(sp);
+                    if (f.isFile() && f.canRead()) {
+                        splits.add(f);
+                    }
+                }
+            }
+        }
+        try {
+            return detectPairipProtection(base, splits) != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static String detectPairipProtection(File baseApk, List<File> splitApks) throws IOException {
+        List<File> apks = new ArrayList<>();
+        if (baseApk != null && baseApk.isFile()) {
+            apks.add(baseApk);
+        }
+        if (splitApks != null) {
+            for (File f : splitApks) {
+                if (f != null && f.isFile() && !f.equals(baseApk)) {
+                    apks.add(f);
+                }
+            }
+        }
+        for (File apk : apks) {
+            try (ZipFile zf = new ZipFile(apk)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry ze = en.nextElement();
+                    if (ze.isDirectory()) continue;
+                    String lower = ze.getName().toLowerCase(Locale.US);
+                    if (lower.contains("libpairipcore.so")
+                            || lower.startsWith("assets/pairip/")
+                            || lower.contains("/pairip/")) {
+                        return "native/asset marker: " + ze.getName();
+                    }
+                }
+                ZipEntry man = zf.getEntry("AndroidManifest.xml");
+                if (man != null) {
+                    String hit = findPairipManifestMarker(readEntryBytes(zf, man));
+                    if (hit != null) {
+                        return "manifest marker: " + hit;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String findPairipManifestMarker(byte[] axml) {
+        if (axml == null || axml.length < 16) {
+            return null;
+        }
+        ByteBuffer bb = ByteBuffer.wrap(axml).order(ByteOrder.LITTLE_ENDIAN);
+        int rtype = bb.getShort(0) & 0xFFFF;
+        int rhsz = bb.getShort(2) & 0xFFFF;
+        int rcsz = bb.getInt(4);
+        if (rtype != 0x0003 || rhsz != 8 || rcsz != axml.length) {
+            return null;
+        }
+        int pos = 8;
+        while (pos + 8 <= axml.length) {
+            int ctype = bb.getShort(pos) & 0xFFFF;
+            int csz = bb.getInt(pos + 4);
+            if (csz < 8 || pos + csz > axml.length) {
+                break;
+            }
+            if (ctype == 0x0001) {
+                List<String> strs = readStringPool(axml, pos);
+                for (String s : strs) {
+                    if (s == null || s.isEmpty()) continue;
+                    String lower = s.toLowerCase(Locale.US);
+                    if (OFFICIAL_PREMIUM_PACKAGE.equals(s)
+                            || lower.startsWith("com.pairip.")
+                            || lower.contains("pairip")
+                            || s.contains("LicenseActivity")) {
+                        return s;
+                    }
+                }
+                break;
+            }
+            pos += csz;
+        }
+        return null;
+    }
+
     private static byte[] findResourceCar(File baseApk, List<File> splitApks) throws IOException {
         List<File> search = new ArrayList<>();
         search.add(baseApk);
@@ -323,6 +438,9 @@ public final class OnDeviceApkBuilder {
             String name = ze.getName();
             if (isSigEntry(name) || seen.contains(name)) {
                 continue;
+            }
+            if (ManifestFixer.isGuardEntry(name)) {
+                continue; // vendor guard payloads never reach the clone
             }
             seen.add(name);
 
