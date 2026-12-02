@@ -2,6 +2,8 @@ local ModAPI = ... or _G.ModAPI
 
 local RIFLE_ID = "ak50_m21_rifle"
 local AMMO_ID = "ammo_50_bmg_m21"
+local SHELL_ID = "shell_50_bmg_m21"
+local AMMO_RELOAD_ID = "ammo_50_bmg_m21_reload"
 local BATTLE_ICON = "ak50_m21_battle"
 local WORKBENCH_LEVEL = 3
 local SHOT_SOUND_ID = "ak50_m21_shot"
@@ -15,11 +17,20 @@ local ammoText = {
     name = ".50 BMG M21",
     description = "A heavy .50 BMG cartridge for the AK-50.",
 }
+local shellText = {
+    name = ".50 BMG Shell",
+    description = "Spent .50 BMG brass casing. Can be reloaded at a workbench with lead, gunpowder, and a primer.",
+}
+local reloadText = {
+    name = ".50 BMG M21 (Reload)",
+    description = "Reload a spent .50 BMG brass casing into an M21 armor-piercing incendiary round.",
+}
 
 -- Resolve only this mod's virtual icons and audio. Android sync uses DocumentsDirectory.
 local assets = {
     ["image/items/" .. RIFLE_ID .. ".png"] = "mods/ak50_m21/assets/" .. RIFLE_ID .. ".png",
     ["image/items/" .. AMMO_ID .. ".png"] = "mods/ak50_m21/assets/" .. AMMO_ID .. ".png",
+    ["image/items/" .. SHELL_ID .. ".png"] = "mods/ak50_m21/assets/" .. SHELL_ID .. ".png",
     ["image/battle/weapon_icon/" .. BATTLE_ICON .. ".png"] = "mods/ak50_m21/assets/" .. BATTLE_ICON .. ".png",
     [SHOT_SOUND_PATH] = "mods/ak50_m21/sounds/" .. SHOT_SOUND_ID .. ".ogg",
 }
@@ -186,6 +197,17 @@ addEntries("lib.items.obj_list.ammo", {
     },
 })
 
+addEntries("lib.items.obj_list.component", {
+    {
+        id = SHELL_ID,
+        template = "shell",
+        name = shellText.name,
+        description = shellText.description,
+        imageFile = SHELL_ID,
+        weight = 55,
+    },
+})
+
 addEntries("lib.items.obj_list.weapon", {
     {
         id = RIFLE_ID,
@@ -199,7 +221,14 @@ addEntries("lib.items.obj_list.weapon", {
         level = { "weapon", 85 },
         ammo = { AMMO_ID, 1 },
         addTags = { "heavy_weapon", "not_package", "rifle_tag" },
-        events = { usedInBattle = { depreciation = 1 } },
+        events = {
+            usedInBattle = {
+                depreciation = 1,
+                give = {
+                    { SHELL_ID, { 0, 1 } },
+                },
+            },
+        },
     },
 })
 
@@ -246,6 +275,23 @@ addEntries("lib.recipe.obj_list.recipe_list", {
         },
     },
     {
+        id = AMMO_RELOAD_ID,
+        tagList = { "weapon", "workbench_tag" },
+        craft = {
+            exp = 4,
+            sound = "craft",
+            spendTime = 6,
+            give = { { AMMO_ID, 1, 0 } },
+            need = {
+                { SHELL_ID, 1, true },
+                { "lead", 4, true },
+                { "gunpowder", 4, true },
+                { "capsule", 1, true },
+                { "tools_tag", 1 },
+            },
+        },
+    },
+    {
         id = RIFLE_ID,
         tagList = { "weapon", "workbench_tag" },
         craft = {
@@ -270,6 +316,7 @@ ModAPI.onModule("lib.camp.obj_list.camp_bench_list", function(list)
             if type(bench) == "table" and bench.id == "workbench" then
                 appendMissing(bench.recipeList, {
                     { id = AMMO_ID, benchLevel = WORKBENCH_LEVEL },
+                    { id = AMMO_RELOAD_ID, benchLevel = WORKBENCH_LEVEL },
                     { id = RIFLE_ID, benchLevel = WORKBENCH_LEVEL },
                 })
                 break
@@ -384,6 +431,8 @@ end)
 local stringsById = {
     [RIFLE_ID] = rifleText,
     [AMMO_ID] = ammoText,
+    [SHELL_ID] = shellText,
+    [AMMO_RELOAD_ID] = reloadText,
 }
 
 local function addEnglishStrings(list)
