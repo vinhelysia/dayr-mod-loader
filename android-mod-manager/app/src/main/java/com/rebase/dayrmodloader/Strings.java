@@ -12,6 +12,9 @@ public final class Strings {
     private static final String KEY_LANG = "ui_lang";
     private static final String KEY_INF_CAPS = "opt_infinite_caps";
     private static final String KEY_UNLOCK_PREMIUM = "opt_unlock_premium";
+    private static final String KEY_BUILT_CAPS = "last_built_infinite_caps";
+    private static final String KEY_BUILT_PREMIUM = "last_built_unlock_premium";
+    private static final String KEY_HAS_BUILT_META = "has_built_opts_meta";
 
     private Strings() {}
 
@@ -35,6 +38,27 @@ public final class Strings {
                 .edit()
                 .putBoolean(KEY_UNLOCK_PREMIUM, enabled)
                 .apply();
+    }
+
+    public static void recordBuiltOptions(Context ctx, boolean infiniteCaps, boolean unlockPremium) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_HAS_BUILT_META, true)
+                .putBoolean(KEY_BUILT_CAPS, infiniteCaps)
+                .putBoolean(KEY_BUILT_PREMIUM, unlockPremium)
+                .apply();
+    }
+
+    public static boolean needsRebuildForOptions(Context ctx, boolean apkExists) {
+        if (!apkExists) {
+            return false;
+        }
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!sp.getBoolean(KEY_HAS_BUILT_META, false)) {
+            return false;
+        }
+        return sp.getBoolean(KEY_INF_CAPS, false) != sp.getBoolean(KEY_BUILT_CAPS, false)
+                || sp.getBoolean(KEY_UNLOCK_PREMIUM, false) != sp.getBoolean(KEY_BUILT_PREMIUM, false);
     }
 
     public static String getLang(Context ctx) {
@@ -66,6 +90,16 @@ public final class Strings {
         return isVi(l)
                 ? "Tự tạo bản Offline không GPGS trên điện thoại + Quản lý Mod & Save"
                 : "Phone-Only Offline Patcher + Dynamic Mod Sync & Offline Save Vault";
+    }
+
+    public static String banPill(String l) {
+        return isVi(l) ? "Quy tắc Ban" : "Ban Rule";
+    }
+
+    public static String banShortBody(String l) {
+        return isVi(l)
+                ? "Không bao giờ nạp hay liên kết Google Play Games vào Day R Offline. Chỉ dùng file save trên máy."
+                : "Never restore or link Google Play Games inside modded Day R Offline. Use local saves only.";
     }
 
     public static String banTitle(String l) {
@@ -150,8 +184,8 @@ public final class Strings {
 
     public static String optInfiniteCapsDesc(String l) {
         return isVi(l)
-                ? "Khóa số nắp chai ở mức tối đa và không bị trừ khi mua đồ hoặc quay gacha trong Cửa hàng (áp dụng khi build APK bên dưới)."
-                : "Locks Caps at max value and prevents spending Caps in the offline shop (applied when building the APK below).";
+                ? "2,147,483,647 Caps · không trừ khi mua"
+                : "2,147,483,647 Caps · no shop spend";
     }
 
     public static String optUnlockPremiumTitle(String l) {
@@ -160,8 +194,38 @@ public final class Strings {
 
     public static String optUnlockPremiumDesc(String l) {
         return isVi(l)
-                ? "Mở khóa Premium cơ bản & Premium Extra (Quạ đồng hành, Rương Premium, đặc quyền thêm — giống bản PC Launcher, áp dụng khi build APK bên dưới)."
-                : "Unlocks Basic Premium & Premium Extra (Raven pet, Premium chests, extra perks — same patch as PC Launcher, applied when building the APK below).";
+                ? "Quạ, Rương Premium, đặc quyền thêm"
+                : "Raven, Premium chests, extra perks";
+    }
+
+    public static String step1Title(String l) {
+        return isVi(l) ? "1. TÙY CHỌN PATCH" : "1. PATCH OPTIONS";
+    }
+
+    public static String step2Title(String l) {
+        return isVi(l) ? "2. TẠO APK OFFLINE" : "2. BUILD OFFLINE APK";
+    }
+
+    public static String step3Title(String l) {
+        return isVi(l) ? "3. CÀI ĐẶT" : "3. INSTALL";
+    }
+
+    public static String rebuildRequiredNote(String l) {
+        return isVi(l)
+                ? "Đã đổi tùy chọn — cần Build lại APK ở Bước 2 trước khi cài"
+                : "Options changed — rebuild APK in Step 2 before installing";
+    }
+
+    public static String btnRebuildFirst(String l) {
+        return isVi(l) ? "Build lại ở Bước 2 trước" : "Rebuild in Step 2 First";
+    }
+
+    public static String btnShowFiles(String l, int count) {
+        return count + (isVi(l) ? " file" : " files");
+    }
+
+    public static String btnHideFiles(String l) {
+        return isVi(l) ? "Ẩn file" : "Hide files";
     }
 
     public static String installPremiumOnlyError(String l) {

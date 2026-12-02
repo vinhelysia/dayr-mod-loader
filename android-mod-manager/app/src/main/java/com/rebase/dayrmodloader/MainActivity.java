@@ -6,17 +6,20 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -35,9 +38,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final int REQ_IMPORT_MOD = 9001;
@@ -68,13 +73,26 @@ public final class MainActivity extends Activity {
     private SaveStore saveStore;
     private TargetAppInspector.InspectionResult lastInspection;
 
+    private boolean banDrawerOpen = false;
+    private final Set<String> expandedSaveFiles = new HashSet<>();
+
+    private LinearLayout banDrawer;
+    private LinearLayout targetCard;
+    private ImageView targetStatusIcon;
     private TextView targetStatusView;
     private TextView targetDetailView;
+    private TextView targetBadgeView;
     private Button goInstallTabBtn;
 
-    private Button tabModsBtn;
-    private Button tabSavesBtn;
-    private Button tabInstallBtn;
+    private LinearLayout navModsItem;
+    private LinearLayout navSavesItem;
+    private LinearLayout navBuildItem;
+    private ImageView navModsIcon;
+    private ImageView navSavesIcon;
+    private ImageView navBuildIcon;
+    private TextView navModsLabel;
+    private TextView navSavesLabel;
+    private TextView navBuildLabel;
 
     private LinearLayout modsTabContainer;
     private TextView diagSummaryView;
@@ -93,6 +111,9 @@ public final class MainActivity extends Activity {
     private Switch unlockPremiumSwitch;
     private Button patchInstalledBtn;
     private Button buildFromFileBtn;
+    private LinearLayout step3Box;
+    private ImageView step3Icon;
+    private TextView step3StatusView;
     private Button installOfflineBtn;
 
     private volatile boolean isBuildingApk = false;
@@ -139,21 +160,45 @@ public final class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(COL_BG);
-        root.setPadding(dp(14), dp(14), dp(14), dp(14));
 
-        // Header + EN | VI pill
-        LinearLayout headerRow = new LinearLayout(this);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        // Compact Top Bar
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(Color.parseColor("#161511"));
+        topBar.setPadding(dp(14), dp(10), dp(14), dp(10));
 
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText(Strings.headerTitle(lang));
+        title.setText("DAY R MOD LOADER");
         title.setTextColor(COL_SAND);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        headerRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(title);
 
-        Button langBtn = makeSmallButton(Strings.isVi(lang) ? "VI | en" : "EN | vi", COL_SAND);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Android  ·  v1.2.9");
+        subtitle.setTextColor(COL_MUTED);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        titleCol.addView(subtitle);
+        topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button banPillBtn = makePillButton(Strings.banPill(lang), Color.parseColor("#251C19"), Color.parseColor("#6E352C"), COL_WARN_TEXT);
+        setButtonIcon(banPillBtn, R.drawable.ic_shield_alert, 13, COL_WARN_TEXT);
+        banPillBtn.setOnClickListener(v -> {
+            banDrawerOpen = !banDrawerOpen;
+            if (banDrawer != null) {
+                banDrawer.setVisibility(banDrawerOpen ? View.VISIBLE : View.GONE);
+            }
+        });
+        LinearLayout.LayoutParams bpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bpLp.rightMargin = dp(6);
+        topBar.addView(banPillBtn, bpLp);
+
+        Button langBtn = makePillButton(Strings.isVi(lang) ? "VI" : "EN", Color.parseColor("#24211A"), COL_BORDER, COL_SAND);
+        setButtonIcon(langBtn, R.drawable.ic_globe, 13, COL_SAND);
         langBtn.setOnClickListener(v -> {
             String next = Strings.isVi(lang) ? Strings.LANG_EN : Strings.LANG_VI;
             Strings.setLang(this, next);
@@ -161,117 +206,130 @@ public final class MainActivity extends Activity {
             buildUi();
             refreshAll();
         });
-        headerRow.addView(langBtn);
-        root.addView(headerRow);
+        topBar.addView(langBtn);
+        root.addView(topBar);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText(Strings.headerSubtitle(lang));
-        subtitle.setTextColor(COL_MUTED);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        subtitle.setPadding(0, dp(2), 0, dp(8));
-        root.addView(subtitle);
+        View topDivider = new View(this);
+        topDivider.setBackgroundColor(Color.parseColor("#2B2820"));
+        root.addView(topDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
-        // Mandatory Account Ban Warning Banner
-        LinearLayout banCard = makeBox(COL_WARN_BG, COL_WARN_BORDER);
-        TextView banHead = new TextView(this);
-        banHead.setText(Strings.banTitle(lang));
-        banHead.setTextColor(COL_WARN_BORDER);
-        banHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        banHead.setTypeface(Typeface.DEFAULT_BOLD);
-        banCard.addView(banHead);
-
+        // Collapsible Ban Drawer (hidden when Offline Ready unless user opens it)
+        banDrawer = new LinearLayout(this);
+        banDrawer.setOrientation(LinearLayout.VERTICAL);
+        banDrawer.setBackgroundColor(Color.parseColor("#2B1411"));
+        banDrawer.setPadding(dp(14), dp(8), dp(14), dp(8));
         TextView banBody = new TextView(this);
-        banBody.setText(Strings.banBody(lang));
+        banBody.setText(Strings.banShortBody(lang));
         banBody.setTextColor(COL_WARN_TEXT);
-        banBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        banBody.setPadding(0, dp(2), 0, 0);
-        banCard.addView(banBody);
-        root.addView(banCard, lpWithBottomMargin(8));
+        banBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        banDrawer.addView(banBody);
+        banDrawer.setVisibility(banDrawerOpen ? View.VISIBLE : View.GONE);
+        root.addView(banDrawer);
 
-        // Target Game Status Card
-        LinearLayout targetCard = makeBox(COL_PANEL, COL_BORDER);
-        LinearLayout targetTop = new LinearLayout(this);
-        targetTop.setOrientation(LinearLayout.HORIZONTAL);
-        targetTop.setGravity(Gravity.CENTER_VERTICAL);
+        // Padded Content Area
+        LinearLayout contentWrap = new LinearLayout(this);
+        contentWrap.setOrientation(LinearLayout.VERTICAL);
+        contentWrap.setPadding(dp(12), dp(10), dp(12), dp(6));
 
+        // Compact Target Status Strip
+        targetCard = makeBox(COL_PANEL, COL_BORDER);
+        LinearLayout targetRow = new LinearLayout(this);
+        targetRow.setOrientation(LinearLayout.HORIZONTAL);
+        targetRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        targetStatusIcon = new ImageView(this);
+        LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        tiLp.rightMargin = dp(10);
+        targetRow.addView(targetStatusIcon, tiLp);
+
+        LinearLayout targetTextCol = new LinearLayout(this);
+        targetTextCol.setOrientation(LinearLayout.VERTICAL);
         targetStatusView = new TextView(this);
-        targetStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        targetStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         targetStatusView.setTypeface(Typeface.DEFAULT_BOLD);
-        targetTop.addView(targetStatusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button refreshBtn = makeSmallButton(Strings.btnRefresh(lang), COL_SAND);
-        refreshBtn.setOnClickListener(v -> refreshAll());
-        targetTop.addView(refreshBtn);
-        targetCard.addView(targetTop);
+        targetStatusView.setSingleLine(true);
+        targetStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        targetTextCol.addView(targetStatusView);
 
         targetDetailView = new TextView(this);
         targetDetailView.setTextColor(COL_MUTED);
-        targetDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        targetDetailView.setPadding(0, dp(3), 0, 0);
-        targetCard.addView(targetDetailView);
+        targetDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        targetDetailView.setMaxLines(2);
+        targetDetailView.setEllipsize(TextUtils.TruncateAt.END);
+        targetDetailView.setPadding(0, dp(2), 0, 0);
+        targetTextCol.addView(targetDetailView);
+        targetRow.addView(targetTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        goInstallTabBtn = makeSmallButton(Strings.btnGoInstallTab(lang), COL_SAND);
-        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
+        targetBadgeView = new TextView(this);
+        targetBadgeView.setText("OK");
+        targetBadgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        targetBadgeView.setTypeface(Typeface.DEFAULT_BOLD);
+        targetBadgeView.setTextColor(Color.parseColor("#8EC26F"));
+        targetBadgeView.setPadding(dp(8), dp(3), dp(8), dp(3));
+        GradientDrawable okBg = new GradientDrawable();
+        okBg.setColor(Color.parseColor("#26361F"));
+        okBg.setCornerRadius(dp(4));
+        targetBadgeView.setBackground(okBg);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        goLp.topMargin = dp(6);
+        tbLp.leftMargin = dp(8);
+        targetRow.addView(targetBadgeView, tbLp);
+
+        goInstallTabBtn = makeSmallButton(Strings.isVi(lang) ? "Tạo" : "Build", Color.parseColor("#14130F"));
+        GradientDrawable goBg = new GradientDrawable();
+        goBg.setColor(COL_SAND);
+        goBg.setCornerRadius(dp(4));
+        goInstallTabBtn.setBackground(goBg);
         goInstallTabBtn.setOnClickListener(v -> switchTab(Tab.INSTALL));
         goInstallTabBtn.setVisibility(View.GONE);
-        targetCard.addView(goInstallTabBtn, goLp);
-        root.addView(targetCard, lpWithBottomMargin(8));
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        goLp.leftMargin = dp(8);
+        targetRow.addView(goInstallTabBtn, goLp);
 
-        // Tab Switcher (MODS | OFFLINE SAVES | INSTALL BASE)
-        LinearLayout tabsRow = new LinearLayout(this);
-        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabModsBtn = makeActionButton(Strings.tabMods(lang), COL_PANEL, COL_SAND);
-        tabModsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tabModsBtn.setOnClickListener(v -> switchTab(Tab.MODS));
-        LinearLayout.LayoutParams tabLp1 = new LinearLayout.LayoutParams(0, dp(38), 1f);
-        tabLp1.rightMargin = dp(5);
-        tabsRow.addView(tabModsBtn, tabLp1);
+        ImageView refreshIconBtn = new ImageView(this);
+        refreshIconBtn.setImageDrawable(makeTintedIcon(R.drawable.ic_refresh, 16, COL_MUTED));
+        refreshIconBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
+        refreshIconBtn.setOnClickListener(v -> refreshAll());
+        targetRow.addView(refreshIconBtn);
 
-        tabSavesBtn = makeActionButton(Strings.tabSaves(lang), COL_PANEL, COL_MUTED);
-        tabSavesBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tabSavesBtn.setOnClickListener(v -> switchTab(Tab.SAVES));
-        LinearLayout.LayoutParams tabLp2 = new LinearLayout.LayoutParams(0, dp(38), 1f);
-        tabLp2.rightMargin = dp(5);
-        tabsRow.addView(tabSavesBtn, tabLp2);
-
-        tabInstallBtn = makeActionButton(Strings.tabInstall(lang), COL_PANEL, COL_MUTED);
-        tabInstallBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tabInstallBtn.setOnClickListener(v -> switchTab(Tab.INSTALL));
-        LinearLayout.LayoutParams tabLp3 = new LinearLayout.LayoutParams(0, dp(38), 1.15f);
-        tabsRow.addView(tabInstallBtn, tabLp3);
-        root.addView(tabsRow, lpWithBottomMargin(8));
+        targetCard.addView(targetRow);
+        contentWrap.addView(targetCard, lpWithBottomMargin(8));
 
         // --- MODS TAB ---
         modsTabContainer = new LinearLayout(this);
         modsTabContainer.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout diagBox = makeBox(COL_PANEL, COL_BORDER);
-        LinearLayout diagRow = new LinearLayout(this);
-        diagRow.setOrientation(LinearLayout.HORIZONTAL);
-        diagRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout modsHeaderRow = new LinearLayout(this);
+        modsHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        modsHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        modsHeaderRow.setPadding(0, 0, 0, dp(6));
 
-        diagSummaryView = new TextView(this);
-        diagSummaryView.setTextColor(COL_MUTED);
-        diagSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        diagRow.addView(diagSummaryView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button logBtn = makeSmallButton(Strings.btnViewLog(lang), COL_SAND);
-        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        logLp.leftMargin = dp(8);
-        logBtn.setOnClickListener(v -> showModReportDialog());
-        diagRow.addView(logBtn, logLp);
-        diagBox.addView(diagRow);
-        modsTabContainer.addView(diagBox, lpWithBottomMargin(8));
+        ImageView modsHdrIcon = new ImageView(this);
+        modsHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_mods, 14, COL_SAND));
+        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        mhLp.rightMargin = dp(6);
+        modsHeaderRow.addView(modsHdrIcon, mhLp);
 
         modCountView = new TextView(this);
         modCountView.setTextColor(COL_SAND);
         modCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         modCountView.setTypeface(Typeface.DEFAULT_BOLD);
-        modCountView.setPadding(0, 0, 0, dp(6));
-        modsTabContainer.addView(modCountView);
+        modsHeaderRow.addView(modCountView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button logBtn = makeSmallButton(Strings.btnViewLog(lang), COL_SAND);
+        setButtonIcon(logBtn, R.drawable.ic_terminal, 12, COL_SAND);
+        logBtn.setOnClickListener(v -> showModReportDialog());
+        modsHeaderRow.addView(logBtn);
+        modsTabContainer.addView(modsHeaderRow);
+
+        diagSummaryView = new TextView(this);
+        diagSummaryView.setTextColor(COL_MUTED);
+        diagSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        diagSummaryView.setSingleLine(true);
+        diagSummaryView.setEllipsize(TextUtils.TruncateAt.END);
+        diagSummaryView.setPadding(0, 0, 0, dp(6));
+        modsTabContainer.addView(diagSummaryView);
 
         ScrollView modsScroll = new ScrollView(this);
         modsListContainer = new LinearLayout(this);
@@ -281,36 +339,49 @@ public final class MainActivity extends Activity {
 
         LinearLayout modsBottom = new LinearLayout(this);
         modsBottom.setOrientation(LinearLayout.HORIZONTAL);
-        modsBottom.setPadding(0, dp(10), 0, 0);
-        Button importModBtn = makeActionButton(Strings.btnImportMod(lang), Color.parseColor("#2A2822"), COL_BONE);
+        modsBottom.setPadding(0, dp(8), 0, 0);
+        Button importModBtn = makeActionButton(Strings.isVi(lang) ? "Nhập Mod" : "Import Mod", Color.parseColor("#2A2822"), COL_BONE);
+        setButtonIcon(importModBtn, R.drawable.ic_upload, 14, COL_BONE);
         importModBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_MOD));
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, dp(46), 1f);
         ml.rightMargin = dp(8);
         modsBottom.addView(importModBtn, ml);
 
         Button launchBtn = makeActionButton(Strings.btnSyncLaunch(lang), COL_SAND, Color.parseColor("#14130F"));
+        setButtonIcon(launchBtn, R.drawable.ic_play, 14, Color.parseColor("#14130F"));
         launchBtn.setOnClickListener(v -> onLaunchModsClicked());
-        modsBottom.addView(launchBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        modsBottom.addView(launchBtn, new LinearLayout.LayoutParams(0, dp(46), 1.25f));
         modsTabContainer.addView(modsBottom);
-        root.addView(modsTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        contentWrap.addView(modsTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // --- OFFLINE SAVES TAB ---
         savesTabContainer = new LinearLayout(this);
         savesTabContainer.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout saveInfoBox = makeBox(COL_PANEL, COL_BORDER);
-        TextView saveNote = new TextView(this);
-        saveNote.setText(Strings.saveInfoNote(lang));
-        saveNote.setTextColor(COL_MUTED);
-        saveNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        saveInfoBox.addView(saveNote);
+        LinearLayout savesHdrRow = new LinearLayout(this);
+        savesHdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        savesHdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        savesHdrRow.setPadding(0, 0, 0, dp(4));
+
+        ImageView savesHdrIcon = new ImageView(this);
+        savesHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_saves, 14, COL_SAND));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        shLp.rightMargin = dp(6);
+        savesHdrRow.addView(savesHdrIcon, shLp);
+
+        TextView savesHdrTitle = new TextView(this);
+        savesHdrTitle.setText(Strings.tabSaves(lang));
+        savesHdrTitle.setTextColor(COL_SAND);
+        savesHdrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        savesHdrTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        savesHdrRow.addView(savesHdrTitle);
+        savesTabContainer.addView(savesHdrRow);
 
         saveStatusView = new TextView(this);
         saveStatusView.setTextColor(COL_SAND);
         saveStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        saveStatusView.setPadding(0, dp(4), 0, 0);
-        saveInfoBox.addView(saveStatusView);
-        savesTabContainer.addView(saveInfoBox, lpWithBottomMargin(8));
+        saveStatusView.setPadding(0, 0, 0, dp(6));
+        savesTabContainer.addView(saveStatusView);
 
         ScrollView savesScroll = new ScrollView(this);
         savesListContainer = new LinearLayout(this);
@@ -320,21 +391,23 @@ public final class MainActivity extends Activity {
 
         LinearLayout savesBottom = new LinearLayout(this);
         savesBottom.setOrientation(LinearLayout.HORIZONTAL);
-        savesBottom.setPadding(0, dp(10), 0, 0);
+        savesBottom.setPadding(0, dp(8), 0, 0);
 
-        Button importSaveBtn = makeActionButton(Strings.btnImportSave(lang), Color.parseColor("#2A2822"), COL_BONE);
+        Button importSaveBtn = makeActionButton(Strings.isVi(lang) ? "Nhập .zip" : "Import .zip", Color.parseColor("#2A2822"), COL_BONE);
+        setButtonIcon(importSaveBtn, R.drawable.ic_upload, 14, COL_BONE);
         importSaveBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_SAVE));
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(46), 1f);
         sl.rightMargin = dp(8);
         savesBottom.addView(importSaveBtn, sl);
 
         Button extractBtn = makeActionButton(Strings.btnExtractSave(lang), COL_SAND, Color.parseColor("#14130F"));
+        setButtonIcon(extractBtn, R.drawable.ic_download, 14, Color.parseColor("#14130F"));
         extractBtn.setOnClickListener(v -> onExtractSaveClicked());
-        savesBottom.addView(extractBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        savesBottom.addView(extractBtn, new LinearLayout.LayoutParams(0, dp(46), 1.25f));
         savesTabContainer.addView(savesBottom);
-        root.addView(savesTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        contentWrap.addView(savesTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // --- INSTALL BASE TAB ---
+        // --- INSTALL BASE TAB (3-STEP FLOW) ---
         installTabContainer = new LinearLayout(this);
         installTabContainer.setOrientation(LinearLayout.VERTICAL);
 
@@ -342,61 +415,34 @@ public final class MainActivity extends Activity {
         LinearLayout installInner = new LinearLayout(this);
         installInner.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout installIntroBox = makeBox(COL_PANEL, COL_BORDER);
-        TextView installIntroTitle = new TextView(this);
-        installIntroTitle.setText(Strings.installIntroTitle(lang));
-        installIntroTitle.setTextColor(COL_SAND);
-        installIntroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        installIntroTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        installIntroBox.addView(installIntroTitle);
-
-        TextView installIntroBody = new TextView(this);
-        installIntroBody.setText(Strings.installIntroBody(lang));
-        installIntroBody.setTextColor(COL_BONE);
-        installIntroBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        installIntroBody.setPadding(0, dp(4), 0, 0);
-        installIntroBox.addView(installIntroBody);
-        installInner.addView(installIntroBox, lpWithBottomMargin(8));
-
-        LinearLayout progressBox = makeBox(COL_PANEL, COL_BORDER);
-        installBuiltStatusView = new TextView(this);
-        installBuiltStatusView.setTextColor(COL_OK);
-        installBuiltStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        installBuiltStatusView.setTypeface(Typeface.DEFAULT_BOLD);
-        progressBox.addView(installBuiltStatusView);
-
-        installProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        installProgressBar.setMax(100);
-        installProgressBar.setProgress(lastInstallProgressPct);
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pbLp.topMargin = dp(8);
-        pbLp.bottomMargin = dp(4);
-        progressBox.addView(installProgressBar, pbLp);
-
-        installProgressView = new TextView(this);
-        installProgressView.setTextColor(COL_MUTED);
-        installProgressView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        installProgressView.setText(lastInstallProgressMsg);
-        progressBox.addView(installProgressView);
-        installInner.addView(progressBox, lpWithBottomMargin(8));
-
+        // Step 1: Patch Options
         LinearLayout optsBox = makeBox(COL_PANEL, COL_BORDER);
+        LinearLayout step1Hdr = new LinearLayout(this);
+        step1Hdr.setOrientation(LinearLayout.HORIZONTAL);
+        step1Hdr.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView step1Icon = new ImageView(this);
+        step1Icon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_build, 14, COL_SAND));
+        LinearLayout.LayoutParams s1Lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        s1Lp.rightMargin = dp(6);
+        step1Hdr.addView(step1Icon, s1Lp);
+
         TextView optsHeader = new TextView(this);
-        optsHeader.setText(Strings.installOptionsTitle(lang));
+        optsHeader.setText(Strings.step1Title(lang));
         optsHeader.setTextColor(COL_SAND);
-        optsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        optsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         optsHeader.setTypeface(Typeface.DEFAULT_BOLD);
-        optsBox.addView(optsHeader);
+        step1Hdr.addView(optsHeader);
+        optsBox.addView(step1Hdr);
 
         LinearLayout capsRow = new LinearLayout(this);
         capsRow.setOrientation(LinearLayout.HORIZONTAL);
         capsRow.setGravity(Gravity.CENTER_VERTICAL);
-        capsRow.setPadding(0, dp(6), 0, 0);
+        capsRow.setPadding(0, dp(8), 0, 0);
+
+        capsRow.addView(makeIconChip(R.drawable.ic_coins, COL_SAND));
 
         LinearLayout capsTextCol = new LinearLayout(this);
         capsTextCol.setOrientation(LinearLayout.VERTICAL);
-
         TextView capsTitle = new TextView(this);
         capsTitle.setText(Strings.optInfiniteCapsTitle(lang));
         capsTitle.setTextColor(COL_BONE);
@@ -407,14 +453,16 @@ public final class MainActivity extends Activity {
         TextView capsDesc = new TextView(this);
         capsDesc.setText(Strings.optInfiniteCapsDesc(lang));
         capsDesc.setTextColor(COL_MUTED);
-        capsDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        capsDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         capsTextCol.addView(capsDesc);
-
         capsRow.addView(capsTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         infiniteCapsSwitch = new Switch(this);
         infiniteCapsSwitch.setChecked(Strings.getInfiniteCapsOption(this));
-        infiniteCapsSwitch.setOnCheckedChangeListener((btn, checked) -> Strings.setInfiniteCapsOption(this, checked));
+        infiniteCapsSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            Strings.setInfiniteCapsOption(this, checked);
+            renderInstallStatus();
+        });
         capsRow.addView(infiniteCapsSwitch);
         optsBox.addView(capsRow);
 
@@ -423,16 +471,17 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         divLp.topMargin = dp(8);
-        divLp.bottomMargin = dp(6);
+        divLp.bottomMargin = dp(8);
         optsBox.addView(optsDivider, divLp);
 
         LinearLayout premiumRow = new LinearLayout(this);
         premiumRow.setOrientation(LinearLayout.HORIZONTAL);
         premiumRow.setGravity(Gravity.CENTER_VERTICAL);
 
+        premiumRow.addView(makeIconChip(R.drawable.ic_crown, COL_SAND));
+
         LinearLayout premTextCol = new LinearLayout(this);
         premTextCol.setOrientation(LinearLayout.VERTICAL);
-
         TextView premTitle = new TextView(this);
         premTitle.setText(Strings.optUnlockPremiumTitle(lang));
         premTitle.setTextColor(COL_BONE);
@@ -443,39 +492,161 @@ public final class MainActivity extends Activity {
         TextView premDesc = new TextView(this);
         premDesc.setText(Strings.optUnlockPremiumDesc(lang));
         premDesc.setTextColor(COL_MUTED);
-        premDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        premDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         premTextCol.addView(premDesc);
-
         premiumRow.addView(premTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         unlockPremiumSwitch = new Switch(this);
         unlockPremiumSwitch.setChecked(Strings.getUnlockPremiumOption(this));
-        unlockPremiumSwitch.setOnCheckedChangeListener((btn, checked) -> Strings.setUnlockPremiumOption(this, checked));
+        unlockPremiumSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            Strings.setUnlockPremiumOption(this, checked);
+            renderInstallStatus();
+        });
         premiumRow.addView(unlockPremiumSwitch);
         optsBox.addView(premiumRow);
+        installInner.addView(optsBox, lpWithBottomMargin(8));
 
-        installInner.addView(optsBox, lpWithBottomMargin(10));
+        // Step 2: Build Offline APK
+        LinearLayout step2Box = makeBox(COL_PANEL, COL_BORDER);
+        LinearLayout step2Hdr = new LinearLayout(this);
+        step2Hdr.setOrientation(LinearLayout.HORIZONTAL);
+        step2Hdr.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView step2Icon = new ImageView(this);
+        step2Icon.setImageDrawable(makeTintedIcon(R.drawable.ic_pkg, 14, COL_SAND));
+        LinearLayout.LayoutParams s2Lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        s2Lp.rightMargin = dp(6);
+        step2Hdr.addView(step2Icon, s2Lp);
+
+        TextView step2Title = new TextView(this);
+        step2Title.setText(Strings.step2Title(lang));
+        step2Title.setTextColor(COL_SAND);
+        step2Title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        step2Title.setTypeface(Typeface.DEFAULT_BOLD);
+        step2Hdr.addView(step2Title);
+        step2Box.addView(step2Hdr);
+
+        installBuiltStatusView = new TextView(this);
+        installBuiltStatusView.setTextColor(COL_OK);
+        installBuiltStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        installBuiltStatusView.setPadding(0, dp(4), 0, 0);
+        step2Box.addView(installBuiltStatusView);
+
+        installProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        installProgressBar.setMax(100);
+        installProgressBar.setProgress(lastInstallProgressPct);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.topMargin = dp(6);
+        pbLp.bottomMargin = dp(4);
+        step2Box.addView(installProgressBar, pbLp);
+
+        installProgressView = new TextView(this);
+        installProgressView.setTextColor(COL_MUTED);
+        installProgressView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        installProgressView.setText(lastInstallProgressMsg);
+        installProgressView.setPadding(0, 0, 0, dp(8));
+        step2Box.addView(installProgressView);
 
         patchInstalledBtn = makeActionButton(Strings.btnPatchInstalled(lang), COL_SAND, Color.parseColor("#14130F"));
+        setButtonIcon(patchInstalledBtn, R.drawable.ic_nav_build, 14, Color.parseColor("#14130F"));
         patchInstalledBtn.setOnClickListener(v -> onPatchInstalledClicked());
-        installInner.addView(patchInstalledBtn, makeButtonLp(48, 8));
+        step2Box.addView(patchInstalledBtn, makeButtonLp(46, 8));
 
         buildFromFileBtn = makeActionButton(Strings.btnBuildFromFile(lang), Color.parseColor("#2A2822"), COL_BONE);
+        setButtonIcon(buildFromFileBtn, R.drawable.ic_folder, 14, COL_BONE);
         buildFromFileBtn.setOnClickListener(v -> openSourceApkPicker());
-        installInner.addView(buildFromFileBtn, makeButtonLp(46, 12));
+        step2Box.addView(buildFromFileBtn, makeButtonLp(44, 0));
+        installInner.addView(step2Box, lpWithBottomMargin(8));
 
-        installOfflineBtn = makeActionButton(Strings.btnInstallOffline(lang), COL_OK, Color.parseColor("#10140D"));
-        installOfflineBtn.setOnClickListener(v -> onInstallOfflineClicked());
-        installInner.addView(installOfflineBtn, makeButtonLp(48, 8));
+        // Step 3: Install Status Card
+        step3Box = makeBox(COL_PANEL, COL_OK);
+        LinearLayout step3Hdr = new LinearLayout(this);
+        step3Hdr.setOrientation(LinearLayout.HORIZONTAL);
+        step3Hdr.setGravity(Gravity.CENTER_VERTICAL);
+        step3Icon = new ImageView(this);
+        LinearLayout.LayoutParams s3Lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        s3Lp.rightMargin = dp(6);
+        step3Hdr.addView(step3Icon, s3Lp);
+
+        TextView step3Title = new TextView(this);
+        step3Title.setText(Strings.step3Title(lang));
+        step3Title.setTextColor(COL_SAND);
+        step3Title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        step3Title.setTypeface(Typeface.DEFAULT_BOLD);
+        step3Hdr.addView(step3Title);
+        step3Box.addView(step3Hdr);
+
+        step3StatusView = new TextView(this);
+        step3StatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        step3StatusView.setPadding(0, dp(4), 0, 0);
+        step3Box.addView(step3StatusView);
+        installInner.addView(step3Box, lpWithBottomMargin(6));
 
         installScroll.addView(installInner);
         installTabContainer.addView(installScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(installTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout installBottom = new LinearLayout(this);
+        installBottom.setOrientation(LinearLayout.HORIZONTAL);
+        installBottom.setPadding(0, dp(8), 0, 0);
+        installOfflineBtn = makeActionButton(Strings.btnInstallOffline(lang), COL_OK, Color.parseColor("#10140D"));
+        installOfflineBtn.setOnClickListener(v -> onInstallOfflineClicked());
+        installBottom.addView(installOfflineBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        installTabContainer.addView(installBottom);
+
+        contentWrap.addView(installTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(contentWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Bottom Navigation Bar
+        View navTopDiv = new View(this);
+        navTopDiv.setBackgroundColor(Color.parseColor("#2B2820"));
+        root.addView(navTopDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+
+        LinearLayout bottomNav = new LinearLayout(this);
+        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNav.setBackgroundColor(Color.parseColor("#0F0E0C"));
+
+        navModsIcon = new ImageView(this);
+        navModsLabel = new TextView(this);
+        navModsItem = makeBottomNavItem(R.drawable.ic_nav_mods, Strings.tabMods(lang), navModsIcon, navModsLabel, () -> switchTab(Tab.MODS));
+        bottomNav.addView(navModsItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
+
+        navSavesIcon = new ImageView(this);
+        navSavesLabel = new TextView(this);
+        navSavesItem = makeBottomNavItem(R.drawable.ic_nav_saves, Strings.tabSaves(lang), navSavesIcon, navSavesLabel, () -> switchTab(Tab.SAVES));
+        bottomNav.addView(navSavesItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
+
+        navBuildIcon = new ImageView(this);
+        navBuildLabel = new TextView(this);
+        navBuildItem = makeBottomNavItem(R.drawable.ic_nav_build, Strings.tabInstall(lang), navBuildIcon, navBuildLabel, () -> switchTab(Tab.INSTALL));
+        bottomNav.addView(navBuildItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
+
+        root.addView(bottomNav);
 
         setContentView(root);
         applyActiveTabVisibility();
         updateBuildButtonsState();
+    }
+
+    private LinearLayout makeBottomNavItem(int iconRes, String label, ImageView iconOut, TextView labelOut, Runnable onClick) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(4), dp(6), dp(4), dp(6));
+
+        iconOut.setImageDrawable(makeTintedIcon(iconRes, 18, COL_MUTED));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        iLp.bottomMargin = dp(3);
+        item.addView(iconOut, iLp);
+
+        labelOut.setText(label);
+        labelOut.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        labelOut.setTypeface(Typeface.DEFAULT_BOLD);
+        labelOut.setSingleLine(true);
+        item.addView(labelOut);
+
+        item.setOnClickListener(v -> onClick.run());
+        return item;
     }
 
     private LinearLayout.LayoutParams makeButtonLp(int heightDp, int bottomMarginDp) {
@@ -499,46 +670,57 @@ public final class MainActivity extends Activity {
     }
 
     private void applyTabStyling() {
-        styleTabButton(tabModsBtn, activeTab == Tab.MODS);
-        styleTabButton(tabSavesBtn, activeTab == Tab.SAVES);
-        styleTabButton(tabInstallBtn, activeTab == Tab.INSTALL);
+        styleBottomNavItem(navModsItem, navModsIcon, navModsLabel, R.drawable.ic_nav_mods, activeTab == Tab.MODS);
+        styleBottomNavItem(navSavesItem, navSavesIcon, navSavesLabel, R.drawable.ic_nav_saves, activeTab == Tab.SAVES);
+        styleBottomNavItem(navBuildItem, navBuildIcon, navBuildLabel, R.drawable.ic_nav_build, activeTab == Tab.INSTALL);
     }
 
-    private void styleTabButton(Button btn, boolean selected) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(selected ? Color.parseColor("#2B261C") : COL_PANEL);
-        bg.setStroke(dp(1), selected ? COL_SAND : COL_BORDER);
-        bg.setCornerRadius(dp(2));
-        btn.setBackground(bg);
-        btn.setTextColor(selected ? COL_SAND : COL_MUTED);
+    private void styleBottomNavItem(LinearLayout item, ImageView icon, TextView label, int iconRes, boolean selected) {
+        int col = selected ? COL_SAND : COL_MUTED;
+        item.setBackgroundColor(selected ? Color.parseColor("#1A1814") : Color.TRANSPARENT);
+        icon.setImageDrawable(makeTintedIcon(iconRes, 18, col));
+        label.setTextColor(col);
     }
 
     private void refreshAll() {
         lastInspection = TargetAppInspector.inspect(this);
         switch (lastInspection.status) {
             case OFFLINE_BASE_OK:
+                styleBox(targetCard, Color.parseColor("#182016"), Color.parseColor("#4E6B3D"));
+                targetStatusIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_check, 18, Color.parseColor("#8EC26F")));
                 targetStatusView.setText(Strings.targetOfflineReady(lang, lastInspection.versionName));
-                targetStatusView.setTextColor(COL_OK);
+                targetStatusView.setTextColor(Color.parseColor("#8EC26F"));
                 targetDetailView.setText(Strings.targetOfflineDetail(lang));
+                targetBadgeView.setVisibility(View.VISIBLE);
                 goInstallTabBtn.setVisibility(View.GONE);
                 break;
             case OFFICIAL_OR_UNKNOWN_BAN_RISK:
+                styleBox(targetCard, Color.parseColor("#2A2016"), COL_SAND);
+                targetStatusIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_alert, 18, COL_SAND));
                 targetStatusView.setText(Strings.targetOfficialRisk(lang, lastInspection.versionName));
-                targetStatusView.setTextColor(COL_WARN_BORDER);
+                targetStatusView.setTextColor(COL_SAND);
                 targetDetailView.setText(Strings.targetOfficialDetail(lang, lastInspection.versionName));
+                targetBadgeView.setVisibility(View.GONE);
                 goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
             case NOT_INSTALLED:
             default:
+                targetBadgeView.setVisibility(View.GONE);
                 if (lastInspection.cloneHasPairip) {
+                    styleBox(targetCard, COL_WARN_BG, COL_WARN_BORDER);
+                    targetStatusIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_alert, 18, COL_WARN_TEXT));
                     targetStatusView.setText(Strings.targetClonePairipTitle(lang));
-                    targetStatusView.setTextColor(COL_WARN_BORDER);
+                    targetStatusView.setTextColor(COL_WARN_TEXT);
                     targetDetailView.setText(Strings.targetClonePairipDetail(lang));
                 } else if (lastInspection.premiumOnlyInstalled) {
+                    styleBox(targetCard, Color.parseColor("#2A2016"), COL_SAND);
+                    targetStatusIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_alert, 18, COL_SAND));
                     targetStatusView.setText(Strings.targetPremiumOnlyTitle(lang, lastInspection.officialVersionName));
                     targetStatusView.setTextColor(COL_SAND);
                     targetDetailView.setText(Strings.targetPremiumOnlyDetail(lang));
                 } else {
+                    styleBox(targetCard, COL_PANEL, COL_BORDER);
+                    targetStatusIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_build, 18, COL_SAND));
                     targetStatusView.setText(Strings.targetNotInstalled(lang));
                     targetStatusView.setTextColor(COL_SAND);
                     targetDetailView.setText(Strings.targetNotInstalledDetail(lang));
@@ -587,20 +769,27 @@ public final class MainActivity extends Activity {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView badge = new TextView(this);
-            badge.setText(mod.kind == ModEntry.Kind.FOLDER_LUA ? "[LUA]" : "[JSON]");
-            badge.setTextColor(mod.kind == ModEntry.Kind.FOLDER_LUA ? COL_SAND : COL_OK);
-            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            badge.setTypeface(Typeface.DEFAULT_BOLD);
-            badge.setPadding(0, 0, dp(8), 0);
-            top.addView(badge);
+            top.addView(makeIconChip(R.drawable.ic_pkg, mod.enabled ? COL_SAND : COL_MUTED));
+
+            LinearLayout titleCol = new LinearLayout(this);
+            titleCol.setOrientation(LinearLayout.VERTICAL);
 
             TextView nameTv = new TextView(this);
-            nameTv.setText(mod.name + "  v" + mod.version);
+            nameTv.setText(mod.name);
             nameTv.setTextColor(COL_BONE);
             nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-            top.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            titleCol.addView(nameTv);
+
+            TextView metaTv = new TextView(this);
+            metaTv.setText((mod.kind == ModEntry.Kind.FOLDER_LUA ? "[LUA]" : "[JSON]") + "  ·  v" + mod.version);
+            metaTv.setTextColor(mod.kind == ModEntry.Kind.FOLDER_LUA ? COL_SAND : COL_OK);
+            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            titleCol.addView(metaTv);
+
+            top.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             Switch sw = new Switch(this);
             sw.setChecked(mod.enabled);
@@ -616,8 +805,13 @@ public final class MainActivity extends Activity {
                 descTv.setText(mod.description);
                 descTv.setTextColor(COL_MUTED);
                 descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                descTv.setPadding(0, dp(4), 0, dp(6));
+                descTv.setMaxLines(2);
+                descTv.setEllipsize(TextUtils.TruncateAt.END);
+                descTv.setPadding(0, dp(6), 0, dp(8));
                 card.addView(descTv);
+            } else {
+                View spacer = new View(this);
+                card.addView(spacer, new LinearLayout.LayoutParams(1, dp(6)));
             }
 
             LinearLayout actions = new LinearLayout(this);
@@ -659,39 +853,12 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
         Map<String, ModEntry> installedById = buildInstalledModMap();
         for (SaveStore.SaveSnapshot snap : snaps) {
-            LinearLayout card = makeBox(COL_PANEL, COL_BORDER);
-            TextView nameTv = new TextView(this);
-            nameTv.setText(snap.fileName);
-            nameTv.setTextColor(COL_BONE);
-            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-            card.addView(nameTv);
-
-            String meta = sdf.format(new Date(snap.lastModifiedMs))
-                    + "  |  " + snap.fileCount + " file(s)  |  "
-                    + String.format(Locale.US, "%.1f KB", snap.totalBytes / 1024.0);
-            TextView metaTv = new TextView(this);
-            metaTv.setText(meta);
-            metaTv.setTextColor(COL_SAND);
-            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            metaTv.setPadding(0, dp(2), 0, dp(2));
-            card.addView(metaTv);
-
-            TextView modsTv = new TextView(this);
-            modsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            modsTv.setPadding(0, dp(2), 0, dp(4));
-            if (!snap.hasModMeta) {
-                modsTv.setText(Strings.saveModsUnknown(lang));
-                modsTv.setTextColor(COL_MUTED);
-            } else if (snap.requiredMods.isEmpty()) {
-                modsTv.setText(Strings.saveModsVanilla(lang));
-                modsTv.setTextColor(COL_MUTED);
-            } else {
-                List<String> okNames = new ArrayList<>();
-                List<String> badNames = new ArrayList<>();
+            List<String> okNames = new ArrayList<>();
+            List<String> badNames = new ArrayList<>();
+            if (snap.hasModMeta && !snap.requiredMods.isEmpty()) {
                 for (SaveStore.SavedModRef ref : snap.requiredMods) {
                     ModEntry cur = installedById.get(ref.id);
                     if (cur == null) {
@@ -702,62 +869,171 @@ public final class MainActivity extends Activity {
                         okNames.add(cur.name);
                     }
                 }
-                if (!badNames.isEmpty()) {
-                    modsTv.setText(Strings.saveModsMissingBadge(lang, String.join(", ", badNames)));
-                    modsTv.setTextColor(COL_WARN_BORDER);
-                } else {
-                    modsTv.setText(Strings.saveModsOk(lang, String.join(", ", okNames)));
-                    modsTv.setTextColor(COL_OK);
-                }
             }
-            card.addView(modsTv);
+            LinearLayout card = makeBox(COL_PANEL, !badNames.isEmpty() ? COL_WARN_BORDER : COL_BORDER);
+            TextView nameTv = new TextView(this);
+            nameTv.setText(snap.fileName);
+            nameTv.setTextColor(COL_BONE);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(nameTv);
 
-            TextView filesTv = new TextView(this);
-            filesTv.setText("Files: " + String.join(", ", snap.fileNames));
-            filesTv.setTextColor(COL_MUTED);
-            filesTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            filesTv.setPadding(0, 0, 0, dp(8));
-            card.addView(filesTv);
+            String meta = sdf.format(new Date(snap.lastModifiedMs))
+                    + "  ·  "
+                    + String.format(Locale.US, "%.1f KB", snap.totalBytes / 1024.0);
+            TextView metaTv = new TextView(this);
+            metaTv.setText(meta);
+            metaTv.setTextColor(COL_MUTED);
+            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            metaTv.setPadding(0, dp(2), 0, dp(6));
+            card.addView(metaTv);
+
+            LinearLayout modPill = new LinearLayout(this);
+            modPill.setOrientation(LinearLayout.HORIZONTAL);
+            modPill.setGravity(Gravity.CENTER_VERTICAL);
+            modPill.setPadding(dp(8), dp(5), dp(8), dp(5));
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setCornerRadius(dp(4));
+
+            ImageView modPillIcon = new ImageView(this);
+            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+            mpLp.rightMargin = dp(6);
+            modPill.addView(modPillIcon, mpLp);
+
+            TextView modsTv = new TextView(this);
+            modsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            if (!snap.hasModMeta) {
+                pillBg.setColor(Color.parseColor("#24221C"));
+                modPillIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_alert, 13, COL_MUTED));
+                modsTv.setText(Strings.saveModsUnknown(lang));
+                modsTv.setTextColor(COL_MUTED);
+            } else if (snap.requiredMods.isEmpty()) {
+                pillBg.setColor(Color.parseColor("#1B2418"));
+                modPillIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_check, 13, Color.parseColor("#8EC26F")));
+                modsTv.setText(Strings.saveModsVanilla(lang));
+                modsTv.setTextColor(Color.parseColor("#8EC26F"));
+            } else if (!badNames.isEmpty()) {
+                pillBg.setColor(COL_WARN_BG);
+                modPillIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_alert, 13, COL_WARN_TEXT));
+                modsTv.setText(Strings.saveModsMissingBadge(lang, String.join(", ", badNames)));
+                modsTv.setTextColor(COL_WARN_TEXT);
+            } else {
+                pillBg.setColor(Color.parseColor("#1B2418"));
+                modPillIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_check, 13, Color.parseColor("#8EC26F")));
+                modsTv.setText(Strings.saveModsOk(lang, String.join(", ", okNames)));
+                modsTv.setTextColor(Color.parseColor("#8EC26F"));
+            }
+            modPill.setBackground(pillBg);
+            modPill.addView(modsTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(modPill, lpWithBottomMargin(8));
 
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
 
-            Button loadBtn = makeSmallButton(Strings.btnLoadSave(lang), COL_OK);
+            Button loadBtn = makeSmallButton(Strings.isVi(lang) ? "Nạp" : "Load", Color.parseColor("#10140D"));
+            GradientDrawable loadBg = new GradientDrawable();
+            loadBg.setColor(COL_OK);
+            loadBg.setCornerRadius(dp(4));
+            loadBtn.setBackground(loadBg);
+            setButtonIcon(loadBtn, R.drawable.ic_download, 12, Color.parseColor("#10140D"));
             loadBtn.setOnClickListener(v -> onRestoreSaveClicked(snap));
             actions.addView(loadBtn);
 
             Button exportBtn = makeSmallButton(Strings.btnExportSave(lang), COL_SAND);
             LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            exLp.leftMargin = dp(8);
+            exLp.leftMargin = dp(6);
             exportBtn.setOnClickListener(v -> startExportSnapshot(snap));
             actions.addView(exportBtn, exLp);
+
+            final boolean filesOpen = expandedSaveFiles.contains(snap.fileName);
+            Button filesBtn = makeSmallButton(
+                    filesOpen ? Strings.btnHideFiles(lang) : Strings.btnShowFiles(lang, snap.fileCount),
+                    COL_MUTED);
+            setButtonIcon(filesBtn, R.drawable.ic_folder, 12, COL_MUTED);
+            LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flLp.leftMargin = dp(6);
+            filesBtn.setOnClickListener(v -> {
+                if (expandedSaveFiles.contains(snap.fileName)) {
+                    expandedSaveFiles.remove(snap.fileName);
+                } else {
+                    expandedSaveFiles.add(snap.fileName);
+                }
+                renderSavesList();
+            });
+            actions.addView(filesBtn, flLp);
 
             Button delBtn = makeSmallButton(Strings.btnDelete(lang), COL_WARN_BORDER);
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            delLp.leftMargin = dp(8);
+            delLp.leftMargin = dp(6);
             delBtn.setOnClickListener(v -> confirmDeleteSnapshot(snap));
             actions.addView(delBtn, delLp);
 
             card.addView(actions);
+
+            if (filesOpen) {
+                TextView filesTv = new TextView(this);
+                filesTv.setText(String.join(", ", snap.fileNames));
+                filesTv.setTextColor(COL_MUTED);
+                filesTv.setTypeface(Typeface.MONOSPACE);
+                filesTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                filesTv.setPadding(0, dp(6), 0, 0);
+                card.addView(filesTv);
+            }
+
             savesListContainer.addView(card, lpWithBottomMargin(8));
         }
     }
 
     private void renderInstallStatus() {
         File builtApk = LocalApkProvider.getApkFile(this);
-        if (builtApk.exists() && builtApk.length() > 0) {
+        boolean apkExists = builtApk.exists() && builtApk.length() > 0;
+        if (apkExists) {
             double mb = builtApk.length() / (1024.0 * 1024.0);
             String shaShort = readDeviceCertShaShort();
             installBuiltStatusView.setText(Strings.installBuiltReady(lang, mb, shaShort));
-            installBuiltStatusView.setTextColor(COL_OK);
+            installBuiltStatusView.setTextColor(Color.parseColor("#8EC26F"));
         } else {
             installBuiltStatusView.setText(Strings.installBuiltNone(lang));
             installBuiltStatusView.setTextColor(COL_MUTED);
         }
         installProgressBar.setProgress(lastInstallProgressPct);
         installProgressView.setText(lastInstallProgressMsg);
+
+        boolean needsRebuild = Strings.needsRebuildForOptions(this, apkExists);
+        if (step3Box != null && step3StatusView != null && step3Icon != null) {
+            if (!apkExists) {
+                styleBox(step3Box, COL_PANEL, COL_BORDER);
+                step3Icon.setImageDrawable(makeTintedIcon(R.drawable.ic_download, 14, COL_MUTED));
+                step3StatusView.setText(Strings.installBuiltNone(lang));
+                step3StatusView.setTextColor(COL_MUTED);
+            } else if (needsRebuild) {
+                styleBox(step3Box, Color.parseColor("#2A2016"), COL_SAND);
+                step3Icon.setImageDrawable(makeTintedIcon(R.drawable.ic_refresh, 14, COL_SAND));
+                step3StatusView.setText(Strings.rebuildRequiredNote(lang));
+                step3StatusView.setTextColor(COL_SAND);
+            } else {
+                styleBox(step3Box, Color.parseColor("#182016"), COL_OK);
+                step3Icon.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_check, 14, Color.parseColor("#8EC26F")));
+                step3StatusView.setText(installBuiltStatusView.getText());
+                step3StatusView.setTextColor(Color.parseColor("#8EC26F"));
+            }
+        }
+        if (installOfflineBtn != null) {
+            if (needsRebuild) {
+                styleActionButton(installOfflineBtn, Color.parseColor("#2A2822"), COL_SAND, COL_SAND);
+                installOfflineBtn.setText(Strings.btnRebuildFirst(lang));
+                setButtonIcon(installOfflineBtn, R.drawable.ic_refresh, 14, COL_SAND);
+            } else {
+                styleActionButton(installOfflineBtn, COL_OK, COL_OK, Color.parseColor("#10140D"));
+                installOfflineBtn.setText(Strings.btnInstallOffline(lang));
+                setButtonIcon(installOfflineBtn, R.drawable.ic_download, 14, Color.parseColor("#10140D"));
+            }
+        }
         updateBuildButtonsState();
     }
 
@@ -947,7 +1223,7 @@ public final class MainActivity extends Activity {
             }
         }
         setInstallProgress(2, Strings.installStartingInstalled(lang));
-        runBuilderWorker(workDir -> {
+        runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
             byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
@@ -975,7 +1251,7 @@ public final class MainActivity extends Activity {
         final boolean infiniteCaps = Strings.getInfiniteCapsOption(this);
         final boolean unlockPremium = Strings.getUnlockPremiumOption(this);
         setInstallProgress(2, Strings.installCopyingFile(lang));
-        runBuilderWorker(workDir -> {
+        runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
             File localCopy = new File(workDir, fileName);
             try (InputStream is = getContentResolver().openInputStream(uri);
                  FileOutputStream fos = new FileOutputStream(localCopy)) {
@@ -999,7 +1275,7 @@ public final class MainActivity extends Activity {
         OnDeviceApkBuilder.BuildReport run(File workDir) throws Exception;
     }
 
-    private void runBuilderWorker(BuildTask task) {
+    private void runBuilderWorker(final boolean builtCaps, final boolean builtPrem, BuildTask task) {
         isBuildingApk = true;
         updateBuildButtonsState();
         new Thread(() -> {
@@ -1014,6 +1290,7 @@ public final class MainActivity extends Activity {
                     isBuildingApk = false;
                     lastInstallProgressPct = 100;
                     lastInstallProgressMsg = doneMsg;
+                    Strings.recordBuiltOptions(this, builtCaps, builtPrem);
                     refreshAll();
                     Toast.makeText(this, "Offline Day R v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
                 });
@@ -1257,26 +1534,85 @@ public final class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        styleBox(box, bgColor, strokeColor);
+        return box;
+    }
+
+    private void styleBox(LinearLayout box, int bgColor, int strokeColor) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgColor);
         bg.setStroke(dp(1), strokeColor);
-        bg.setCornerRadius(dp(3));
+        bg.setCornerRadius(dp(6));
         box.setBackground(bg);
-        return box;
+    }
+
+    private LinearLayout makeIconChip(int resId, int tintColor) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(7), dp(7), dp(7), dp(7));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#27241E"));
+        bg.setCornerRadius(dp(5));
+        chip.setBackground(bg);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(makeTintedIcon(resId, 16, tintColor));
+        chip.addView(iv, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(10);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private Drawable makeTintedIcon(int resId, int sizeDp, int tintColor) {
+        Drawable d = getDrawable(resId);
+        if (d == null) return null;
+        Drawable mut = d.mutate();
+        mut.setTint(tintColor);
+        int px = dp(sizeDp);
+        mut.setBounds(0, 0, px, px);
+        return mut;
+    }
+
+    private void setButtonIcon(Button btn, int resId, int sizeDp, int tintColor) {
+        Drawable d = makeTintedIcon(resId, sizeDp, tintColor);
+        btn.setCompoundDrawables(d, null, null, null);
+        btn.setCompoundDrawablePadding(dp(6));
+    }
+
+    private Button makePillButton(String label, int bgColor, int strokeColor, int textColor) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(textColor);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(dp(9), dp(5), dp(9), dp(5));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setStroke(dp(1), strokeColor);
+        bg.setCornerRadius(dp(5));
+        b.setBackground(bg);
+        return b;
     }
 
     private Button makeSmallButton(String label, int textColor) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextColor(textColor);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
         b.setPadding(dp(10), dp(6), dp(10), dp(6));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor("#2A2822"));
         bg.setStroke(dp(1), COL_BORDER);
-        bg.setCornerRadius(dp(2));
+        bg.setCornerRadius(dp(4));
         b.setBackground(bg);
         return b;
     }
@@ -1287,12 +1623,17 @@ public final class MainActivity extends Activity {
         b.setTextColor(textColor);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setTypeface(Typeface.DEFAULT_BOLD);
+        styleActionButton(b, bgColor, bgColor == Color.parseColor("#2A2822") ? COL_BORDER : bgColor, textColor);
+        return b;
+    }
+
+    private void styleActionButton(Button b, int bgColor, int strokeColor, int textColor) {
+        b.setTextColor(textColor);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgColor);
-        bg.setStroke(dp(1), COL_SAND);
-        bg.setCornerRadius(dp(3));
+        bg.setStroke(dp(1), strokeColor);
+        bg.setCornerRadius(dp(6));
         b.setBackground(bg);
-        return b;
     }
 
     private LinearLayout.LayoutParams lpWithBottomMargin(int bottomDp) {

@@ -623,6 +623,117 @@ pub fn validate_save_backup_readable(backup_dir: &Path) -> Result<usize> {
     Ok(files)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PcSaveBackupEntry {
+    pub path: PathBuf,
+    pub display_name: String,
+    pub is_zip: bool,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub modified_secs: u64,
+    pub saved_mods: Option<Vec<SavedModRef>>,
+}
+
+fn modified_unix_secs(meta: &fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Lists PC save snapshots (both `.zip` archives and auto-backup directories) under `backup_root`,
+/// newest first.
+pub fn list_pc_save_backups(backup_root: &Path) -> Vec<PcSaveBackupEntry> {
+    let mut entries = Vec::new();
+    let Ok(rd) = fs::read_dir(backup_root) else {
+        return entries;
+    };
+
+    for item in rd.flatten() {
+        let path = item.path();
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        let display_name = item.file_name().to_string_lossy().to_string();
+        let modified_secs = modified_unix_secs(&meta);
+
+        if meta.is_file()
+            && path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case("zip"))
+                .unwrap_or(false)
+        {
+            let saved_mods = read_save_zip_meta(&path).ok().flatten();
+            let file_count = fs::File::open(&path)
+                .ok()
+                .and_then(|f| zip::ZipArchive::new(f).ok())
+                .map(|mut arc| {
+                    let mut count = 0usize;
+                    for i in 0..arc.len() {
+                        if let Ok(zf) = arc.by_index(i) {
+                            if !zf.is_dir() {
+                                if let Some(leaf) = zf.name().rsplit(['/', '\\']).next() {
+                                    if is_allowed_save_file(leaf) {
+                                        count += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    count
+                })
+                .unwrap_or(0);
+            entries.push(PcSaveBackupEntry {
+                path,
+                display_name,
+                is_zip: true,
+                file_count,
+                total_bytes: meta.len(),
+                modified_secs,
+                saved_mods,
+            });
+        } else if meta.is_dir() {
+            let mut file_count = 0usize;
+            let mut total_bytes = 0u64;
+            if let Ok(sub_rd) = fs::read_dir(&path) {
+                for sub in sub_rd.flatten() {
+                    let sp = sub.path();
+                    if let Ok(sm) = sub.metadata() {
+                        if sm.is_file() {
+                            if let Some(name) = sp.file_name().and_then(|s| s.to_str()) {
+                                if is_allowed_save_file(name) {
+                                    file_count += 1;
+                                    total_bytes = total_bytes.saturating_add(sm.len());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if file_count > 0 {
+                entries.push(PcSaveBackupEntry {
+                    path,
+                    display_name,
+                    is_zip: false,
+                    file_count,
+                    total_bytes,
+                    modified_secs,
+                    saved_mods: None,
+                });
+            }
+        }
+    }
+
+    entries.sort_by(|a, b| {
+        b.modified_secs
+            .cmp(&a.modified_secs)
+            .then_with(|| b.display_name.cmp(&a.display_name))
+    });
+    entries
+}
+
 pub struct PreparePcReport {
     pub version_info: GameVersionInfo,
     pub previous_version: Option<GameVersionInfo>,
@@ -830,6 +941,43 @@ mod tests {
         assert_eq!(imported, 1);
         assert!(save_b.join("data_1.txt").is_file());
         assert!(!save_b.join(SAVE_META_FILE).exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn list_pc_save_backups_finds_zips_with_meta_and_folder_snapshots() {
+        let base = std::env::temp_dir().join(format!("dayr_list_backups_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let save_a = base.join("save_a");
+        let backups = base.join("backups");
+        let dir_snap = backups.join("backup_1.920_1000");
+        fs::create_dir_all(&save_a).unwrap();
+        fs::create_dir_all(&dir_snap).unwrap();
+
+        fs::write(save_a.join("data_1.txt"), b"ZIP_SAVE").unwrap();
+        fs::write(dir_snap.join("profile.txt"), b"DIR_SAVE").unwrap();
+
+        let mods = vec![SavedModRef {
+            id: "test_mod".to_string(),
+            name: "Test Mod".to_string(),
+            version: "1.0.0".to_string(),
+        }];
+        let zip_path = backups.join("slot1.zip");
+        export_pc_saves_zip_with_mods(&save_a, &zip_path, Some(&mods)).unwrap();
+
+        let listed = list_pc_save_backups(&backups);
+        assert_eq!(listed.len(), 2);
+
+        let zip_entry = listed.iter().find(|e| e.is_zip).expect("expected zip entry");
+        assert_eq!(zip_entry.display_name, "slot1.zip");
+        assert_eq!(zip_entry.file_count, 1);
+        assert_eq!(zip_entry.saved_mods.as_ref(), Some(&mods));
+
+        let dir_entry = listed.iter().find(|e| !e.is_zip).expect("expected folder entry");
+        assert_eq!(dir_entry.display_name, "backup_1.920_1000");
+        assert_eq!(dir_entry.file_count, 1);
+        assert!(dir_entry.saved_mods.is_none());
 
         let _ = fs::remove_dir_all(&base);
     }
