@@ -37,6 +37,7 @@ pub enum RemoteVersionCheck {
 
 pub fn parse_version_tuple(v: &str) -> Vec<u64> {
     v.trim()
+        .trim_start_matches(['v', 'V'])
         .split('.')
         .filter_map(|part| {
             let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -381,6 +382,15 @@ pub fn is_allowed_save_file(name: &str) -> bool {
         }
         if let Some(digits) = rest.strip_suffix(".txt") {
             return !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+        }
+    }
+    if let Some(rest) = name.strip_prefix("moddata_") {
+        if let Some(id) = rest.strip_suffix(".json") {
+            return !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         }
     }
     false
@@ -860,6 +870,419 @@ where
     })
 }
 
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const GITHUB_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/vinhelysia/dayr-mod-loader/releases/latest";
+pub const GITHUB_RELEASES_URL: &str = "https://github.com/vinhelysia/dayr-mod-loader/releases";
+pub const WINDOWS_RELEASE_ASSET: &str = "DayR-Launcher.exe";
+const MIN_LAUNCHER_DOWNLOAD_BYTES: u64 = 65_536;
+const MAX_LAUNCHER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppReleaseInfo {
+    pub tag: String,
+    pub version: String,
+    pub name: String,
+    pub html_url: String,
+    pub notes: String,
+    pub asset_name: Option<String>,
+    pub download_url: Option<String>,
+    pub asset_size: Option<u64>,
+    pub expected_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppUpdateCheck {
+    UpToDate {
+        current: String,
+        latest: String,
+    },
+    UpdateAvailable {
+        current: String,
+        release: AppReleaseInfo,
+    },
+    Unavailable(String),
+}
+
+pub fn normalize_release_tag(tag: &str) -> String {
+    tag.trim().trim_start_matches(['v', 'V']).to_string()
+}
+
+fn parse_sha256_digest(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex_part = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))
+        .unwrap_or(trimmed);
+    if hex_part.len() == 64 && hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex_part.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+pub fn parse_github_release_json(raw_json: &str, expected_asset_name: &str) -> Result<AppReleaseInfo> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw_json).context("invalid GitHub release JSON")?;
+    let tag = val
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("release JSON missing tag_name")?
+        .to_string();
+    let version = normalize_release_tag(&tag);
+    if parse_version_tuple(&version).is_empty() {
+        bail!("release tag '{tag}' does not contain a valid version number");
+    }
+
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&tag)
+        .to_string();
+
+    let html_url = val
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or(GITHUB_RELEASES_URL)
+        .to_string();
+
+    let notes = val
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let mut asset_name: Option<String> = None;
+    let mut download_url: Option<String> = None;
+    let mut asset_size: Option<u64> = None;
+    let mut expected_sha256: Option<String> = None;
+
+    if let Some(assets) = val.get("assets").and_then(|v| v.as_array()) {
+        let exact = assets.iter().find(|a| {
+            a.get("name")
+                .and_then(|v| v.as_str())
+                .map(|n| n.eq_ignore_ascii_case(expected_asset_name))
+                .unwrap_or(false)
+        });
+        let matched = exact.or_else(|| {
+            if expected_asset_name.to_ascii_lowercase().ends_with(".exe") {
+                assets.iter().find(|a| {
+                    a.get("name")
+                        .and_then(|v| v.as_str())
+                        .map(|n| {
+                            let lower = n.to_ascii_lowercase();
+                            lower.ends_with(".exe") && lower.contains("launcher")
+                        })
+                        .unwrap_or(false)
+                })
+            } else {
+                None
+            }
+        });
+
+        if let Some(asset) = matched {
+            let a_name = asset
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let a_url = asset
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with("https://"))
+                .map(str::to_string);
+            if a_url.is_some() {
+                asset_name = a_name;
+                download_url = a_url;
+                asset_size = asset.get("size").and_then(|v| v.as_u64());
+                expected_sha256 = asset
+                    .get("digest")
+                    .and_then(|v| v.as_str())
+                    .and_then(parse_sha256_digest);
+            }
+        }
+    }
+
+    Ok(AppReleaseInfo {
+        tag,
+        version,
+        name,
+        html_url,
+        notes,
+        asset_name,
+        download_url,
+        asset_size,
+        expected_sha256,
+    })
+}
+
+pub fn evaluate_app_update(current_version: &str, release: AppReleaseInfo) -> AppUpdateCheck {
+    let current = normalize_release_tag(current_version);
+    if is_version_newer(&release.version, &current) {
+        AppUpdateCheck::UpdateAvailable { current, release }
+    } else {
+        AppUpdateCheck::UpToDate {
+            current,
+            latest: release.version,
+        }
+    }
+}
+
+pub fn check_github_app_update(current_version: &str) -> AppUpdateCheck {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(12))
+        .build();
+    let ua = format!("DayR-Launcher/{}", normalize_release_tag(current_version));
+    let resp = match agent
+        .get(GITHUB_LATEST_RELEASE_API)
+        .set("User-Agent", &ua)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .call()
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => {
+            return AppUpdateCheck::Unavailable("No GitHub releases published yet".to_string());
+        }
+        Err(ureq::Error::Status(403 | 429, _)) => {
+            return AppUpdateCheck::Unavailable("GitHub API rate limit reached".to_string());
+        }
+        Err(e) => {
+            return AppUpdateCheck::Unavailable(format!("GitHub unreachable: {e}"));
+        }
+    };
+
+    let body = match resp.into_string() {
+        Ok(s) => s,
+        Err(e) => {
+            return AppUpdateCheck::Unavailable(format!("GitHub response read failed: {e}"));
+        }
+    };
+
+    match parse_github_release_json(&body, WINDOWS_RELEASE_ASSET) {
+        Ok(release) => evaluate_app_update(current_version, release),
+        Err(e) => AppUpdateCheck::Unavailable(format!("Invalid release metadata: {e}")),
+    }
+}
+
+fn updater_sibling_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut os = base.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+pub fn cleanup_stale_updater_files(current_exe: &Path) {
+    for suffix in [".old", ".new", ".download.tmp"] {
+        let p = updater_sibling_path(current_exe, suffix);
+        if p.is_file() {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+pub fn download_launcher_update<F>(
+    release: &AppReleaseInfo,
+    current_exe: &Path,
+    mut on_progress: F,
+) -> Result<PathBuf>
+where
+    F: FnMut(f32, String),
+{
+    use std::io::Write;
+
+    let url = release
+        .download_url
+        .as_deref()
+        .context("GitHub release has no DayR-Launcher.exe asset")?;
+    if !url.starts_with("https://") {
+        bail!("refusing non-HTTPS update URL");
+    }
+
+    on_progress(0.05, format!("Connecting to GitHub for v{}...", release.version));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(60))
+        .build();
+    let resp = agent
+        .get(url)
+        .set("User-Agent", &format!("DayR-Launcher/{APP_VERSION}"))
+        .call()
+        .with_context(|| format!("failed to download update from {url}"))?;
+
+    let content_len = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse::<u64>().ok())
+        .or(release.asset_size);
+
+    if let Some(expected_len) = content_len {
+        if expected_len > MAX_LAUNCHER_DOWNLOAD_BYTES {
+            bail!("update binary exceeds 256 MB limit ({expected_len} bytes)");
+        }
+    }
+
+    let tmp_path = updater_sibling_path(current_exe, ".download.tmp");
+    let staged_path = updater_sibling_path(current_exe, ".new");
+    let _ = fs::remove_file(&tmp_path);
+
+    let download_res: Result<()> = (|| {
+        let mut reader = resp.into_reader();
+        let mut out = fs::File::create(&tmp_path)
+            .with_context(|| format!("failed to create {}", tmp_path.display()))?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 65_536];
+        let mut total: u64 = 0;
+        let mut magic = [0u8; 2];
+        let mut magic_len = 0usize;
+
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            if magic_len < 2 {
+                let take = (2 - magic_len).min(n);
+                magic[magic_len..magic_len + take].copy_from_slice(&buf[..take]);
+                magic_len += take;
+            }
+            total += n as u64;
+            if total > MAX_LAUNCHER_DOWNLOAD_BYTES {
+                bail!("downloaded update exceeds 256 MB limit");
+            }
+            out.write_all(&buf[..n])?;
+            hasher.update(&buf[..n]);
+
+            if let Some(len) = content_len.filter(|&l| l > 0) {
+                let frac = (total as f32 / len as f32).clamp(0.0, 1.0);
+                let mb_done = total as f32 / (1024.0 * 1024.0);
+                let mb_total = len as f32 / (1024.0 * 1024.0);
+                on_progress(
+                    0.1 + frac * 0.85,
+                    format!("Downloading v{} ({mb_done:.1} / {mb_total:.1} MB)...", release.version),
+                );
+            } else {
+                let mb_done = total as f32 / (1024.0 * 1024.0);
+                on_progress(
+                    0.5,
+                    format!("Downloading v{} ({mb_done:.1} MB)...", release.version),
+                );
+            }
+        }
+        out.flush()?;
+
+        if total < MIN_LAUNCHER_DOWNLOAD_BYTES {
+            bail!("downloaded file too small ({total} bytes)");
+        }
+        #[cfg(target_os = "windows")]
+        if magic_len < 2 || &magic != b"MZ" {
+            bail!("downloaded file is not a valid Windows executable (missing MZ header)");
+        }
+
+        if let Some(expected) = release.expected_sha256.as_deref() {
+            let actual = format!("{:x}", hasher.finalize());
+            if !actual.eq_ignore_ascii_case(expected) {
+                bail!("SHA-256 mismatch: expected {expected}, got {actual}");
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(e) = download_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+
+    if staged_path.exists() {
+        let _ = fs::remove_file(&staged_path);
+    }
+    fs::rename(&tmp_path, &staged_path)
+        .with_context(|| format!("failed to stage update at {}", staged_path.display()))?;
+    on_progress(0.98, format!("Verified v{}, preparing restart...", release.version));
+    Ok(staged_path)
+}
+
+fn validate_cmd_path(path: &Path) -> Result<String> {
+    let s = path
+        .to_str()
+        .context("executable path is not valid UTF-8")?;
+    if s.is_empty() || s.contains('\r') || s.contains('\n') || s.contains('"') {
+        bail!("unsafe path characters for self-updater: {s}");
+    }
+    Ok(s.to_string())
+}
+
+pub fn build_windows_self_replace_script(
+    pid: u32,
+    current_exe: &Path,
+    staged_exe: &Path,
+) -> Result<String> {
+    let target = validate_cmd_path(current_exe)?;
+    let staged = validate_cmd_path(staged_exe)?;
+    let backup = format!("{target}.old");
+    Ok(format!(
+        "@echo off\r\n\
+setlocal\r\n\
+set \"TARGET={target}\"\r\n\
+set \"STAGED={staged}\"\r\n\
+set \"BACKUP={backup}\"\r\n\
+set /a COUNT=0\r\n\
+:wait_loop\r\n\
+tasklist /FI \"PID eq {pid}\" /FO CSV /NH 2>NUL | find \"\\\"{pid}\\\"\" >NUL\r\n\
+if %errorlevel%==0 (\r\n\
+  set /a COUNT+=1\r\n\
+  if %COUNT% GEQ 60 goto do_replace\r\n\
+  ping -n 2 127.0.0.1 >NUL\r\n\
+  goto wait_loop\r\n\
+)\r\n\
+:do_replace\r\n\
+if exist \"%BACKUP%\" del /F /Q \"%BACKUP%\" >NUL 2>&1\r\n\
+if exist \"%TARGET%\" move /Y \"%TARGET%\" \"%BACKUP%\" >NUL 2>&1\r\n\
+move /Y \"%STAGED%\" \"%TARGET%\" >NUL 2>&1\r\n\
+if errorlevel 1 (\r\n\
+  if exist \"%BACKUP%\" move /Y \"%BACKUP%\" \"%TARGET%\" >NUL 2>&1\r\n\
+  goto cleanup\r\n\
+)\r\n\
+start \"\" \"%TARGET%\"\r\n\
+if exist \"%BACKUP%\" del /F /Q \"%BACKUP%\" >NUL 2>&1\r\n\
+:cleanup\r\n\
+(goto) 2>NUL & del \"%~f0\"\r\n"
+    ))
+}
+
+#[cfg(target_os = "windows")]
+pub fn launch_windows_self_replace(current_exe: &Path, staged_exe: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let pid = std::process::id();
+    let script = build_windows_self_replace_script(pid, current_exe, staged_exe)?;
+    let script_path = std::env::temp_dir().join(format!("dayr_launcher_update_{pid}.cmd"));
+    fs::write(&script_path, script)
+        .with_context(|| format!("failed to write updater script {}", script_path.display()))?;
+
+    std::process::Command::new("cmd.exe")
+        .args(["/C", &script_path.to_string_lossy()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .context("failed to launch detached updater script")?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn launch_windows_self_replace(_current_exe: &Path, staged_exe: &Path) -> Result<()> {
+    bail!(
+        "Automatic binary replacement is only supported on Windows. Staged file saved at {} (or download from {GITHUB_RELEASES_URL}).",
+        staged_exe.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -894,19 +1317,25 @@ mod tests {
 
         fs::write(save_a.join("data_1.txt"), b"SAVE_PAYLOAD_1").unwrap();
         fs::write(save_a.join("profile.txt"), b"PROFILE_1").unwrap();
+        fs::write(save_a.join("moddata_relics.json"), b"{\"found\":3}").unwrap();
+        fs::write(save_a.join("moddata_.json"), b"BAD").unwrap();
+        fs::write(save_a.join("moddata_bad space.json"), b"BAD").unwrap();
         fs::write(save_a.join("ignored.log"), b"IGNORE").unwrap();
 
         let zip_path = base.join("exported_save.zip");
         let exported = export_pc_saves_zip(&save_a, &zip_path).unwrap();
-        assert_eq!(exported, 2);
+        assert_eq!(exported, 3);
 
         fs::write(save_b.join("data_1.txt"), b"OLD_SAVE_B").unwrap();
         let (imported, backup_dir) = import_pc_saves_zip(&zip_path, &save_b, &backups).unwrap();
-        assert_eq!(imported, 2);
+        assert_eq!(imported, 3);
         let bdir = backup_dir.expect("expected pre_import backup dir");
         assert_eq!(fs::read(bdir.join("data_1.txt")).unwrap(), b"OLD_SAVE_B");
         assert_eq!(fs::read(save_b.join("data_1.txt")).unwrap(), b"SAVE_PAYLOAD_1");
         assert_eq!(fs::read(save_b.join("profile.txt")).unwrap(), b"PROFILE_1");
+        assert_eq!(fs::read(save_b.join("moddata_relics.json")).unwrap(), b"{\"found\":3}");
+        assert!(!save_b.join("moddata_.json").exists());
+        assert!(!save_b.join("moddata_bad space.json").exists());
         assert!(!save_b.join("ignored.log").exists());
 
         let _ = fs::remove_dir_all(&base);
@@ -980,5 +1409,102 @@ mod tests {
         assert!(dir_entry.saved_mods.is_none());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn app_version_comparison_handles_v_prefix_tags() {
+        assert_eq!(parse_version_tuple("v1.3.1"), vec![1, 3, 1]);
+        assert!(is_version_newer("v1.3.1", "1.3.0"));
+        assert!(is_version_newer("1.4.0", "v1.3.0"));
+        assert!(!is_version_newer("v1.3.0", "1.3.0"));
+        assert!(!is_version_newer("v1.2.9", "1.3.0"));
+    }
+
+    #[test]
+    fn github_release_parser_extracts_windows_asset_and_sha256() {
+        let json = r#"{
+            "tag_name": "v1.3.1",
+            "name": "v1.3.1: Self-Updater Hotfix",
+            "html_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/tag/v1.3.1",
+            "body": "Fixes and improvements.",
+            "assets": [
+                {
+                    "name": "DayRModManager.apk",
+                    "size": 123456,
+                    "browser_download_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/download/v1.3.1/DayRModManager.apk"
+                },
+                {
+                    "name": "DayR-Launcher.exe",
+                    "size": 9876543,
+                    "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    "browser_download_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/download/v1.3.1/DayR-Launcher.exe"
+                }
+            ]
+        }"#;
+
+        let info = parse_github_release_json(json, WINDOWS_RELEASE_ASSET).unwrap();
+        assert_eq!(info.tag, "v1.3.1");
+        assert_eq!(info.version, "1.3.1");
+        assert_eq!(info.asset_name.as_deref(), Some("DayR-Launcher.exe"));
+        assert_eq!(info.asset_size, Some(9_876_543));
+        assert_eq!(
+            info.expected_sha256.as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+
+        match evaluate_app_update("1.3.0", info.clone()) {
+            AppUpdateCheck::UpdateAvailable { current, release } => {
+                assert_eq!(current, "1.3.0");
+                assert_eq!(release.version, "1.3.1");
+            }
+            other => panic!("expected UpdateAvailable, got {other:?}"),
+        }
+
+        assert!(matches!(
+            evaluate_app_update("1.3.1", info),
+            AppUpdateCheck::UpToDate { .. }
+        ));
+    }
+
+    #[test]
+    fn github_release_parser_rejects_non_https_and_handles_missing_asset() {
+        let json = r#"{
+            "tag_name": "v1.4.0",
+            "html_url": "http://insecure.example.com/release",
+            "assets": [
+                {
+                    "name": "DayR-Launcher.exe",
+                    "browser_download_url": "http://insecure.example.com/DayR-Launcher.exe"
+                }
+            ]
+        }"#;
+        let info = parse_github_release_json(json, WINDOWS_RELEASE_ASSET).unwrap();
+        assert_eq!(info.html_url, GITHUB_RELEASES_URL);
+        assert!(info.download_url.is_none());
+        assert!(info.asset_name.is_none());
+    }
+
+    #[test]
+    fn windows_self_replace_script_contains_rollback_and_rejects_bad_chars() {
+        let script = build_windows_self_replace_script(
+            4242,
+            Path::new(r"C:\Games\DayR\DayR-Launcher.exe"),
+            Path::new(r"C:\Games\DayR\DayR-Launcher.exe.new"),
+        )
+        .unwrap();
+        assert!(script.contains("tasklist /FI \"PID eq 4242\""));
+        assert!(script.contains("move /Y \"%TARGET%\" \"%BACKUP%\""));
+        assert!(script.contains("move /Y \"%STAGED%\" \"%TARGET%\""));
+        assert!(script.contains("if errorlevel 1"));
+        assert!(script.contains("move /Y \"%BACKUP%\" \"%TARGET%\""));
+        assert!(script.contains("start \"\" \"%TARGET%\""));
+        assert!(script.contains("del \"%~f0\""));
+
+        assert!(build_windows_self_replace_script(
+            1,
+            Path::new("C:\\Bad\"Quote\\DayR.exe"),
+            Path::new("C:\\Bad\\DayR.exe.new"),
+        )
+        .is_err());
     }
 }

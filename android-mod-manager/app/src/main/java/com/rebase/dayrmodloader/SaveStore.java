@@ -37,7 +37,7 @@ public final class SaveStore {
     private static final long MAX_IMPORT_BYTES = 32L * 1024L * 1024L;
 
     private static final Pattern SAVE_PATTERN = Pattern.compile(
-            "^(data_[0-9]+(_backup)?\\.txt|profile(_backup)?\\.txt|setting\\.lua|config\\.cfg|settings\\.json)$"
+            "^(data_[0-9]+(_backup)?\\.txt|profile(_backup)?\\.txt|setting\\.lua|config\\.cfg|settings\\.json|moddata_[A-Za-z0-9_-]{1,64}\\.json)$"
     );
 
     public static final class SavedModRef {

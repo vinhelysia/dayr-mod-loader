@@ -58,7 +58,7 @@ Windows saves are usually under `%APPDATA%\DayR\Documents`. Before importing, th
 
 ## Update or troubleshoot
 
-- **Update on Windows.** Export a save ZIP, close the game, and click **Check Updates** in **GAME**. If the update prompt appears, choose **Select New .xapk/.apk & Update**. You can also change the source package in **SETTINGS** and run **Update / Verify** in **GAME**.
+- **Update on Windows.** Both apps check GitHub Releases for app updates automatically (or use **SETTINGS -> Check Launcher Update** / the Android top-bar download button). For game updates, export a save ZIP, close the game, and click **Check Updates** in **GAME**. If the update prompt appears, choose **Select New .xapk/.apk & Update**. You can also change the source package in **SETTINGS** and run **Update / Verify** in **GAME**.
 - **Update on Android.** Export a save ZIP, rebuild from the newer game package in **INSTALL BASE**, and use **INSTALL / UPDATE DAY R OFFLINE APK**. Keep the mod manager's app data so it can reuse its signing key for in-place updates.
 - **Android can't read the installed game.** Use **BUILD FROM .XAPK / .APK...** with your local game package.
 - **A mod doesn't appear in the game.** Check that the mod is enabled and supports your game version. Restart the game through the launcher or mod manager. On Android, use **VIEW LOG** in the mod manager after a sync. On Windows, check the diagnostics in **GAME**.
@@ -81,3 +81,7 @@ cd android-mod-manager
 ```
 
 The APK is written to `android-mod-manager/app/build/outputs/apk/debug/app-debug.apk`, relative to the repository root. Android requires the same signing key to update an existing installation.
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).

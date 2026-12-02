@@ -21,10 +21,13 @@ use dayr_launcher::bootstrap::{
 use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
-    backup_pc_saves, check_google_play_version, detect_version_from_source,
+    backup_pc_saves, check_github_app_update, check_google_play_version,
+    cleanup_stale_updater_files, detect_version_from_source, download_launcher_update,
     export_pc_saves_zip_with_mods, find_newer_local_packages, find_pc_save_dir,
-    import_pc_saves_zip, is_allowed_save_file, list_pc_save_backups, prepare_pc_runtime,
-    read_installed_version, read_save_zip_meta, PcSaveBackupEntry, RemoteVersionCheck, SavedModRef,
+    import_pc_saves_zip, is_allowed_save_file, launch_windows_self_replace, list_pc_save_backups,
+    prepare_pc_runtime, read_installed_version, read_save_zip_meta, AppReleaseInfo,
+    AppUpdateCheck, PcSaveBackupEntry, RemoteVersionCheck, SavedModRef, APP_VERSION,
+    GITHUB_RELEASES_URL,
 };
 use dayr_launcher::{android, installer, runtime};
 
@@ -136,10 +139,15 @@ struct LauncherApp {
     update_status: Option<UpdateStatusSummary>,
     update_rx: Option<Receiver<UpdateStatusSummary>>,
     checking_updates: bool,
+    app_update: Option<AppUpdateCheck>,
+    app_update_rx: Option<Receiver<(bool, AppUpdateCheck)>>,
+    checking_app_update: bool,
+    app_update_dismissed: bool,
 
     worker_rx: Option<Receiver<WorkerEvent>>,
     busy: bool,
     auto_launch_after_worker: bool,
+    close_after_worker: bool,
     progress: f32,
     status_line: String,
     logs: Vec<String>,
@@ -565,9 +573,14 @@ impl LauncherApp {
             update_status: None,
             update_rx: None,
             checking_updates: false,
+            app_update: None,
+            app_update_rx: None,
+            checking_app_update: false,
+            app_update_dismissed: false,
             worker_rx: None,
             busy: false,
             auto_launch_after_worker: false,
+            close_after_worker: false,
             progress: 0.0,
             status_line: "Ready for deployment.".to_string(),
             logs: Vec::new(),
@@ -577,7 +590,11 @@ impl LauncherApp {
             running_child: None,
             running_pid: None,
         };
+        if let Ok(exe) = std::env::current_exe() {
+            cleanup_stale_updater_files(&exe);
+        }
         app.refresh_state(&cc.egui_ctx);
+        app.start_app_update_check(false);
         app.log("Client ready.");
         app
     }
@@ -999,6 +1016,59 @@ impl LauncherApp {
         });
     }
 
+    fn start_app_update_check(&mut self, manual: bool) {
+        if self.checking_app_update {
+            return;
+        }
+        self.checking_app_update = true;
+        let (tx, rx) = mpsc::channel();
+        self.app_update_rx = Some(rx);
+        if manual {
+            self.log(format!(
+                "Checking GitHub Releases for launcher updates (current v{APP_VERSION})..."
+            ));
+        }
+        thread::spawn(move || {
+            let res = check_github_app_update(APP_VERSION);
+            let _ = tx.send((manual, res));
+        });
+    }
+
+    fn start_app_self_update_worker(&mut self, release: AppReleaseInfo) {
+        if self.busy {
+            return;
+        }
+        let current_exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(e) => {
+                self.log(format!("Cannot locate current launcher executable: {e}"));
+                return;
+            }
+        };
+        self.busy = true;
+        self.auto_launch_after_worker = false;
+        self.close_after_worker = true;
+        self.progress = 0.02;
+        self.log(format!("Starting launcher self-update to v{}...", release.version));
+
+        let (tx, rx) = mpsc::channel();
+        self.worker_rx = Some(rx);
+
+        thread::spawn(move || {
+            let res = (|| -> anyhow::Result<String> {
+                let staged = download_launcher_update(&release, &current_exe, |pct, msg| {
+                    let _ = tx.send(WorkerEvent::Progress(pct, msg));
+                })?;
+                launch_windows_self_replace(&current_exe, &staged)?;
+                Ok(format!(
+                    "Launcher update v{} staged. Restarting...",
+                    release.version
+                ))
+            })();
+            let _ = tx.send(WorkerEvent::Done(res.map_err(|e| format!("{e:#}"))));
+        });
+    }
+
     fn start_one_click_setup_worker(&mut self) {
         if self.busy {
             return;
@@ -1411,7 +1481,13 @@ impl LauncherApp {
                             .strong()
                             .color(TEXT_MUTED),
                     );
-                    ui.add_space(14.0);
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!("v{APP_VERSION}"))
+                            .size(10.5)
+                            .color(TEXT_DIM),
+                    );
+                    ui.add_space(12.0);
 
                     let t = ui_text(self.cfg.language);
                     for (tab, icon, label) in [
@@ -1431,7 +1507,14 @@ impl LauncherApp {
                         ui.add_space(2.0);
                     }
 
-                    let rem_w = (ui.available_width() - 310.0).max(0.0);
+                    let pending_update_ver = match &self.app_update {
+                        Some(AppUpdateCheck::UpdateAvailable { release, .. }) => {
+                            Some(release.version.clone())
+                        }
+                        _ => None,
+                    };
+                    let right_reserve = if pending_update_ver.is_some() { 415.0 } else { 320.0 };
+                    let rem_w = (ui.available_width() - right_reserve).max(0.0);
                     let (_drag_rect, drag_resp) =
                         ui.allocate_exact_size(Vec2::new(rem_w, 40.0), Sense::click_and_drag());
                     if drag_resp.drag_started() {
@@ -1539,6 +1622,27 @@ impl LauncherApp {
                                     ui.label(RichText::new(ed_text).size(10.0).strong().color(ed_col));
                                 });
                             });
+
+                        if let Some(upd_ver) = pending_update_ver {
+                            ui.add_space(6.0);
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(format!("UPDATE v{upd_ver}"))
+                                            .size(10.0)
+                                            .strong()
+                                            .color(SAND_BRIGHT),
+                                    )
+                                    .fill(Color32::from_rgb(44, 34, 18))
+                                    .stroke(Stroke::new(1.0, SAND_HOVER))
+                                    .min_size(Vec2::new(82.0, 24.0)),
+                                )
+                                .clicked()
+                            {
+                                self.app_update_dismissed = false;
+                                self.active_tab = NavTab::Settings;
+                            }
+                        }
                     });
                 });
             });
@@ -1773,6 +1877,68 @@ impl LauncherApp {
                             ui.label(RichText::new(t.setup_step2).size(11.0).color(TEXT_MUTED));
                             ui.label(RichText::new(t.drop_hint).size(10.5).color(TEXT_DIM));
                         });
+                }
+
+                // Launcher self-update banner when GitHub Releases has a newer launcher build
+                if !self.app_update_dismissed {
+                    if let Some(AppUpdateCheck::UpdateAvailable { current, release }) =
+                        self.app_update.clone()
+                    {
+                        ui.add_space(12.0);
+                        egui::Frame::new()
+                            .fill(Color32::from_rgba_unmultiplied(44, 34, 18, 224))
+                            .stroke(Stroke::new(1.0, SAND_HOVER))
+                            .corner_radius(CornerRadius::same(1))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(396.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(t.app_update_banner_title)
+                                            .size(11.0)
+                                            .strong()
+                                            .color(SAND_BRIGHT),
+                                    );
+                                    ui.with_layout(
+                                        Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            if ui.small_button("✕").clicked() {
+                                                self.app_update_dismissed = true;
+                                            }
+                                        },
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(format!(
+                                        "v{current} -> v{} ({})",
+                                        release.version, release.name
+                                    ))
+                                    .size(11.5)
+                                    .color(TEXT_BONE),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    if cfg!(target_os = "windows") && release.download_url.is_some()
+                                    {
+                                        if ui
+                                            .add_enabled(
+                                                !self.busy,
+                                                egui::Button::new(
+                                                    RichText::new(t.app_update_download_btn)
+                                                        .color(SAND_BRIGHT),
+                                                ),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.start_app_self_update_worker(release.clone());
+                                        }
+                                    }
+                                    if ui.button(t.app_update_open_releases).clicked() {
+                                        open_url_in_browser(&release.html_url);
+                                    }
+                                });
+                            });
+                    }
                 }
 
                 // Live update notification banner when a newer local package or Play Store update exists
@@ -2877,93 +3043,243 @@ impl LauncherApp {
 
     fn ui_settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let t = ui_text(self.cfg.language);
-        ui.add_space(14.0);
-        egui::Frame::new()
-            .fill(BG_PANEL_GLASS)
-            .stroke(Stroke::new(1.0, BORDER_STEEL))
-            .corner_radius(CornerRadius::same(1))
-            .inner_margin(egui::Margin::same(18))
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width((ui.available_width() - 28.0).max(520.0));
-                ui.label(
-                    RichText::new(t.settings_header)
-                        .size(13.0)
-                        .strong()
-                        .color(SAND_BRIGHT),
-                );
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(10.0);
-
-                if settings_path_row(ui, t.settings_src_pkg, &mut self.cfg.source_path, None) {
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Android Package", &["xapk", "apk"])
-                        .pick_file()
-                    {
-                        self.cfg.source_path = p.display().to_string();
-                        self.save_config();
-                        self.refresh_state(ctx);
-                    }
-                }
-                ui.add_space(8.0);
-
-                if settings_path_row(ui, t.settings_runtime_dir, &mut self.cfg.runtime_dir, None) {
-                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                        self.cfg.runtime_dir = p.display().to_string();
-                        self.textures_loaded = false;
-                        self.save_config();
-                        self.refresh_state(ctx);
-                    }
-                }
-                ui.add_space(8.0);
-
-                if settings_path_row(ui, t.settings_solar2d_dir, &mut self.cfg.solar2d_dir, None) {
-                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                        self.cfg.solar2d_dir = p.display().to_string();
-                        self.save_config();
-                        self.refresh_state(ctx);
-                    }
-                }
-                ui.add_space(8.0);
-
-                if settings_path_row(
-                    ui,
-                    t.settings_solar2d_override,
-                    &mut self.cfg.solar2d_override,
-                    Some("Blank = prefer standalone DayR.exe (auto-fallback to Solar2D)"),
-                ) {
-                    if let Some(p) = rfd::FileDialog::new().pick_file() {
-                        self.cfg.solar2d_override = p.display().to_string();
-                        self.save_config();
-                        self.refresh_state(ctx);
-                    }
-                }
-
-                ui.add_space(10.0);
-                if ui.checkbox(&mut self.cfg.no_console, t.settings_no_console).changed() {
-                    self.save_config();
-                }
-
                 ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    if ui.button(t.btn_save_rescan).clicked() {
-                        self.textures_loaded = false;
-                        self.save_config();
-                        self.refresh_state(ctx);
-                        self.log("Configuration saved and paths rescanned.");
-                    }
-                    ui.add_space(8.0);
-                    if ui.button(t.dock_open_game_dir).clicked() {
-                        open_folder(&PathBuf::from(&self.cfg.runtime_dir));
-                    }
-                    ui.add_space(8.0);
-                    if ui
-                        .add_enabled(!self.busy, egui::Button::new(t.btn_download_solar2d))
-                        .clicked()
-                    {
-                        self.start_solar2d_install_worker();
-                    }
-                });
+                egui::Frame::new()
+                    .fill(BG_PANEL_GLASS)
+                    .stroke(Stroke::new(1.0, BORDER_STEEL))
+                    .corner_radius(CornerRadius::same(1))
+                    .inner_margin(egui::Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.set_width((ui.available_width() - 28.0).max(520.0));
+                        ui.label(
+                            RichText::new(t.settings_header)
+                                .size(13.0)
+                                .strong()
+                                .color(SAND_BRIGHT),
+                        );
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(10.0);
+
+                        if settings_path_row(
+                            ui,
+                            t.settings_src_pkg,
+                            &mut self.cfg.source_path,
+                            None,
+                        ) {
+                            if let Some(p) = rfd::FileDialog::new()
+                                .add_filter("Android Package", &["xapk", "apk"])
+                                .pick_file()
+                            {
+                                self.cfg.source_path = p.display().to_string();
+                                self.save_config();
+                                self.refresh_state(ctx);
+                            }
+                        }
+                        ui.add_space(8.0);
+
+                        if settings_path_row(
+                            ui,
+                            t.settings_runtime_dir,
+                            &mut self.cfg.runtime_dir,
+                            None,
+                        ) {
+                            if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                                self.cfg.runtime_dir = p.display().to_string();
+                                self.textures_loaded = false;
+                                self.save_config();
+                                self.refresh_state(ctx);
+                            }
+                        }
+                        ui.add_space(8.0);
+
+                        if settings_path_row(
+                            ui,
+                            t.settings_solar2d_dir,
+                            &mut self.cfg.solar2d_dir,
+                            None,
+                        ) {
+                            if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                                self.cfg.solar2d_dir = p.display().to_string();
+                                self.save_config();
+                                self.refresh_state(ctx);
+                            }
+                        }
+                        ui.add_space(8.0);
+
+                        if settings_path_row(
+                            ui,
+                            t.settings_solar2d_override,
+                            &mut self.cfg.solar2d_override,
+                            Some("Blank = prefer standalone DayR.exe (auto-fallback to Solar2D)"),
+                        ) {
+                            if let Some(p) = rfd::FileDialog::new().pick_file() {
+                                self.cfg.solar2d_override = p.display().to_string();
+                                self.save_config();
+                                self.refresh_state(ctx);
+                            }
+                        }
+
+                        ui.add_space(10.0);
+                        if ui
+                            .checkbox(&mut self.cfg.no_console, t.settings_no_console)
+                            .changed()
+                        {
+                            self.save_config();
+                        }
+
+                        ui.add_space(14.0);
+                        ui.horizontal(|ui| {
+                            if ui.button(t.btn_save_rescan).clicked() {
+                                self.textures_loaded = false;
+                                self.save_config();
+                                self.refresh_state(ctx);
+                                self.log("Configuration saved and paths rescanned.");
+                            }
+                            ui.add_space(8.0);
+                            if ui.button(t.dock_open_game_dir).clicked() {
+                                open_folder(&PathBuf::from(&self.cfg.runtime_dir));
+                            }
+                            ui.add_space(8.0);
+                            if ui
+                                .add_enabled(!self.busy, egui::Button::new(t.btn_download_solar2d))
+                                .clicked()
+                            {
+                                self.start_solar2d_install_worker();
+                            }
+                        });
+                    });
+
+                ui.add_space(12.0);
+                egui::Frame::new()
+                    .fill(BG_PANEL_GLASS)
+                    .stroke(Stroke::new(1.0, BORDER_STEEL))
+                    .corner_radius(CornerRadius::same(1))
+                    .inner_margin(egui::Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.set_width((ui.available_width() - 28.0).max(520.0));
+                        ui.label(
+                            RichText::new(t.app_update_section_title)
+                                .size(13.0)
+                                .strong()
+                                .color(SAND_BRIGHT),
+                        );
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("Day R Launcher v{APP_VERSION}"))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(TEXT_BONE),
+                            );
+                            ui.add_space(12.0);
+                            ui.label(
+                                RichText::new(t.app_update_license_label)
+                                    .size(11.5)
+                                    .color(TEXT_MUTED),
+                            );
+                        });
+                        ui.add_space(6.0);
+
+                        match self.app_update.clone() {
+                            Some(AppUpdateCheck::UpdateAvailable { current, release }) => {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: v{current} -> v{} ({})",
+                                        t.app_update_banner_title, release.version, release.name
+                                    ))
+                                    .size(11.5)
+                                    .color(SAND_BRIGHT),
+                                );
+                                if !release.notes.is_empty() {
+                                    let preview: String = release
+                                        .notes
+                                        .lines()
+                                        .take(4)
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(preview).size(11.0).color(TEXT_MUTED),
+                                    );
+                                }
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    if cfg!(target_os = "windows")
+                                        && release.download_url.is_some()
+                                        && ui
+                                            .add_enabled(
+                                                !self.busy,
+                                                egui::Button::new(
+                                                    RichText::new(t.app_update_download_btn)
+                                                        .color(SAND_BRIGHT),
+                                                ),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.start_app_self_update_worker(release.clone());
+                                    }
+                                    if ui.button(t.app_update_open_releases).clicked() {
+                                        open_url_in_browser(&release.html_url);
+                                    }
+                                });
+                            }
+                            Some(AppUpdateCheck::UpToDate { current, latest }) => {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} (v{current}, GitHub v{latest})",
+                                        t.app_update_up_to_date
+                                    ))
+                                    .size(11.5)
+                                    .color(OLIVE_READY),
+                                );
+                            }
+                            Some(AppUpdateCheck::Unavailable(reason)) => {
+                                ui.label(
+                                    RichText::new(reason).size(11.5).color(TEXT_MUTED),
+                                );
+                            }
+                            None => {
+                                ui.label(
+                                    RichText::new(if self.checking_app_update {
+                                        t.btn_checking_launcher_update
+                                    } else {
+                                        GITHUB_RELEASES_URL
+                                    })
+                                    .size(11.5)
+                                    .color(TEXT_MUTED),
+                                );
+                            }
+                        }
+
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let check_label = if self.checking_app_update {
+                                t.btn_checking_launcher_update
+                            } else {
+                                t.btn_check_launcher_update
+                            };
+                            if ui
+                                .add_enabled(
+                                    !self.checking_app_update && !self.busy,
+                                    egui::Button::new(check_label),
+                                )
+                                .clicked()
+                            {
+                                self.start_app_update_check(true);
+                            }
+                            ui.add_space(8.0);
+                            if ui.button(t.app_update_open_releases).clicked() {
+                                open_url_in_browser(GITHUB_RELEASES_URL);
+                            }
+                        });
+                    });
             });
     }
 }
@@ -2999,6 +3315,37 @@ impl eframe::App for LauncherApp {
             }
         }
 
+        if let Some(rx) = &self.app_update_rx {
+            if let Ok((manual, res)) = rx.try_recv() {
+                self.checking_app_update = false;
+                self.app_update_rx = None;
+                match &res {
+                    AppUpdateCheck::UpdateAvailable { current, release } => {
+                        self.app_update_dismissed = false;
+                        self.log(format!(
+                            "Launcher update available: v{current} -> v{}",
+                            release.version
+                        ));
+                    }
+                    AppUpdateCheck::UpToDate { current, latest } => {
+                        if manual {
+                            self.log(format!(
+                                "Launcher is up to date (v{current}, GitHub v{latest})."
+                            ));
+                        }
+                    }
+                    AppUpdateCheck::Unavailable(reason) => {
+                        if manual {
+                            self.log(format!("Launcher update check: {reason}"));
+                        }
+                    }
+                }
+                self.app_update = Some(res);
+            } else {
+                ctx.request_repaint();
+            }
+        }
+
         if let Some(rx) = &self.worker_rx {
             let mut finished_msg: Option<Result<String, String>> = None;
             while let Ok(ev) = rx.try_recv() {
@@ -3017,12 +3364,15 @@ impl eframe::App for LauncherApp {
                 self.busy = false;
                 self.textures_loaded = false;
                 let auto_launch = std::mem::take(&mut self.auto_launch_after_worker);
+                let close_after = std::mem::take(&mut self.close_after_worker);
                 match res {
                     Ok(ok_msg) => {
                         self.progress = 1.0;
                         self.log(ok_msg);
                         self.refresh_state(ctx);
-                        if auto_launch {
+                        if close_after {
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                        } else if auto_launch {
                             self.launch_game();
                         }
                     }

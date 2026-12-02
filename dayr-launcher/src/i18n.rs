@@ -96,6 +96,14 @@ pub struct UiText {
     pub mod_tab_source: &'static str,
     pub android_patches_title: &'static str,
     pub btn_edit_patches: &'static str,
+    pub app_update_banner_title: &'static str,
+    pub app_update_download_btn: &'static str,
+    pub app_update_open_releases: &'static str,
+    pub app_update_section_title: &'static str,
+    pub btn_check_launcher_update: &'static str,
+    pub btn_checking_launcher_update: &'static str,
+    pub app_update_up_to_date: &'static str,
+    pub app_update_license_label: &'static str,
 }
 
 static EN_TEXT: UiText = UiText {
@@ -187,6 +195,14 @@ static EN_TEXT: UiText = UiText {
     mod_tab_source: "Source",
     android_patches_title: "PATCHES INCLUDED IN APK",
     btn_edit_patches: "Edit Patches",
+    app_update_banner_title: "LAUNCHER UPDATE AVAILABLE",
+    app_update_download_btn: "Download & Update",
+    app_update_open_releases: "Open Releases",
+    app_update_section_title: "LAUNCHER UPDATES & LICENSE",
+    btn_check_launcher_update: "Check Launcher Update",
+    btn_checking_launcher_update: "Checking...",
+    app_update_up_to_date: "Launcher is up to date",
+    app_update_license_label: "License: GNU GPL v3.0",
 };
 
 static VI_TEXT: UiText = UiText {
@@ -278,6 +294,14 @@ static VI_TEXT: UiText = UiText {
     mod_tab_source: "Mã nguồn",
     android_patches_title: "BẢN VÁ SẼ NHÚNG VÀO APK",
     btn_edit_patches: "Chỉnh bản vá",
+    app_update_banner_title: "CÓ BẢN CẬP NHẬT LAUNCHER MỚI",
+    app_update_download_btn: "Tải & Cập nhật",
+    app_update_open_releases: "Mở trang Releases",
+    app_update_section_title: "CẬP NHẬT LAUNCHER & GIẤY PHÉP",
+    btn_check_launcher_update: "Kiểm tra bản mới",
+    btn_checking_launcher_update: "Đang kiểm tra...",
+    app_update_up_to_date: "Launcher đang ở bản mới nhất",
+    app_update_license_label: "Giấy phép: GNU GPL v3.0",
 };
 
 pub fn ui_text(lang: Lang) -> &'static UiText {

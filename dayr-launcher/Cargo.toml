@@ -1,7 +1,9 @@
 [package]
 name = "dayr-launcher"
-version = "0.1.0"
+version = "1.3.0"
 edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/vinhelysia/dayr-mod-loader"
 description = "Cross-platform PC launcher, CAR patcher, and mod loader for Day R Survival (Windows, Linux, macOS)"
 
 [lib]

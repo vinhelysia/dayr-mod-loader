@@ -58,7 +58,7 @@ Trên Windows, bản lưu thường nằm trong `%APPDATA%\DayR\Documents`. Trư
 
 ## Cập nhật và xử lý lỗi
 
-- **Cập nhật trên Windows.** Xuất bản lưu ra tệp ZIP, thoát game rồi bấm **Kiểm tra cập nhật** trong tab **TRÒ CHƠI**. Nếu có thông báo cập nhật, bấm **Chọn .xapk/.apk mới & Cập nhật**. Bạn cũng có thể đổi gói cài đặt nguồn trong tab **CÀI ĐẶT**, sau đó bấm **Cập nhật / Kiểm tra** trong tab **TRÒ CHƠI**.
+- **Cập nhật trên Windows.** Cả hai ứng dụng tự kiểm tra bản cập nhật mới từ GitHub Releases (hoặc dùng **CÀI ĐẶT -> Kiểm tra bản mới** / nút tải trên thanh tiêu đề Android). Để cập nhật game, xuất bản lưu ra tệp ZIP, thoát game rồi bấm **Kiểm tra cập nhật** trong tab **TRÒ CHƠI**. Nếu có thông báo cập nhật, bấm **Chọn .xapk/.apk mới & Cập nhật**. Bạn cũng có thể đổi gói cài đặt nguồn trong tab **CÀI ĐẶT**, sau đó bấm **Cập nhật / Kiểm tra** trong tab **TRÒ CHƠI**.
 - **Cập nhật trên Android.** Xuất bản lưu ra tệp ZIP, tạo lại bản Offline từ gói cài game mới trong tab **CÀI BẢN OFFLINE**, rồi bấm **CÀI / CẬP NHẬT DAY R OFFLINE APK**. Giữ nguyên dữ liệu của trình quản lý mod để ứng dụng dùng lại khóa ký khi cập nhật đè lên bản đang cài.
 - **Android không đọc được game đã cài.** Bấm **TẠO TỪ FILE .XAPK / .APK...** và chọn gói cài đặt trên máy.
 - **Mod không xuất hiện trong game.** Kiểm tra xem mod đã bật và có hỗ trợ phiên bản game đang dùng hay chưa. Thoát rồi mở lại game từ launcher hoặc trình quản lý mod. Trên Android, bấm **XEM LOG** sau khi đồng bộ. Trên Windows, xem phần nhật ký trong tab **TRÒ CHƠI**.
@@ -81,3 +81,7 @@ cd android-mod-manager
 ```
 
 Tính từ thư mục gốc của kho mã nguồn, tệp APK nằm ở `android-mod-manager/app/build/outputs/apk/debug/app-debug.apk`. Android yêu cầu dùng cùng khóa ký để cập nhật đè lên ứng dụng đã cài.
+
+## Giấy phép
+
+Phân phối theo giấy phép [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).

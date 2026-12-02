@@ -3,6 +3,7 @@ package com.rebase.dayrmodloader;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -119,6 +120,15 @@ public final class MainActivity extends Activity {
     private volatile boolean isBuildingApk = false;
     private volatile int lastInstallProgressPct = 0;
     private volatile String lastInstallProgressMsg = "";
+    private volatile boolean isCheckingAppUpdate = false;
+    private volatile boolean isDownloadingAppUpdate = false;
+    private boolean initialUpdateCheckStarted = false;
+    private boolean appUpdateDismissed = false;
+    private AppUpdater.CheckResult appUpdateResult;
+    private Button updatePillBtn;
+    private LinearLayout appUpdateBanner;
+    private TextView appUpdateBannerTitleView;
+    private TextView appUpdateBannerDetailView;
 
     private String pendingExportSnapshot;
 
@@ -128,8 +138,13 @@ public final class MainActivity extends Activity {
         lang = Strings.getLang(this);
         modStore = new ModStore(this);
         saveStore = new SaveStore(this);
+        AppUpdater.cleanupStaleUpdateFiles(LocalApkProvider.getSelfUpdateApkFile(this));
         buildUi();
         refreshAll();
+        if (!initialUpdateCheckStarted) {
+            initialUpdateCheckStarted = true;
+            startAppUpdateCheck(false);
+        }
     }
 
     @Override
@@ -175,14 +190,26 @@ public final class MainActivity extends Activity {
         title.setTextColor(COL_SAND);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Android  ·  v1.2.9");
+        subtitle.setText("Android  ·  v" + getAppVersionName() + "  ·  GPLv3");
         subtitle.setTextColor(COL_MUTED);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        subtitle.setSingleLine(true);
+        subtitle.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(subtitle);
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        updatePillBtn = makePillButton(Strings.updatePillIdle(lang), Color.parseColor("#24211A"), COL_BORDER, COL_SAND);
+        setButtonIcon(updatePillBtn, R.drawable.ic_download, 13, COL_SAND);
+        updatePillBtn.setOnClickListener(v -> onCheckAppUpdateClicked());
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        upLp.rightMargin = dp(6);
+        topBar.addView(updatePillBtn, upLp);
 
         Button banPillBtn = makePillButton(Strings.banPill(lang), Color.parseColor("#251C19"), Color.parseColor("#6E352C"), COL_WARN_TEXT);
         setButtonIcon(banPillBtn, R.drawable.ic_shield_alert, 13, COL_WARN_TEXT);
@@ -230,6 +257,63 @@ public final class MainActivity extends Activity {
         LinearLayout contentWrap = new LinearLayout(this);
         contentWrap.setOrientation(LinearLayout.VERTICAL);
         contentWrap.setPadding(dp(12), dp(10), dp(12), dp(6));
+
+        // Collapsible In-App Update Banner (GitHub Releases)
+        appUpdateBanner = makeBox(Color.parseColor("#282114"), COL_SAND);
+        LinearLayout updBannerRow = new LinearLayout(this);
+        updBannerRow.setOrientation(LinearLayout.HORIZONTAL);
+        updBannerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView updBannerIcon = new ImageView(this);
+        updBannerIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_download, 16, COL_SAND));
+        LinearLayout.LayoutParams uiLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        uiLp.rightMargin = dp(8);
+        updBannerRow.addView(updBannerIcon, uiLp);
+
+        LinearLayout updTextCol = new LinearLayout(this);
+        updTextCol.setOrientation(LinearLayout.VERTICAL);
+        appUpdateBannerTitleView = new TextView(this);
+        appUpdateBannerTitleView.setTextColor(COL_SAND);
+        appUpdateBannerTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        appUpdateBannerTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        updTextCol.addView(appUpdateBannerTitleView);
+
+        appUpdateBannerDetailView = new TextView(this);
+        appUpdateBannerDetailView.setTextColor(COL_BONE);
+        appUpdateBannerDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        appUpdateBannerDetailView.setMaxLines(2);
+        appUpdateBannerDetailView.setEllipsize(TextUtils.TruncateAt.END);
+        updTextCol.addView(appUpdateBannerDetailView);
+        updBannerRow.addView(updTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button updActionBtn = makeSmallButton(Strings.btnUpdateNow(lang), Color.parseColor("#14130F"));
+        GradientDrawable updBtnBg = new GradientDrawable();
+        updBtnBg.setColor(COL_SAND);
+        updBtnBg.setCornerRadius(dp(4));
+        updActionBtn.setBackground(updBtnBg);
+        updActionBtn.setOnClickListener(v -> {
+            if (appUpdateResult != null && appUpdateResult.release != null) {
+                showAppUpdateDialog(appUpdateResult.release);
+            }
+        });
+        LinearLayout.LayoutParams uaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        uaLp.leftMargin = dp(6);
+        updBannerRow.addView(updActionBtn, uaLp);
+
+        Button updCloseBtn = makeSmallButton("✕", COL_MUTED);
+        updCloseBtn.setOnClickListener(v -> {
+            appUpdateDismissed = true;
+            updateAppUpdateUi();
+        });
+        LinearLayout.LayoutParams ucLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ucLp.leftMargin = dp(4);
+        updBannerRow.addView(updCloseBtn, ucLp);
+
+        appUpdateBanner.addView(updBannerRow);
+        appUpdateBanner.setVisibility(View.GONE);
+        contentWrap.addView(appUpdateBanner, lpWithBottomMargin(8));
 
         // Compact Target Status Strip
         targetCard = makeBox(COL_PANEL, COL_BORDER);
@@ -626,6 +710,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         applyActiveTabVisibility();
         updateBuildButtonsState();
+        updateAppUpdateUi();
     }
 
     private LinearLayout makeBottomNavItem(int iconRes, String label, ImageView iconOut, TextView labelOut, Runnable onClick) {
@@ -1362,6 +1447,215 @@ public final class MainActivity extends Activity {
         install.setDataAndType(LocalApkProvider.getApkUri(this), "application/vnd.android.package-archive");
         install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(install);
+    }
+
+    private String getAppVersionName() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (pi != null && pi.versionName != null && !pi.versionName.isEmpty()) {
+                return pi.versionName;
+            }
+        } catch (Exception ignored) {
+        }
+        return "1.3.0";
+    }
+
+    private void onCheckAppUpdateClicked() {
+        if (isDownloadingAppUpdate) {
+            return;
+        }
+        if (appUpdateResult != null
+                && appUpdateResult.status == AppUpdater.Status.UPDATE_AVAILABLE
+                && appUpdateResult.release != null) {
+            appUpdateDismissed = false;
+            updateAppUpdateUi();
+            showAppUpdateDialog(appUpdateResult.release);
+            return;
+        }
+        startAppUpdateCheck(true);
+    }
+
+    private void startAppUpdateCheck(boolean manual) {
+        if (isCheckingAppUpdate) {
+            return;
+        }
+        isCheckingAppUpdate = true;
+        updateAppUpdateUi();
+        if (manual) {
+            Toast.makeText(this, Strings.toastCheckingAppUpdate(lang), Toast.LENGTH_SHORT).show();
+        }
+        final String currentVer = getAppVersionName();
+        new Thread(() -> {
+            AppUpdater.CheckResult res = AppUpdater.checkLatestRelease(currentVer);
+            runOnUiThread(() -> {
+                isCheckingAppUpdate = false;
+                appUpdateResult = res;
+                if (res.status == AppUpdater.Status.UPDATE_AVAILABLE && res.release != null) {
+                    appUpdateDismissed = false;
+                }
+                updateAppUpdateUi();
+                if (manual) {
+                    if (res.status == AppUpdater.Status.UPDATE_AVAILABLE && res.release != null) {
+                        showAppUpdateDialog(res.release);
+                    } else if (res.status == AppUpdater.Status.UP_TO_DATE && res.release != null) {
+                        Toast.makeText(
+                                this,
+                                Strings.toastAppUpToDate(lang, res.currentVersion, res.release.version),
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        String reason = res.error != null ? res.error : "Unknown error";
+                        Toast.makeText(
+                                this,
+                                Strings.toastAppUpdateFailed(lang, reason),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }, "AppUpdateCheckThread").start();
+    }
+
+    private void updateAppUpdateUi() {
+        if (updatePillBtn != null) {
+            if (isCheckingAppUpdate) {
+                updatePillBtn.setText(Strings.updatePillChecking(lang));
+                stylePillButton(updatePillBtn, Color.parseColor("#24211A"), COL_BORDER, COL_MUTED);
+                setButtonIcon(updatePillBtn, R.drawable.ic_download, 13, COL_MUTED);
+            } else if (appUpdateResult != null
+                    && appUpdateResult.status == AppUpdater.Status.UPDATE_AVAILABLE
+                    && appUpdateResult.release != null) {
+                updatePillBtn.setText("v" + appUpdateResult.release.version);
+                stylePillButton(updatePillBtn, Color.parseColor("#342814"), COL_SAND, COL_SAND);
+                setButtonIcon(updatePillBtn, R.drawable.ic_download, 13, COL_SAND);
+            } else {
+                updatePillBtn.setText(Strings.updatePillIdle(lang));
+                stylePillButton(updatePillBtn, Color.parseColor("#24211A"), COL_BORDER, COL_SAND);
+                setButtonIcon(updatePillBtn, R.drawable.ic_download, 13, COL_SAND);
+            }
+        }
+        if (appUpdateBanner != null) {
+            if (!appUpdateDismissed
+                    && appUpdateResult != null
+                    && appUpdateResult.status == AppUpdater.Status.UPDATE_AVAILABLE
+                    && appUpdateResult.release != null) {
+                AppUpdater.ReleaseInfo rel = appUpdateResult.release;
+                appUpdateBannerTitleView.setText(
+                        Strings.updateBannerTitle(lang, appUpdateResult.currentVersion, rel.version));
+                appUpdateBannerDetailView.setText(Strings.updateBannerDetail(lang, rel.name));
+                appUpdateBanner.setVisibility(View.VISIBLE);
+            } else {
+                appUpdateBanner.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void stylePillButton(Button b, int bgColor, int strokeColor, int textColor) {
+        b.setTextColor(textColor);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setStroke(dp(1), strokeColor);
+        bg.setCornerRadius(dp(5));
+        b.setBackground(bg);
+    }
+
+    private void showAppUpdateDialog(AppUpdater.ReleaseInfo release) {
+        boolean hasApk = release.downloadUrl != null && !release.downloadUrl.isEmpty();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(Strings.dlgAppUpdateTitle(lang, release.version))
+                .setMessage(Strings.dlgAppUpdateBody(
+                        lang, getAppVersionName(), release.name, release.notes, hasApk))
+                .setNeutralButton(Strings.btnOpenGitHubReleases(lang), (d, w) -> openUrl(release.htmlUrl))
+                .setNegativeButton(Strings.dlgClose(lang), null);
+        if (hasApk) {
+            builder.setPositiveButton(Strings.btnDownloadInstallApk(lang),
+                    (d, w) -> startAppUpdateDownload(release));
+        }
+        builder.show();
+    }
+
+    private void startAppUpdateDownload(AppUpdater.ReleaseInfo release) {
+        if (isDownloadingAppUpdate) {
+            return;
+        }
+        isDownloadingAppUpdate = true;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(14));
+
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setProgress(0);
+        box.addView(pb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView msgView = new TextView(this);
+        msgView.setText(Strings.dlgDownloadingUpdate(lang, release.version));
+        msgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        msgView.setPadding(0, dp(8), 0, 0);
+        box.addView(msgView);
+
+        AlertDialog progressDlg = new AlertDialog.Builder(this)
+                .setTitle(Strings.dlgAppUpdateTitle(lang, release.version))
+                .setView(box)
+                .setCancelable(false)
+                .show();
+
+        File destApk = LocalApkProvider.getSelfUpdateApkFile(this);
+        new Thread(() -> {
+            try {
+                AppUpdater.downloadUpdateApk(release, destApk, (pct, status) -> runOnUiThread(() -> {
+                    pb.setProgress(pct);
+                    msgView.setText(Strings.dlgDownloadingUpdate(lang, release.version) + " (" + status + ")");
+                }));
+                runOnUiThread(() -> {
+                    isDownloadingAppUpdate = false;
+                    if (!isFinishing() && progressDlg.isShowing()) {
+                        progressDlg.dismiss();
+                    }
+                    launchSelfUpdateInstaller(destApk);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    isDownloadingAppUpdate = false;
+                    if (!isFinishing() && progressDlg.isShowing()) {
+                        progressDlg.dismiss();
+                    }
+                    String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    showErrorDialog(Strings.dlgDownloadFailedTitle(lang), err);
+                });
+            }
+        }, "AppUpdateDownloadThread").start();
+    }
+
+    private void launchSelfUpdateInstaller(File apkFile) {
+        if (!apkFile.isFile() || apkFile.length() == 0) {
+            showErrorDialog(Strings.dlgDownloadFailedTitle(lang), "Downloaded APK missing");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, Strings.installUnknownSourcesPrompt(lang), Toast.LENGTH_LONG).show();
+            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(settings);
+            return;
+        }
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(LocalApkProvider.getSelfUpdateApkUri(this), "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(install);
+    }
+
+    private void openUrl(String url) {
+        if (url == null || !url.startsWith("https://")) {
+            return;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(view);
+        } catch (Exception e) {
+            Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private static void deleteRecursive(File f) {

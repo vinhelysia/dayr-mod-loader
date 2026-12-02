@@ -429,9 +429,9 @@ end
 return M
 "#;
 
-pub const MODLOADER_LUA: &str = r#"-- Cross-platform Day R Mod Loader v2 (PC + Android)
+pub const MODLOADER_LUA: &str = r##"-- Cross-platform Day R Mod Loader v3 (PC + Android)
 local ModAPI = {
-    version = "2.0",
+    version = "3.0",
     platform = (system and system.getInfo and system.getInfo("platform")) or "unknown",
     gameVersion = "unknown",
     loadedMods = {},
@@ -444,6 +444,15 @@ local ModAPI = {
     _activeIndexRaw = "",
     _lastSyncHost = nil,
     _lastSyncPort = 47891,
+    _assetMap = {},
+    _assetOverlayInstalled = false,
+    _lootCallbacks = {},
+    _lootHookRegistered = false,
+    _searchCompleteCallbacks = {},
+    _searchHookRegistered = false,
+    _overlayLayer = nil,
+    _bootStrings = {},
+    _overrideDocsRoot = nil,
 }
 
 local function writeModLog(line)
@@ -471,15 +480,38 @@ function ModAPI.log(msg)
     writeModLog(msg)
 end
 
+local function trimTrailingSlash(p)
+    if type(p) ~= "string" then
+        return ""
+    end
+    return (string.gsub(p, "[/\\]+$", ""))
+end
+
+local function deepCopy(val, seen)
+    if type(val) ~= "table" then
+        return val
+    end
+    seen = seen or {}
+    if seen[val] then
+        return seen[val]
+    end
+    local copy = {}
+    seen[val] = copy
+    for k, v in pairs(val) do
+        copy[deepCopy(k, seen)] = deepCopy(v, seen)
+    end
+    return copy
+end
+
 local function deepMerge(dst, patch)
     if type(dst) ~= "table" or type(patch) ~= "table" then
         return
     end
     for k, v in pairs(patch) do
-        if type(v) == "table" and type(dst[k]) == "table" then
+        if type(v) == "table" and type(dst[k]) == "table" and #v == 0 and #dst[k] == 0 then
             deepMerge(dst[k], v)
         else
-            dst[k] = v
+            dst[k] = deepCopy(v)
         end
     end
 end
@@ -511,6 +543,41 @@ function ModAPI.appendList(modName, entries)
     end)
 end
 
+function ModAPI.appendUniqueById(modName, entries)
+    if type(modName) ~= "string" or type(entries) ~= "table" then
+        return
+    end
+    local listToAdd = entries
+    if entries.id ~= nil and entries[1] == nil then
+        listToAdd = { entries }
+    end
+    if #listToAdd == 0 then
+        return
+    end
+    ModAPI.onModule(modName, function(tbl)
+        if type(tbl) ~= "table" then
+            return tbl
+        end
+        local exists = {}
+        for _, item in ipairs(tbl) do
+            if type(item) == "table" and item.id ~= nil then
+                exists[item.id] = true
+            end
+        end
+        for _, entry in ipairs(listToAdd) do
+            if type(entry) == "table" then
+                if entry.id == nil or not exists[entry.id] then
+                    tbl[#tbl + 1] = entry
+                    if entry.id ~= nil then
+                        exists[entry.id] = true
+                    end
+                end
+            end
+        end
+        return tbl
+    end)
+end
+
 function ModAPI.patchById(modName, targetId, patchTbl)
     if type(targetId) ~= "string" or type(patchTbl) ~= "table" then
         return
@@ -528,24 +595,624 @@ function ModAPI.patchById(modName, targetId, patchTbl)
     end)
 end
 
-function ModAPI.addStrings(lang, map)
-    if type(map) ~= "table" then
+-- ============================================================================
+-- Localization (v3: supports Day R array-of-pairs AND hash maps + _G.strings)
+-- ============================================================================
+local STANDARD_LOCALE_FALLBACKS = {
+    "en", "br", "ch", "ch_tr", "de", "es", "fr", "id", "it", "ja", "ko",
+}
+
+local function normalizeStringPairs(mapOrPairs)
+    local out = {}
+    if type(mapOrPairs) ~= "table" then
+        return out
+    end
+    if #mapOrPairs > 0 and type(mapOrPairs[1]) == "table" then
+        for _, pair in ipairs(mapOrPairs) do
+            if type(pair) == "table" and type(pair[1]) == "string" then
+                out[#out + 1] = { pair[1], tostring(pair[2] or "") }
+            end
+        end
+    else
+        local keys = {}
+        for k, _ in pairs(mapOrPairs) do
+            if type(k) == "string" then
+                keys[#keys + 1] = k
+            end
+        end
+        table.sort(keys)
+        for _, k in ipairs(keys) do
+            out[#out + 1] = { k, tostring(mapOrPairs[k] or "") }
+        end
+    end
+    return out
+end
+
+local function applyLocalizationTable(tbl, pairsList)
+    if type(tbl) ~= "table" then
+        return tbl
+    end
+    local firstKey = next(tbl)
+    if #tbl > 0 or firstKey == nil then
+        local indexByKey = {}
+        for i, item in ipairs(tbl) do
+            if type(item) == "table" and type(item[1]) == "string" then
+                indexByKey[item[1]] = i
+            end
+        end
+        for _, pair in ipairs(pairsList) do
+            local idx = indexByKey[pair[1]]
+            if idx then
+                tbl[idx][2] = pair[2]
+            else
+                tbl[#tbl + 1] = { pair[1], pair[2] }
+                indexByKey[pair[1]] = #tbl
+            end
+        end
+    else
+        for _, pair in ipairs(pairsList) do
+            tbl[pair[1]] = pair[2]
+        end
+    end
+    return tbl
+end
+
+local function recordBootStrings(pairsList)
+    for _, pair in ipairs(pairsList) do
+        local fullKey = pair[1]
+        local val = pair[2]
+        local dot = string.find(fullKey, ".", 1, true)
+        if dot and dot > 1 and dot < #fullKey then
+            local id = string.sub(fullKey, 1, dot - 1)
+            local field = string.sub(fullKey, dot + 1)
+            ModAPI._bootStrings[id] = ModAPI._bootStrings[id] or {}
+            if ModAPI._bootStrings[id][field] == nil then
+                ModAPI._bootStrings[id][field] = val
+            end
+        end
+    end
+end
+
+local function applyBootStringsToGlobal()
+    if type(_G.strings) ~= "table" then
         return
     end
-    local target = "lib.localization." .. tostring(lang or "en")
-    ModAPI.onModule(target, function(tbl)
-        if type(tbl) == "table" then
-            for k, v in pairs(map) do
-                tbl[k] = v
+    for id, fields in pairs(ModAPI._bootStrings) do
+        local existing = _G.strings[id]
+        if type(existing) == "table" then
+            for field, val in pairs(fields) do
+                if existing[field] == nil then
+                    existing[field] = val
+                end
+            end
+        elseif existing == nil then
+            local copy = {}
+            for field, val in pairs(fields) do
+                copy[field] = val
+            end
+            _G.strings[id] = copy
+        end
+    end
+end
+
+function ModAPI.addStrings(lang, mapOrPairs)
+    local pairsList = normalizeStringPairs(mapOrPairs)
+    if #pairsList == 0 then
+        return
+    end
+    local code = tostring(lang or "en")
+    if code == "en" or code == "en_v2" then
+        recordBootStrings(pairsList)
+    end
+
+    local targets = {}
+    if code == "ru" then
+        targets = { "lib.localization.ru_v2", "lib.localization.ru" }
+    elseif string.sub(code, -3) == "_v2" then
+        targets = { "lib.localization." .. code }
+    else
+        targets = { "lib.localization." .. code, "lib.localization." .. code .. "_v2" }
+    end
+
+    for _, target in ipairs(targets) do
+        ModAPI.onModule(target, function(tbl)
+            applyLocalizationTable(tbl, pairsList)
+            if type(_G.strings) == "table" then
+                applyBootStringsToGlobal()
+            end
+            return tbl
+        end)
+    end
+end
+
+function ModAPI.addLocalization(langMapOrList, fallbackPairs)
+    if type(langMapOrList) ~= "table" then
+        return
+    end
+    if langMapOrList[1] ~= nil then
+        for _, code in ipairs(langMapOrList) do
+            ModAPI.addStrings(code, fallbackPairs)
+        end
+        return
+    end
+    for code, tbl in pairs(langMapOrList) do
+        ModAPI.addStrings(code, tbl)
+    end
+    local enFallback = langMapOrList.en or langMapOrList.en_v2
+    if enFallback ~= nil then
+        for _, code in ipairs(STANDARD_LOCALE_FALLBACKS) do
+            if langMapOrList[code] == nil and langMapOrList[code .. "_v2"] == nil then
+                ModAPI.addStrings(code, enFallback)
             end
         end
-        if type(strings) == "table" then
-            for k, v in pairs(map) do
-                strings[k] = v
+        if langMapOrList.ru == nil and langMapOrList.ru_v2 == nil then
+            ModAPI.addStrings("ru_v2", enFallback)
+        end
+    end
+end
+
+-- ============================================================================
+-- Per-Mod Persistent Save Store (Documents/moddata_<id>.json)
+-- ============================================================================
+local function sanitizeModDataId(modId)
+    if type(modId) ~= "string" then
+        return nil
+    end
+    local cleaned = string.gsub(modId, "[^A-Za-z0-9_%-]", "_")
+    if #cleaned > 64 then
+        cleaned = string.sub(cleaned, 1, 64)
+    end
+    if cleaned == "" then
+        return nil
+    end
+    return cleaned
+end
+
+local function resolveDocsRootDir()
+    if type(ModAPI._overrideDocsRoot) == "string" and ModAPI._overrideDocsRoot ~= "" then
+        return trimTrailingSlash(ModAPI._overrideDocsRoot)
+    end
+    if system and system.pathForFile and system.DocumentsDirectory then
+        local root = system.pathForFile(nil, system.DocumentsDirectory) or system.pathForFile("", system.DocumentsDirectory)
+        if type(root) == "string" and root ~= "" then
+            return trimTrailingSlash(root)
+        end
+    end
+    return nil
+end
+
+function ModAPI.loadData(modId, defaults)
+    local out = (type(defaults) == "table") and deepCopy(defaults) or {}
+    local safeId = sanitizeModDataId(modId)
+    if not safeId then
+        return out
+    end
+    local docsRoot = resolveDocsRootDir()
+    if not docsRoot then
+        return out
+    end
+    local path = docsRoot .. "/moddata_" .. safeId .. ".json"
+    local f = io.open(path, "rb")
+    if not f then
+        return out
+    end
+    local raw = f:read("*a")
+    f:close()
+    if not raw or raw == "" then
+        return out
+    end
+    if string.sub(raw, 1, 3) == "\239\187\191" then
+        raw = string.sub(raw, 4)
+    end
+    local okJson, json = pcall(require, "json")
+    if not okJson or not json or type(json.decode) ~= "function" then
+        return out
+    end
+    local okDec, dec = pcall(json.decode, raw)
+    if okDec and type(dec) == "table" then
+        deepMerge(out, dec)
+    else
+        writeModLog("loadData warning for `" .. safeId .. "`: invalid JSON")
+    end
+    return out
+end
+
+function ModAPI.saveData(modId, dataTbl)
+    local safeId = sanitizeModDataId(modId)
+    if not safeId or type(dataTbl) ~= "table" then
+        return false, "invalid modId or data table"
+    end
+    local docsRoot = resolveDocsRootDir()
+    if not docsRoot then
+        return false, "DocumentsDirectory unavailable"
+    end
+    local okJson, json = pcall(require, "json")
+    if not okJson or not json or type(json.encode) ~= "function" then
+        return false, "json module unavailable"
+    end
+    local okEnc, encoded = pcall(json.encode, dataTbl)
+    if not okEnc or type(encoded) ~= "string" then
+        return false, "json encode failed: " .. tostring(encoded)
+    end
+    local dstPath = docsRoot .. "/moddata_" .. safeId .. ".json"
+    local tmpPath = dstPath .. ".dayrtmp"
+    local wf, openErr = io.open(tmpPath, "wb")
+    if not wf then
+        return false, "open failed: " .. tostring(openErr)
+    end
+    wf:write(encoded)
+    wf:flush()
+    wf:close()
+
+    pcall(os.remove, dstPath)
+    local okRen = os.rename(tmpPath, dstPath)
+    if not okRen then
+        local rf = io.open(tmpPath, "rb")
+        local okCopy = false
+        if rf then
+            local raw = rf:read("*a")
+            rf:close()
+            local df = io.open(dstPath, "wb")
+            if df then
+                df:write(raw or "")
+                df:flush()
+                df:close()
+                okCopy = true
             end
         end
-        return tbl
-    end)
+        pcall(os.remove, tmpPath)
+        if not okCopy then
+            return false, "failed to finalize save file"
+        end
+    end
+    return true
+end
+
+function ModAPI.deleteData(modId)
+    local safeId = sanitizeModDataId(modId)
+    local docsRoot = resolveDocsRootDir()
+    if not safeId or not docsRoot then
+        return false
+    end
+    local dstPath = docsRoot .. "/moddata_" .. safeId .. ".json"
+    local okRem = os.remove(dstPath)
+    return okRem == true
+end
+
+-- ============================================================================
+-- Shared PC + Android Custom Asset & Audio Overlay
+-- ============================================================================
+local function normalizeVirtualPath(p)
+    if type(p) ~= "string" then
+        return nil
+    end
+    local s = string.gsub(p, "\\", "/")
+    s = string.gsub(s, "^/+", "")
+    return s
+end
+
+local function installSharedAssetOverlay()
+    if ModAPI._assetOverlayInstalled then
+        return
+    end
+    if type(system) ~= "table" or type(system.pathForFile) ~= "function" then
+        return
+    end
+    ModAPI._assetOverlayInstalled = true
+
+    local origPathForFile = system.pathForFile
+
+    local function isReadableFile(absPath)
+        if type(absPath) ~= "string" or absPath == "" then
+            return false
+        end
+        local fh = io.open(absPath, "rb")
+        if fh then
+            fh:close()
+            return true
+        end
+        return false
+    end
+
+    local function resolveAsset(virtualPath)
+        local norm = normalizeVirtualPath(virtualPath)
+        local rel = norm and ModAPI._assetMap[norm]
+        if not rel then
+            return nil, nil, nil
+        end
+        local dirs = {}
+        if system.DocumentsDirectory ~= nil then dirs[#dirs + 1] = system.DocumentsDirectory end
+        if system.ResourceDirectory ~= nil then dirs[#dirs + 1] = system.ResourceDirectory end
+        for _, dir in ipairs(dirs) do
+            local full = origPathForFile(rel, dir)
+            if isReadableFile(full) then
+                return rel, dir, full
+            end
+        end
+        return nil, nil, nil
+    end
+
+    local function isDirToken(val)
+        return val ~= nil and (
+            val == system.ResourceDirectory
+            or val == system.DocumentsDirectory
+            or val == system.TemporaryDirectory
+            or val == system.CachesDirectory
+            or type(val) == "userdata"
+        )
+    end
+
+    local function rewriteDisplayArgs(origFn, ...)
+        local n = select("#", ...)
+        local args = { ... }
+        local fnIdx = nil
+        if type(args[1]) == "string" then
+            fnIdx = 1
+        elseif n >= 2 and type(args[2]) == "string" then
+            fnIdx = 2
+        end
+        if fnIdx then
+            local rel, dir = resolveAsset(args[fnIdx])
+            if rel then
+                args[fnIdx] = rel
+                local dirIdx = fnIdx + 1
+                if isDirToken(args[dirIdx]) then
+                    args[dirIdx] = dir
+                else
+                    for i = n, dirIdx, -1 do
+                        args[i + 1] = args[i]
+                    end
+                    args[dirIdx] = dir
+                    n = n + 1
+                end
+            end
+        end
+        return origFn(unpack(args, 1, n))
+    end
+
+    system.pathForFile = function(filename, baseDir)
+        if type(filename) == "string" then
+            local _, _, full = resolveAsset(filename)
+            if full then
+                return full
+            end
+        end
+        return origPathForFile(filename, baseDir)
+    end
+
+    if type(display) == "table" then
+        if type(display.newImage) == "function" then
+            local origNewImage = display.newImage
+            display.newImage = function(...)
+                return rewriteDisplayArgs(origNewImage, ...)
+            end
+        end
+        if type(display.newImageRect) == "function" then
+            local origNewImageRect = display.newImageRect
+            display.newImageRect = function(...)
+                return rewriteDisplayArgs(origNewImageRect, ...)
+            end
+        end
+    end
+
+    if type(graphics) == "table" and type(graphics.newTexture) == "function" then
+        local origNewTexture = graphics.newTexture
+        graphics.newTexture = function(options)
+            if type(options) == "table" and type(options.filename) == "string" then
+                local rel, dir = resolveAsset(options.filename)
+                if rel then
+                    local copy = {}
+                    for k, v in pairs(options) do
+                        copy[k] = v
+                    end
+                    copy.filename = rel
+                    copy.baseDir = dir
+                    return origNewTexture(copy)
+                end
+            end
+            return origNewTexture(options)
+        end
+    end
+
+    if type(audio) == "table" then
+        if type(audio.loadSound) == "function" then
+            local origLoadSound = audio.loadSound
+            audio.loadSound = function(filename, baseDir)
+                if type(filename) == "string" then
+                    local rel, dir = resolveAsset(filename)
+                    if rel then
+                        return origLoadSound(rel, dir)
+                    end
+                end
+                return origLoadSound(filename, baseDir)
+            end
+        end
+        if type(audio.loadStream) == "function" then
+            local origLoadStream = audio.loadStream
+            audio.loadStream = function(filename, baseDir)
+                if type(filename) == "string" then
+                    local rel, dir = resolveAsset(filename)
+                    if rel then
+                        return origLoadStream(rel, dir)
+                    end
+                end
+                return origLoadStream(filename, baseDir)
+            end
+        end
+    end
+end
+
+function ModAPI.registerAsset(virtualPath, relPath)
+    local norm = normalizeVirtualPath(virtualPath)
+    local rel = normalizeVirtualPath(relPath)
+    if not norm or not rel then
+        return
+    end
+    ModAPI._assetMap[norm] = rel
+    installSharedAssetOverlay()
+end
+
+function ModAPI.registerAssets(modId, assetMap)
+    if type(assetMap) ~= "table" then
+        return
+    end
+    local safePrefix = (type(modId) == "string" and modId ~= "") and ("mods/" .. modId .. "/") or ""
+    for virtualPath, relPath in pairs(assetMap) do
+        if type(virtualPath) == "string" and type(relPath) == "string" then
+            local normRel = normalizeVirtualPath(relPath)
+            if safePrefix ~= "" and normRel and string.sub(normRel, 1, 5) ~= "mods/" then
+                normRel = safePrefix .. normRel
+            end
+            ModAPI.registerAsset(virtualPath, normRel)
+        end
+    end
+end
+
+-- ============================================================================
+-- Chained Loot & Search Lifecycle + Content Registration Helpers
+-- ============================================================================
+local function buildLootContext(area, biome)
+    local searchBonus = 0
+    if type(main) == "table" and type(main.calculate) == "table" and type(main.calculate.get) == "function" then
+        local okSb, sb = pcall(main.calculate.get, main.calculate, "searchBonus")
+        if okSb and type(sb) == "number" then
+            searchBonus = sb
+        end
+    end
+    local minilocLootId = nil
+    local lootId = nil
+    if type(area) == "table" then
+        if type(area.getMinilocLootId) == "function" then
+            local okM, mId = pcall(area.getMinilocLootId, area)
+            if okM then minilocLootId = mId end
+        end
+        if type(area.getLootId) == "function" then
+            local okL, lId = pcall(area.getLootId, area)
+            if okL then lootId = lId end
+        end
+    end
+    return {
+        area = area,
+        biome = biome,
+        cityId = (type(area) == "table" and area.parentId) or nil,
+        x = (type(area) == "table" and area.x) or nil,
+        y = (type(area) == "table" and area.y) or nil,
+        areaType = (type(area) == "table" and area.areaType) or nil,
+        minilocLootId = minilocLootId,
+        lootId = lootId,
+        searchBonus = searchBonus,
+    }
+end
+
+function ModAPI.onAreaLoot(fn)
+    if type(fn) ~= "function" then
+        return
+    end
+    ModAPI._lootCallbacks[#ModAPI._lootCallbacks + 1] = fn
+    if not ModAPI._lootHookRegistered then
+        ModAPI._lootHookRegistered = true
+        ModAPI.onModule("lib.loot.loot_logic", function(lootLogic)
+            if type(lootLogic) ~= "table" or type(lootLogic.getAreaLootList) ~= "function" then
+                return lootLogic
+            end
+            if not lootLogic.__modapi_loot_wrapped then
+                lootLogic.__modapi_loot_wrapped = true
+                local origGetAreaLootList = lootLogic.getAreaLootList
+                lootLogic.getAreaLootList = function(self, area, biome)
+                    local lootList = origGetAreaLootList(self, area, biome)
+                    if type(lootList) ~= "table" then
+                        lootList = {}
+                    end
+                    local ctx = buildLootContext(area, biome)
+                    for _, cb in ipairs(ModAPI._lootCallbacks) do
+                        local ok, out = pcall(cb, ctx, lootList)
+                        if ok then
+                            if type(out) == "table" then
+                                lootList = out
+                            end
+                        else
+                            writeModLog("onAreaLoot error: " .. tostring(out))
+                        end
+                    end
+                    return lootList
+                end
+            end
+            return lootLogic
+        end)
+    end
+end
+
+function ModAPI.onSearchComplete(fn)
+    if type(fn) ~= "function" then
+        return
+    end
+    ModAPI._searchCompleteCallbacks[#ModAPI._searchCompleteCallbacks + 1] = fn
+    if not ModAPI._searchHookRegistered then
+        ModAPI._searchHookRegistered = true
+        ModAPI.onModule("lib.search_area", function(searchArea)
+            if type(searchArea) ~= "table" or type(searchArea.complete) ~= "function" then
+                return searchArea
+            end
+            if not searchArea.__modapi_search_wrapped then
+                searchArea.__modapi_search_wrapped = true
+                local origComplete = searchArea.complete
+                searchArea.complete = function(self, ...)
+                    local area = nil
+                    local biome = nil
+                    if type(main) == "table" and type(main.cache) == "table" and type(main.cache.get) == "function" then
+                        local okA, a = pcall(main.cache.get, main.cache, "area")
+                        if okA then area = a end
+                        local okB, b = pcall(main.cache.get, main.cache, "biome")
+                        if okB then biome = b end
+                    end
+                    local ret = { origComplete(self, ...) }
+                    local ctx = buildLootContext(area, biome)
+                    for _, cb in ipairs(ModAPI._searchCompleteCallbacks) do
+                        local ok, err = pcall(cb, ctx, ret[1])
+                        if not ok then
+                            writeModLog("onSearchComplete error: " .. tostring(err))
+                        end
+                    end
+                    return unpack(ret)
+                end
+            end
+            return searchArea
+        end)
+    end
+end
+
+function ModAPI.registerEvent(entries)
+    ModAPI.appendUniqueById("lib.random_event.obj_list.random_event_list", entries)
+end
+
+function ModAPI.registerCodePuzzle(entries)
+    ModAPI.appendUniqueById("lib.minigame.obj_list.minigame_code_list", entries)
+end
+
+function ModAPI.registerCollection(entries)
+    ModAPI.appendUniqueById("lib.camp.obj_list.camp_collection_list", entries)
+end
+
+function ModAPI.registerSound(entries)
+    ModAPI.appendUniqueById("lib.audio.obj_list.sound_list", entries)
+end
+
+function ModAPI.getOverlayLayer()
+    if ModAPI._overlayLayer ~= nil and ModAPI._overlayLayer.removeSelf ~= nil then
+        if type(ModAPI._overlayLayer.toFront) == "function" then
+            pcall(ModAPI._overlayLayer.toFront, ModAPI._overlayLayer)
+        end
+        return ModAPI._overlayLayer
+    end
+    if type(display) == "table" and type(display.newGroup) == "function" then
+        local layer = display.newGroup()
+        ModAPI._overlayLayer = layer
+        if layer and type(layer.toFront) == "function" then
+            pcall(layer.toFront, layer)
+        end
+        return layer
+    end
+    return nil
 end
 
 function ModAPI.onGameBoot(fn)
@@ -664,6 +1331,7 @@ function ModAPI._fireGameBoot()
     if type(CURRENT_VERSION) == "string" then
         ModAPI.gameVersion = CURRENT_VERSION
     end
+    applyBootStringsToGlobal()
     if ModAPI.platform == "android" and #ModAPI.loadedMods > 0 and _G.DAYR_OFFLINE_NO_GPGS ~= true then
         writeModLog("WARNING: Mods active without Offline No-GPGS patch - risk of account ban!")
         if native and native.showAlert then
@@ -705,6 +1373,18 @@ function ModAPI._applyJsonPayload(data, label)
     end
     if type(data.recipes) == "table" then
         ModAPI.appendList("lib.recipe.obj_list.recipe_list", data.recipes)
+    end
+    if type(data.events) == "table" then
+        ModAPI.registerEvent(data.events)
+    end
+    if type(data.code_puzzles) == "table" then
+        ModAPI.registerCodePuzzle(data.code_puzzles)
+    end
+    if type(data.collections) == "table" then
+        ModAPI.registerCollection(data.collections)
+    end
+    if type(data.sounds) == "table" then
+        ModAPI.registerSound(data.sounds)
     end
     if type(data.strings_en) == "table" then
         ModAPI.addStrings("en", data.strings_en)
@@ -771,13 +1451,6 @@ local function loadLuaScript(relOrAbs, baseDir, modMeta)
     return true
 end
 
-local function trimTrailingSlash(p)
-    if type(p) ~= "string" then
-        return ""
-    end
-    return (string.gsub(p, "[/\\]+$", ""))
-end
-
 local function isSafeModsSubdir(dirPath)
     local clean = trimTrailingSlash(dirPath)
     if clean == "" or string.find(clean, "..", 1, true) then
@@ -799,7 +1472,8 @@ local function isAllowedSaveFile(name)
         or name == "profile_backup.txt"
         or name == "setting.lua"
         or name == "config.cfg"
-        or name == "settings.json" then
+        or name == "settings.json"
+        or (#name <= 77 and string.match(name, "^moddata_[A-Za-z0-9_%-]+%.json$")) then
         return true
     end
     return false
@@ -1306,7 +1980,7 @@ end
 
 _G.ModAPI = ModAPI
 return ModAPI
-"#;
+"##;
 
 const MAIN_LUA: &str = r#"-- Generated by dayr-launcher: CAR v1 loader + mobile plugin shims + ModLoader v2
 local function writeErrorLog(msg, trace)

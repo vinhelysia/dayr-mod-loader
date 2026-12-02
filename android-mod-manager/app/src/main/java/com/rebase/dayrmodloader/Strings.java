@@ -540,4 +540,85 @@ public final class Strings {
     public static String dlgDeleteSnapMsg(String l, String fileName) {
         return isVi(l) ? "Xóa `" + fileName + "` khỏi kho lưu?" : "Delete `" + fileName + "` from vault?";
     }
+
+    public static String updatePillIdle(String l) {
+        return isVi(l) ? "Cập nhật" : "Update";
+    }
+
+    public static String updatePillChecking(String l) {
+        return isVi(l) ? "Đang tìm..." : "Checking...";
+    }
+
+    public static String updateBannerTitle(String l, String currentVer, String latestVer) {
+        return isVi(l)
+                ? "CÓ BẢN CẬP NHẬT MOD MANAGER (v" + currentVer + " -> v" + latestVer + ")"
+                : "MOD MANAGER UPDATE AVAILABLE (v" + currentVer + " -> v" + latestVer + ")";
+    }
+
+    public static String updateBannerDetail(String l, String releaseName) {
+        return isVi(l)
+                ? "Phiên bản GitHub mới: " + releaseName
+                : "New GitHub release: " + releaseName;
+    }
+
+    public static String btnUpdateNow(String l) {
+        return isVi(l) ? "Cập nhật" : "Update";
+    }
+
+    public static String toastCheckingAppUpdate(String l) {
+        return isVi(l) ? "Đang kiểm tra bản cập nhật trên GitHub..." : "Checking GitHub Releases for updates...";
+    }
+
+    public static String toastAppUpToDate(String l, String currentVer, String latestVer) {
+        return isVi(l)
+                ? "Mod Manager đang ở bản mới nhất (v" + currentVer + ", GitHub v" + latestVer + ")"
+                : "Mod Manager is up to date (v" + currentVer + ", GitHub v" + latestVer + ")";
+    }
+
+    public static String toastAppUpdateFailed(String l, String reason) {
+        return isVi(l)
+                ? "Không kiểm tra được cập nhật: " + reason
+                : "Update check failed: " + reason;
+    }
+
+    public static String dlgAppUpdateTitle(String l, String latestVer) {
+        return isVi(l)
+                ? "Cập nhật Day R Mod Manager v" + latestVer
+                : "Update Day R Mod Manager v" + latestVer;
+    }
+
+    public static String dlgAppUpdateBody(String l, String currentVer, String releaseName, String notes, boolean hasApk) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(isVi(l)
+                ? "Phiên bản hiện tại: v" + currentVer + "\nBản phát hành mới: " + releaseName
+                : "Installed version: v" + currentVer + "\nNew release: " + releaseName);
+        if (notes != null && !notes.isEmpty()) {
+            String trimmed = notes.length() > 500 ? notes.substring(0, 500) + "..." : notes;
+            sb.append("\n\n").append(trimmed);
+        }
+        if (!hasApk) {
+            sb.append("\n\n").append(isVi(l)
+                    ? "Bản phát hành chưa đính kèm DayRModManager.apk — hãy mở trang GitHub Releases."
+                    : "DayRModManager.apk is not attached to this release — open GitHub Releases to download.");
+        }
+        return sb.toString();
+    }
+
+    public static String btnDownloadInstallApk(String l) {
+        return isVi(l) ? "Tải & Cài đặt" : "Download & Install";
+    }
+
+    public static String btnOpenGitHubReleases(String l) {
+        return isVi(l) ? "Mở GitHub" : "Open GitHub";
+    }
+
+    public static String dlgDownloadingUpdate(String l, String version) {
+        return isVi(l)
+                ? "Đang tải DayRModManager v" + version + "..."
+                : "Downloading DayRModManager v" + version + "...";
+    }
+
+    public static String dlgDownloadFailedTitle(String l) {
+        return isVi(l) ? "Tải bản cập nhật thất bại" : "Update Download Failed";
+    }
 }
