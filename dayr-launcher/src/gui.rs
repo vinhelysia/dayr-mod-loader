@@ -1,9 +1,10 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -16,18 +17,23 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 
 use dayr_launcher::bootstrap::{
-    discover_mods, import_mod_archive_or_json, write_mod_index, DiscoveredMod, ModKind,
+    delete_mod_entry, discover_mods, import_mod_archive_or_json, write_mod_index, DiscoveredMod,
+    ModKind,
 };
 use dayr_launcher::i18n::{ui_text, Lang};
+use dayr_launcher::mod_repo::{
+    fetch_github_mod_catalog, fetch_thumbnail_bytes, install_dev_mod_folder, install_remote_mod,
+    resolve_install_order, RemoteCatalogResult, RemoteModEntry,
+};
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
     backup_pc_saves, check_github_app_update, check_google_play_version,
     cleanup_stale_updater_files, detect_version_from_source, download_launcher_update,
     export_pc_saves_zip_with_mods, find_newer_local_packages, find_pc_save_dir,
-    import_pc_saves_zip, is_allowed_save_file, launch_windows_self_replace, list_pc_save_backups,
-    prepare_pc_runtime, read_installed_version, read_save_zip_meta, AppReleaseInfo,
-    AppUpdateCheck, PcSaveBackupEntry, RemoteVersionCheck, SavedModRef, APP_VERSION,
-    GITHUB_RELEASES_URL,
+    import_pc_saves_zip, is_allowed_save_file, is_version_newer, launch_windows_self_replace,
+    list_pc_save_backups, prepare_pc_runtime, read_installed_version, read_save_zip_meta,
+    AppReleaseInfo, AppUpdateCheck, PcSaveBackupEntry, RemoteVersionCheck, SavedModRef,
+    APP_VERSION, GITHUB_RELEASES_URL,
 };
 use dayr_launcher::{android, installer, runtime};
 
@@ -66,6 +72,13 @@ enum NavTab {
 enum ModDetailTab {
     Overview,
     Source,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModsSubTab {
+    Installed,
+    BrowseGitHub,
+    DevMods,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +140,21 @@ struct LauncherApp {
     mods: Vec<DiscoveredMod>,
     selected_mod_idx: Option<usize>,
     mod_detail_tab: ModDetailTab,
+    mods_sub_tab: ModsSubTab,
+    mod_thumbs: HashMap<String, Option<TextureHandle>>,
+    remote_mods: Vec<RemoteModEntry>,
+    remote_mods_status: Option<String>,
+    remote_mods_error: Option<String>,
+    remote_mods_loading: bool,
+    remote_mods_loaded_once: bool,
+    remote_mods_rx: Option<Receiver<Result<RemoteCatalogResult, String>>>,
+    remote_thumb_tx: Sender<(String, Option<Vec<u8>>)>,
+    remote_thumb_rx: Receiver<(String, Option<Vec<u8>>)>,
+    selected_remote_mod_idx: Option<usize>,
+    remote_search_query: String,
+    confirm_delete_entry: Option<String>,
+    dev_mods: Vec<DiscoveredMod>,
+    selected_dev_mod_idx: Option<usize>,
     save_backups: Vec<PcSaveBackupEntry>,
     applied_patch_cfg: Option<PatchConfig>,
     show_logs: bool,
@@ -301,6 +329,59 @@ fn open_url_in_browser(url: &str) {
     {
         let _ = Command::new("xdg-open").arg(url).spawn();
     }
+}
+
+fn decode_thumbnail_texture(
+    ctx: &egui::Context,
+    tex_key: &str,
+    bytes: &[u8],
+) -> Option<TextureHandle> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let w = img.width();
+    let h = img.height();
+    let scaled = if w > 128 || h > 128 {
+        img.resize(128, 128, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = scaled.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+    Some(ctx.load_texture(tex_key, color_img, egui::TextureOptions::LINEAR))
+}
+
+fn draw_mod_thumb(ui: &mut egui::Ui, tex: Option<&TextureHandle>, size: f32, active: bool) {
+    let border = if active { SAND_BASE } else { BORDER_STEEL };
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), BG_SURFACE);
+    ui.painter()
+        .rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, border), egui::StrokeKind::Inside);
+
+    if let Some(t) = tex {
+        let tex_sz = t.size_vec2();
+        let inner = rect.shrink(3.0);
+        if tex_sz.x > 0.0 && tex_sz.y > 0.0 && inner.width() > 0.0 && inner.height() > 0.0 {
+            let scale = (inner.width() / tex_sz.x).min(inner.height() / tex_sz.y);
+            let draw_sz = tex_sz * scale;
+            let img_rect = Rect::from_center_size(rect.center(), draw_sz);
+            ui.painter().image(
+                t.id(),
+                img_rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            return;
+        }
+    }
+
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat((size * 0.48).max(14.0)));
+    paint_icon(
+        ui.painter(),
+        icon_rect,
+        UiIcon::Pkg,
+        if active { OLIVE_READY } else { TEXT_DIM },
+    );
 }
 
 fn load_texture_from_candidates(
@@ -549,6 +630,8 @@ impl LauncherApp {
         install_industrial_fonts(&cc.egui_ctx);
         apply_tactical_visuals(&cc.egui_ctx);
 
+        let (remote_thumb_tx, remote_thumb_rx) = mpsc::channel();
+
         let mut app = Self {
             base_dir,
             config_path,
@@ -562,6 +645,21 @@ impl LauncherApp {
             mods: Vec::new(),
             selected_mod_idx: None,
             mod_detail_tab: ModDetailTab::Overview,
+            mods_sub_tab: ModsSubTab::Installed,
+            mod_thumbs: HashMap::new(),
+            remote_mods: Vec::new(),
+            remote_mods_status: None,
+            remote_mods_error: None,
+            remote_mods_loading: false,
+            remote_mods_loaded_once: false,
+            remote_mods_rx: None,
+            remote_thumb_tx,
+            remote_thumb_rx,
+            selected_remote_mod_idx: None,
+            remote_search_query: String::new(),
+            confirm_delete_entry: None,
+            dev_mods: Vec::new(),
+            selected_dev_mod_idx: None,
             save_backups: Vec::new(),
             applied_patch_cfg: None,
             show_logs: false,
@@ -737,6 +835,162 @@ impl LauncherApp {
             self.selected_mod_idx = None;
         } else if self.selected_mod_idx.map(|i| i >= self.mods.len()).unwrap_or(true) {
             self.selected_mod_idx = Some(0);
+        }
+
+        let dev_dir = self.base_dir.join("dev_mods");
+        if dev_dir.is_dir() {
+            self.dev_mods = discover_mods(&dev_dir);
+            if self.dev_mods.is_empty() {
+                self.selected_dev_mod_idx = None;
+            } else if self
+                .selected_dev_mod_idx
+                .map(|i| i >= self.dev_mods.len())
+                .unwrap_or(true)
+            {
+                self.selected_dev_mod_idx = Some(0);
+            }
+        } else {
+            self.dev_mods.clear();
+            self.selected_dev_mod_idx = None;
+            if self.mods_sub_tab == ModsSubTab::DevMods {
+                self.mods_sub_tab = ModsSubTab::Installed;
+            }
+        }
+
+        self.confirm_delete_entry = None;
+        self.mod_thumbs.retain(|k, _| !k.starts_with("local:"));
+    }
+
+    fn thumb_cache_dir(&self) -> PathBuf {
+        PathBuf::from(&self.cfg.runtime_dir)
+            .join(".cache")
+            .join("mod_thumbs")
+    }
+
+    fn get_or_load_local_thumb(&mut self, ctx: &egui::Context, path: &Path) -> Option<TextureHandle> {
+        let key = format!("local:{}", path.display());
+        if let Some(cached) = self.mod_thumbs.get(&key) {
+            return cached.clone();
+        }
+        let tex = fs::read(path)
+            .ok()
+            .and_then(|bytes| decode_thumbnail_texture(ctx, &key, &bytes));
+        self.mod_thumbs.insert(key, tex.clone());
+        tex
+    }
+
+    fn start_fetch_github_mods(&mut self) {
+        if self.remote_mods_loading {
+            return;
+        }
+        self.remote_mods_loading = true;
+        self.remote_mods_loaded_once = true;
+        self.remote_mods_error = None;
+        let (tx, rx) = mpsc::channel();
+        self.remote_mods_rx = Some(rx);
+        thread::spawn(move || {
+            let res = fetch_github_mod_catalog().map_err(|e| format!("{e:#}"));
+            let _ = tx.send(res);
+        });
+    }
+
+    fn spawn_remote_thumb_loader(&self, entries: &[RemoteModEntry]) {
+        let jobs: Vec<(String, String)> = entries
+            .iter()
+            .filter_map(|m| {
+                m.icon_url
+                    .as_ref()
+                    .filter(|url| !self.mod_thumbs.contains_key(*url))
+                    .map(|url| (m.id.clone(), url.clone()))
+            })
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let cache_dir = self.thumb_cache_dir();
+        let tx = self.remote_thumb_tx.clone();
+        thread::spawn(move || {
+            for (mod_id, url) in jobs {
+                let bytes = fetch_thumbnail_bytes(&url, &cache_dir, &mod_id).ok();
+                if tx.send((url, bytes)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn start_install_remote_mod(&mut self, target_idx: usize) {
+        if self.busy {
+            return;
+        }
+        let Some(target) = self.remote_mods.get(target_idx).cloned() else {
+            return;
+        };
+        let installed_ids: HashSet<String> = self
+            .mods
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.id.clone())
+            .collect();
+        let plan = resolve_install_order(&target, &self.remote_mods, &installed_ids);
+        let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
+        let mods_dir = runtime::resource_dir_for(&rt_dir).join("mods");
+
+        self.busy = true;
+        self.progress = 0.0;
+        let (tx, rx) = mpsc::channel();
+        self.worker_rx = Some(rx);
+
+        thread::spawn(move || {
+            let total_mods = plan.len().max(1);
+            let mut installed_names = Vec::new();
+            for (idx, entry) in plan.iter().enumerate() {
+                let base_p = (idx as f32) / (total_mods as f32);
+                let span = 1.0 / (total_mods as f32);
+                match install_remote_mod(entry, &mods_dir, |p, msg| {
+                    let _ = tx.send(WorkerEvent::Progress(base_p + p * span, msg));
+                }) {
+                    Ok(id) => installed_names.push(id),
+                    Err(e) => {
+                        let _ = tx.send(WorkerEvent::Done(Err(format!(
+                            "Failed to install `{}`: {e:#}",
+                            entry.id
+                        ))));
+                        return;
+                    }
+                }
+            }
+            let summary = if installed_names.len() > 1 {
+                format!(
+                    "Installed {} from GitHub (with dependencies: {}).",
+                    target.name,
+                    installed_names.join(", ")
+                )
+            } else {
+                format!("Installed `{}` v{} from GitHub.", target.name, target.version)
+            };
+            let _ = tx.send(WorkerEvent::Done(Ok(summary)));
+        });
+    }
+
+    fn load_dev_mod(&mut self, idx: usize) {
+        let Some(dev_mod) = self.dev_mods.get(idx) else {
+            return;
+        };
+        let dev_path = self.base_dir.join("dev_mods").join(&dev_mod.entry_name);
+        let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
+        let mods_dir = runtime::resource_dir_for(&rt_dir).join("mods");
+        match install_dev_mod_folder(&dev_path, &mods_dir) {
+            Ok(id) => {
+                self.refresh_mods();
+                self.selected_mod_idx = self.mods.iter().position(|m| m.id == id);
+                self.mods_sub_tab = ModsSubTab::Installed;
+                self.log(format!(
+                    "Loaded dev mod `{id}` into {} (mod_index.json updated).",
+                    mods_dir.display()
+                ));
+            }
+            Err(e) => self.log(format!("ERROR loading dev mod: {e:#}")),
         }
     }
 
@@ -2326,8 +2580,17 @@ impl LauncherApp {
             });
     }
 
-    fn ui_mods_tab(&mut self, ui: &mut egui::Ui) {
+    fn ui_mods_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let t = ui_text(self.cfg.language);
+        let has_dev_mods_dir = self.base_dir.join("dev_mods").is_dir();
+
+        if self.mods_sub_tab == ModsSubTab::BrowseGitHub
+            && !self.remote_mods_loaded_once
+            && !self.remote_mods_loading
+        {
+            self.start_fetch_github_mods();
+        }
+
         ui.add_space(10.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
@@ -2346,138 +2609,237 @@ impl LauncherApp {
                             .color(SAND_BRIGHT),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(t.btn_open_mods_dir).clicked() {
-                            let rt = PathBuf::from(&self.cfg.runtime_dir);
-                            open_folder(&runtime::resource_dir_for(&rt).join("mods"));
-                        }
-                        if ui.button(t.btn_refresh_index).clicked() {
-                            let rt = PathBuf::from(&self.cfg.runtime_dir);
-                            let mdir = runtime::resource_dir_for(&rt).join("mods");
-                            let _ = write_mod_index(&mdir);
-                            self.refresh_mods();
-                            self.log("Regenerated mods/mod_index.json.");
-                        }
-                        if ui
-                            .button(RichText::new(t.btn_import_mod).color(SAND_BRIGHT))
-                            .clicked()
-                        {
-                            self.import_mod_dialog();
+                        match self.mods_sub_tab {
+                            ModsSubTab::Installed => {
+                                if ui.button(t.btn_open_mods_dir).clicked() {
+                                    let rt = PathBuf::from(&self.cfg.runtime_dir);
+                                    open_folder(&runtime::resource_dir_for(&rt).join("mods"));
+                                }
+                                if ui.button(t.btn_refresh_index).clicked() {
+                                    let rt = PathBuf::from(&self.cfg.runtime_dir);
+                                    let mdir = runtime::resource_dir_for(&rt).join("mods");
+                                    let _ = write_mod_index(&mdir);
+                                    self.refresh_mods();
+                                    self.log("Regenerated mods/mod_index.json.");
+                                }
+                                if ui
+                                    .button(RichText::new(t.btn_import_mod).color(SAND_BRIGHT))
+                                    .clicked()
+                                {
+                                    self.import_mod_dialog();
+                                }
+                            }
+                            ModsSubTab::BrowseGitHub => {
+                                let refresh_lbl = if self.remote_mods_loading {
+                                    t.btn_working
+                                } else {
+                                    t.mods_github_refresh
+                                };
+                                if ui
+                                    .add_enabled(
+                                        !self.remote_mods_loading,
+                                        egui::Button::new(
+                                            RichText::new(refresh_lbl).color(SAND_BRIGHT),
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.start_fetch_github_mods();
+                                }
+                                if ui.button(t.btn_open_github).clicked() {
+                                    open_url_in_browser(
+                                        "https://github.com/vinhelysia/dayr-mod-loader/tree/main/mods",
+                                    );
+                                }
+                            }
+                            ModsSubTab::DevMods => {
+                                if ui.button(t.btn_open_dev_mods_dir).clicked() {
+                                    open_folder(&self.base_dir.join("dev_mods"));
+                                }
+                                if ui.button(t.mods_github_refresh).clicked() {
+                                    self.refresh_mods();
+                                }
+                            }
                         }
                     });
                 });
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let mut tabs = vec![
+                        (
+                            ModsSubTab::Installed,
+                            format!("{} ({})", t.mods_sub_installed, self.mods.len()),
+                            UiIcon::Pkg,
+                        ),
+                        (
+                            ModsSubTab::BrowseGitHub,
+                            t.mods_sub_github.to_string(),
+                            UiIcon::Globe,
+                        ),
+                    ];
+                    if has_dev_mods_dir {
+                        tabs.push((
+                            ModsSubTab::DevMods,
+                            format!("{} ({})", t.mods_sub_dev, self.dev_mods.len()),
+                            UiIcon::Wrench,
+                        ));
+                    }
+                    for (sub, lbl, icon) in tabs {
+                        let active = self.mods_sub_tab == sub;
+                        let fill = if active {
+                            Color32::from_rgb(36, 32, 24)
+                        } else {
+                            BG_SURFACE
+                        };
+                        let stroke = if active { SAND_BASE } else { BORDER_STEEL };
+                        let fg = if active { SAND_BRIGHT } else { TEXT_MUTED };
+                        let resp = egui::Frame::new()
+                            .fill(fill)
+                            .stroke(Stroke::new(1.0, stroke))
+                            .corner_radius(CornerRadius::same(2))
+                            .inner_margin(egui::Margin::symmetric(10, 5))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    draw_inline_icon(ui, 13.0, icon, fg);
+                                    ui.label(RichText::new(&lbl).size(11.5).strong().color(fg));
+                                });
+                            })
+                            .response
+                            .interact(Sense::click());
+                        if resp.clicked() {
+                            self.mods_sub_tab = sub;
+                        }
+                    }
+                });
+
                 ui.add_space(6.0);
                 ui.separator();
-                ui.add_space(10.0);
+                ui.add_space(8.0);
 
-                if self.mods.is_empty() {
-                    ui.label(RichText::new(t.mods_empty).color(TEXT_MUTED));
-                    return;
+                match self.mods_sub_tab {
+                    ModsSubTab::Installed => self.ui_mods_installed(ui, ctx),
+                    ModsSubTab::BrowseGitHub => self.ui_mods_github(ui),
+                    ModsSubTab::DevMods => self.ui_mods_dev(ui, ctx),
                 }
+            });
+    }
 
-                let avail_w = ui.available_width();
-                let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
-                let mut toggle_idx: Option<usize> = None;
+    fn ui_mods_installed(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let t = ui_text(self.cfg.language);
+        if self.mods.is_empty() {
+            ui.label(RichText::new(t.mods_empty).color(TEXT_MUTED));
+            return;
+        }
 
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(left_w);
-                        ui.label(RichText::new(t.mods_discovered).size(11.0).color(SAND_BASE));
-                        ui.add_space(6.0);
-                        egui::ScrollArea::vertical()
-                            .id_salt("mods_list_scroll")
-                            .max_height(355.0)
-                            .show(ui, |ui| {
-                                for (idx, m) in self.mods.iter().enumerate() {
-                                    let selected = self.selected_mod_idx == Some(idx);
-                                    let kind_tag = match m.kind {
-                                        ModKind::FolderLua => "LUA",
-                                        ModKind::FlatJson => "JSON",
-                                    };
-                                    let card_bg = if selected {
-                                        Color32::from_rgb(28, 32, 38)
-                                    } else {
-                                        Color32::from_rgb(17, 19, 24)
-                                    };
-                                    let card_stroke = if selected {
-                                        SAND_BASE
-                                    } else {
-                                        BORDER_STEEL
-                                    };
-                                    egui::Frame::new()
-                                        .fill(card_bg)
-                                        .stroke(Stroke::new(1.0, card_stroke))
-                                        .corner_radius(CornerRadius::same(2))
-                                        .inner_margin(egui::Margin::symmetric(10, 7))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                let mut checked = m.enabled;
-                                                if ui.checkbox(&mut checked, "").changed() {
-                                                    toggle_idx = Some(idx);
-                                                }
-                                                draw_inline_icon(
-                                                    ui,
-                                                    15.0,
-                                                    UiIcon::Pkg,
-                                                    if m.enabled { OLIVE_READY } else { TEXT_DIM },
-                                                );
-                                                if ui
-                                                    .selectable_label(
-                                                        selected,
-                                                        RichText::new(&m.name)
-                                                            .strong()
-                                                            .color(if m.enabled {
-                                                                TEXT_BONE
-                                                            } else {
-                                                                TEXT_MUTED
-                                                            }),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.selected_mod_idx = Some(idx);
-                                                }
-                                                ui.with_layout(
-                                                    Layout::right_to_left(Align::Center),
-                                                    |ui| {
-                                                        ui.label(
-                                                            RichText::new(kind_tag)
-                                                                .monospace()
-                                                                .size(10.0)
-                                                                .color(if m.enabled {
-                                                                    SAND_HOVER
-                                                                } else {
-                                                                    TEXT_DIM
-                                                                }),
-                                                        );
-                                                    },
-                                                );
-                                            });
+        let icon_paths: Vec<Option<PathBuf>> =
+            self.mods.iter().map(|m| m.icon_path.clone()).collect();
+        let thumbs: Vec<Option<TextureHandle>> = icon_paths
+            .iter()
+            .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
+            .collect();
+
+        let avail_w = ui.available_width();
+        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let mut toggle_idx: Option<usize> = None;
+        let mut delete_entry: Option<String> = None;
+
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(left_w);
+                ui.label(RichText::new(t.mods_discovered).size(11.0).color(SAND_BASE));
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("mods_list_scroll")
+                    .max_height(335.0)
+                    .show(ui, |ui| {
+                        for (idx, m) in self.mods.iter().enumerate() {
+                            let selected = self.selected_mod_idx == Some(idx);
+                            let kind_tag = match m.kind {
+                                ModKind::FolderLua => "LUA",
+                                ModKind::FlatJson => "JSON",
+                            };
+                            let card_bg = if selected {
+                                Color32::from_rgb(28, 32, 38)
+                            } else {
+                                Color32::from_rgb(17, 19, 24)
+                            };
+                            let card_stroke = if selected { SAND_BASE } else { BORDER_STEEL };
+                            egui::Frame::new()
+                                .fill(card_bg)
+                                .stroke(Stroke::new(1.0, card_stroke))
+                                .corner_radius(CornerRadius::same(2))
+                                .inner_margin(egui::Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut checked = m.enabled;
+                                        if ui.checkbox(&mut checked, "").changed() {
+                                            toggle_idx = Some(idx);
+                                        }
+                                        draw_mod_thumb(
+                                            ui,
+                                            thumbs.get(idx).and_then(|o| o.as_ref()),
+                                            34.0,
+                                            m.enabled,
+                                        );
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 1.0;
+                                            if ui
+                                                .selectable_label(
+                                                    selected,
+                                                    RichText::new(&m.name)
+                                                        .strong()
+                                                        .color(if m.enabled {
+                                                            TEXT_BONE
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.selected_mod_idx = Some(idx);
+                                                self.confirm_delete_entry = None;
+                                            }
+                                            ui.label(
+                                                RichText::new(format!("v{}  ·  {kind_tag}", m.version))
+                                                    .monospace()
+                                                    .size(10.0)
+                                                    .color(if m.enabled {
+                                                        SAND_HOVER
+                                                    } else {
+                                                        TEXT_DIM
+                                                    }),
+                                            );
                                         });
-                                    ui.add_space(4.0);
-                                }
-                            });
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
                     });
+            });
 
-                    ui.separator();
+            ui.separator();
 
-                    ui.vertical(|ui| {
-                        if let Some(m) = self.selected_mod_idx.and_then(|i| self.mods.get(i)) {
-                            ui.horizontal(|ui| {
-                                draw_inline_icon(
-                                    ui,
-                                    16.0,
-                                    UiIcon::Pkg,
-                                    if m.enabled { OLIVE_READY } else { TEXT_MUTED },
-                                );
+            ui.vertical(|ui| {
+                if let Some(sel_idx) = self.selected_mod_idx {
+                    if let Some(m) = self.mods.get(sel_idx) {
+                        let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
+                        ui.horizontal(|ui| {
+                            draw_mod_thumb(ui, sel_thumb, 52.0, m.enabled);
+                            ui.add_space(6.0);
+                            ui.vertical(|ui| {
                                 ui.label(
                                     RichText::new(format!("{}   •   v{}", m.name, m.version))
                                         .size(13.0)
                                         .strong()
                                         .color(SAND_BRIGHT),
                                 );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.horizontal(|ui| {
                                     for (tab, label) in [
-                                        (ModDetailTab::Source, t.mod_tab_source),
                                         (ModDetailTab::Overview, t.mod_tab_overview),
+                                        (ModDetailTab::Source, t.mod_tab_source),
                                     ] {
                                         let active = self.mod_detail_tab == tab;
                                         if ui
@@ -2494,94 +2856,559 @@ impl LauncherApp {
                                             self.mod_detail_tab = tab;
                                         }
                                     }
+                                    ui.add_space(10.0);
+                                    let is_confirming = self
+                                        .confirm_delete_entry
+                                        .as_deref()
+                                        == Some(m.entry_name.as_str());
+                                    let del_label = if is_confirming {
+                                        "Confirm Delete?"
+                                    } else {
+                                        t.btn_delete_mod
+                                    };
+                                    if ui
+                                        .button(
+                                            RichText::new(del_label)
+                                                .size(11.0)
+                                                .color(if is_confirming {
+                                                    Color32::from_rgb(244, 179, 168)
+                                                } else {
+                                                    RUST_WARN
+                                                }),
+                                        )
+                                        .clicked()
+                                    {
+                                        if is_confirming {
+                                            delete_entry = Some(m.entry_name.clone());
+                                        } else {
+                                            self.confirm_delete_entry = Some(m.entry_name.clone());
+                                        }
+                                    }
                                 });
                             });
-                            ui.add_space(6.0);
-                            ui.separator();
-                            ui.add_space(6.0);
+                        });
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(6.0);
 
-                            match self.mod_detail_tab {
-                                ModDetailTab::Overview => {
-                                    egui::Grid::new("mod_meta_grid")
-                                        .num_columns(2)
-                                        .spacing([18.0, 6.0])
-                                        .show(ui, |ui| {
-                                            ui.label(RichText::new("ID").size(11.0).color(TEXT_DIM));
-                                            ui.label(
-                                                RichText::new(&m.id).monospace().size(11.5).color(TEXT_BONE),
-                                            );
-                                            ui.end_row();
-
-                                            ui.label(
-                                                RichText::new("Version").size(11.0).color(TEXT_DIM),
-                                            );
-                                            ui.label(
-                                                RichText::new(&m.version).size(11.5).color(TEXT_BONE),
-                                            );
-                                            ui.end_row();
-
-                                            ui.label(
-                                                RichText::new("Author").size(11.0).color(TEXT_DIM),
-                                            );
-                                            ui.label(
-                                                RichText::new(&m.author).size(11.5).color(TEXT_BONE),
-                                            );
-                                            ui.end_row();
-
-                                            ui.label(
-                                                RichText::new("Status").size(11.0).color(TEXT_DIM),
-                                            );
-                                            ui.label(
-                                                RichText::new(if m.enabled {
-                                                    "Enabled"
-                                                } else {
-                                                    "Disabled"
-                                                })
+                        match self.mod_detail_tab {
+                            ModDetailTab::Overview => {
+                                egui::Grid::new("mod_meta_grid")
+                                    .num_columns(2)
+                                    .spacing([18.0, 6.0])
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("ID").size(11.0).color(TEXT_DIM));
+                                        ui.label(
+                                            RichText::new(&m.id)
+                                                .monospace()
                                                 .size(11.5)
-                                                .strong()
-                                                .color(if m.enabled {
-                                                    OLIVE_READY
-                                                } else {
-                                                    TEXT_MUTED
-                                                }),
-                                            );
-                                            ui.end_row();
-                                        });
-                                    ui.add_space(10.0);
-                                    ui.label(
-                                        RichText::new(if m.description.is_empty() {
-                                            "No description provided."
-                                        } else {
-                                            m.description.as_str()
-                                        })
-                                        .size(12.0)
-                                        .color(TEXT_MUTED),
-                                    );
-                                }
-                                ModDetailTab::Source => {
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("mods_preview_scroll")
-                                        .max_height(310.0)
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                RichText::new(&m.preview)
-                                                    .monospace()
-                                                    .size(11.0)
-                                                    .color(TEXT_MUTED),
-                                            );
-                                        });
-                                }
-                            }
-                        } else {
-                            ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
-                        }
-                    });
-                });
+                                                .color(TEXT_BONE),
+                                        );
+                                        ui.end_row();
 
-                if let Some(idx) = toggle_idx {
-                    self.toggle_mod(idx);
+                                        ui.label(
+                                            RichText::new("Version").size(11.0).color(TEXT_DIM),
+                                        );
+                                        ui.label(
+                                            RichText::new(&m.version)
+                                                .size(11.5)
+                                                .color(TEXT_BONE),
+                                        );
+                                        ui.end_row();
+
+                                        ui.label(
+                                            RichText::new("Author").size(11.0).color(TEXT_DIM),
+                                        );
+                                        ui.label(
+                                            RichText::new(&m.author)
+                                                .size(11.5)
+                                                .color(TEXT_BONE),
+                                        );
+                                        ui.end_row();
+
+                                        ui.label(
+                                            RichText::new("Status").size(11.0).color(TEXT_DIM),
+                                        );
+                                        ui.label(
+                                            RichText::new(if m.enabled {
+                                                "Enabled"
+                                            } else {
+                                                "Disabled"
+                                            })
+                                            .size(11.5)
+                                            .strong()
+                                            .color(if m.enabled {
+                                                OLIVE_READY
+                                            } else {
+                                                TEXT_MUTED
+                                            }),
+                                        );
+                                        ui.end_row();
+                                    });
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(if m.description.is_empty() {
+                                        "No description provided."
+                                    } else {
+                                        m.description.as_str()
+                                    })
+                                    .size(12.0)
+                                    .color(TEXT_MUTED),
+                                );
+                            }
+                            ModDetailTab::Source => {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("mods_preview_scroll")
+                                    .max_height(280.0)
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(&m.preview)
+                                                .monospace()
+                                                .size(11.0)
+                                                .color(TEXT_MUTED),
+                                        );
+                                    });
+                            }
+                        }
+                    }
+                } else {
+                    ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
                 }
             });
+        });
+
+        if let Some(idx) = toggle_idx {
+            self.toggle_mod(idx);
+        }
+        if let Some(entry_name) = delete_entry {
+            let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
+            let mods_dir = runtime::resource_dir_for(&rt_dir).join("mods");
+            match delete_mod_entry(&mods_dir, &entry_name) {
+                Ok(()) => {
+                    self.confirm_delete_entry = None;
+                    self.refresh_mods();
+                    self.log(format!("Deleted mod `{entry_name}` from {}", mods_dir.display()));
+                }
+                Err(e) => self.log(format!("Failed to delete mod `{entry_name}`: {e}")),
+            }
+        }
+    }
+
+    fn ui_mods_github(&mut self, ui: &mut egui::Ui) {
+        let t = ui_text(self.cfg.language);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Search:").size(11.5).color(TEXT_MUTED));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.remote_search_query)
+                    .hint_text(t.mods_github_search_hint)
+                    .desired_width(240.0),
+            );
+            if let Some(note) = &self.remote_mods_status {
+                ui.label(RichText::new(note).size(11.0).color(TEXT_DIM));
+            }
+        });
+        ui.add_space(6.0);
+
+        if self.remote_mods_loading {
+            ui.label(RichText::new(t.mods_github_loading).color(SAND_BRIGHT));
+            return;
+        }
+        if let Some(err) = &self.remote_mods_error {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(44, 22, 20))
+                .stroke(Stroke::new(1.0, RUST_WARN))
+                .corner_radius(CornerRadius::same(2))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("{} ({err})", t.mods_github_offline))
+                            .size(11.5)
+                            .color(Color32::from_rgb(244, 179, 168)),
+                    );
+                });
+            if self.remote_mods.is_empty() {
+                return;
+            }
+            ui.add_space(6.0);
+        }
+        if self.remote_mods.is_empty() {
+            ui.label(RichText::new(t.mods_github_empty).color(TEXT_MUTED));
+            return;
+        }
+
+        let installed_by_id: HashMap<String, (String, bool, usize)> = self
+            .mods
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id.clone(), (m.version.clone(), m.enabled, i)))
+            .collect();
+
+        let q = self.remote_search_query.trim().to_ascii_lowercase();
+        let filtered_indices: Vec<usize> = self
+            .remote_mods
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| {
+                q.is_empty()
+                    || m.name.to_ascii_lowercase().contains(&q)
+                    || m.id.to_ascii_lowercase().contains(&q)
+                    || m.author.to_ascii_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        let avail_w = ui.available_width();
+        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let mut install_idx: Option<usize> = None;
+        let mut toggle_installed_idx: Option<usize> = None;
+
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(left_w);
+                egui::ScrollArea::vertical()
+                    .id_salt("github_mods_list_scroll")
+                    .max_height(325.0)
+                    .show(ui, |ui| {
+                        for &idx in &filtered_indices {
+                            let m = &self.remote_mods[idx];
+                            let selected = self.selected_remote_mod_idx == Some(idx);
+                            let installed = installed_by_id.get(&m.id);
+                            let has_update = installed
+                                .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
+                                .unwrap_or(false);
+                            let thumb = m
+                                .icon_url
+                                .as_ref()
+                                .and_then(|u| self.mod_thumbs.get(u))
+                                .and_then(|o| o.as_ref());
+
+                            let card_bg = if selected {
+                                Color32::from_rgb(28, 32, 38)
+                            } else {
+                                Color32::from_rgb(17, 19, 24)
+                            };
+                            let card_stroke = if selected { SAND_BASE } else { BORDER_STEEL };
+
+                            egui::Frame::new()
+                                .fill(card_bg)
+                                .stroke(Stroke::new(1.0, card_stroke))
+                                .corner_radius(CornerRadius::same(2))
+                                .inner_margin(egui::Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        draw_mod_thumb(ui, thumb, 36.0, installed.is_some());
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 1.0;
+                                            if ui
+                                                .selectable_label(
+                                                    selected,
+                                                    RichText::new(&m.name)
+                                                        .strong()
+                                                        .color(TEXT_BONE),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.selected_remote_mod_idx = Some(idx);
+                                            }
+                                            ui.horizontal(|ui| {
+                                                let kb = (m.total_bytes as f64 / 1024.0).max(0.1);
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "v{}  ·  {:.0} KB",
+                                                        m.version, kb
+                                                    ))
+                                                    .monospace()
+                                                    .size(10.0)
+                                                    .color(TEXT_MUTED),
+                                                );
+                                                if has_update {
+                                                    ui.label(
+                                                        RichText::new(t.mods_badge_update)
+                                                            .monospace()
+                                                            .size(10.0)
+                                                            .strong()
+                                                            .color(SAND_BRIGHT),
+                                                    );
+                                                } else if installed.is_some() {
+                                                    ui.label(
+                                                        RichText::new(t.mods_badge_installed)
+                                                            .monospace()
+                                                            .size(10.0)
+                                                            .strong()
+                                                            .color(OLIVE_READY),
+                                                    );
+                                                }
+                                            });
+                                        });
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
+                    });
+            });
+
+            ui.separator();
+
+            ui.vertical(|ui| {
+                if let Some(sel_idx) = self.selected_remote_mod_idx {
+                    if let Some(m) = self.remote_mods.get(sel_idx) {
+                        let thumb = m
+                            .icon_url
+                            .as_ref()
+                            .and_then(|u| self.mod_thumbs.get(u))
+                            .and_then(|o| o.as_ref());
+                        let installed = installed_by_id.get(&m.id);
+                        let has_update = installed
+                            .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
+                            .unwrap_or(false);
+
+                        ui.horizontal(|ui| {
+                            draw_mod_thumb(ui, thumb, 64.0, installed.is_some());
+                            ui.add_space(8.0);
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(format!("{}   •   v{}", m.name, m.version))
+                                        .size(13.5)
+                                        .strong()
+                                        .color(SAND_BRIGHT),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{}  ·  ID: {}", m.author, m.id))
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                );
+                                if let Some(gv) = &m.game_version {
+                                    ui.label(
+                                        RichText::new(format!("Day R: {gv}  ·  {} files ({:.1} KB)", m.files.len(), m.total_bytes as f64 / 1024.0))
+                                            .size(10.5)
+                                            .color(TEXT_DIM),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new(format!("{} files ({:.1} KB)", m.files.len(), m.total_bytes as f64 / 1024.0))
+                                            .size(10.5)
+                                            .color(TEXT_DIM),
+                                    );
+                                }
+                            });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+
+                        ui.label(
+                            RichText::new(if m.description.is_empty() {
+                                "No description provided."
+                            } else {
+                                m.description.as_str()
+                            })
+                            .size(12.0)
+                            .color(TEXT_BONE),
+                        );
+
+                        if !m.dependencies.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(t.mods_deps_label)
+                                    .size(11.0)
+                                    .strong()
+                                    .color(SAND_BASE),
+                            );
+                            for dep in &m.dependencies {
+                                let dep_ok = installed_by_id.contains_key(&dep.id);
+                                let ver_note = dep
+                                    .min_version
+                                    .as_deref()
+                                    .map(|v| format!(" >= {v}"))
+                                    .unwrap_or_default();
+                                let status = if dep_ok {
+                                    "installed"
+                                } else {
+                                    "will auto-install"
+                                };
+                                ui.label(
+                                    RichText::new(format!("• {}{} ({status})", dep.id, ver_note))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(if dep_ok { OLIVE_READY } else { SAND_HOVER }),
+                                );
+                            }
+                        }
+
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            let btn_text = if has_update {
+                                format!("{} (v{})", t.btn_update_mod, m.version)
+                            } else if installed.is_some() {
+                                t.btn_reinstall_mod.to_string()
+                            } else {
+                                t.btn_install_mod.to_string()
+                            };
+                            if ui
+                                .add_enabled(
+                                    !self.busy,
+                                    egui::Button::new(
+                                        RichText::new(btn_text)
+                                            .strong()
+                                            .color(SAND_BRIGHT),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                install_idx = Some(sel_idx);
+                            }
+
+                            if let Some((_, is_enabled, local_idx)) = installed {
+                                let toggle_lbl = if *is_enabled { "Disable" } else { "Enable" };
+                                if ui.button(toggle_lbl).clicked() {
+                                    toggle_installed_idx = Some(*local_idx);
+                                }
+                            }
+
+                            if ui.button(t.btn_open_github).clicked() {
+                                open_url_in_browser(&m.github_url);
+                            }
+                        });
+                    }
+                } else {
+                    ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
+                }
+            });
+        });
+
+        if let Some(idx) = install_idx {
+            self.start_install_remote_mod(idx);
+        }
+        if let Some(local_idx) = toggle_installed_idx {
+            self.toggle_mod(local_idx);
+        }
+    }
+
+    fn ui_mods_dev(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let t = ui_text(self.cfg.language);
+        ui.label(RichText::new(t.mods_dev_hint).size(11.5).color(TEXT_MUTED));
+        ui.add_space(6.0);
+
+        if self.dev_mods.is_empty() {
+            ui.label(RichText::new(t.mods_dev_empty).color(TEXT_MUTED));
+            return;
+        }
+
+        let icon_paths: Vec<Option<PathBuf>> =
+            self.dev_mods.iter().map(|m| m.icon_path.clone()).collect();
+        let thumbs: Vec<Option<TextureHandle>> = icon_paths
+            .iter()
+            .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
+            .collect();
+
+        let avail_w = ui.available_width();
+        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let mut load_idx: Option<usize> = None;
+
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(left_w);
+                egui::ScrollArea::vertical()
+                    .id_salt("dev_mods_list_scroll")
+                    .max_height(315.0)
+                    .show(ui, |ui| {
+                        for (idx, m) in self.dev_mods.iter().enumerate() {
+                            let selected = self.selected_dev_mod_idx == Some(idx);
+                            let card_bg = if selected {
+                                Color32::from_rgb(28, 32, 38)
+                            } else {
+                                Color32::from_rgb(17, 19, 24)
+                            };
+                            let card_stroke = if selected { SAND_BASE } else { BORDER_STEEL };
+                            egui::Frame::new()
+                                .fill(card_bg)
+                                .stroke(Stroke::new(1.0, card_stroke))
+                                .corner_radius(CornerRadius::same(2))
+                                .inner_margin(egui::Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        draw_mod_thumb(
+                                            ui,
+                                            thumbs.get(idx).and_then(|o| o.as_ref()),
+                                            34.0,
+                                            true,
+                                        );
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 1.0;
+                                            if ui
+                                                .selectable_label(
+                                                    selected,
+                                                    RichText::new(&m.name)
+                                                        .strong()
+                                                        .color(TEXT_BONE),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.selected_dev_mod_idx = Some(idx);
+                                            }
+                                            ui.label(
+                                                RichText::new(format!("{}  ·  v{}", m.id, m.version))
+                                                    .monospace()
+                                                    .size(10.0)
+                                                    .color(SAND_HOVER),
+                                            );
+                                        });
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
+                    });
+            });
+
+            ui.separator();
+
+            ui.vertical(|ui| {
+                if let Some(sel_idx) = self.selected_dev_mod_idx {
+                    if let Some(m) = self.dev_mods.get(sel_idx) {
+                        let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
+                        ui.horizontal(|ui| {
+                            draw_mod_thumb(ui, sel_thumb, 54.0, true);
+                            ui.add_space(8.0);
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(format!("{}   •   v{}", m.name, m.version))
+                                        .size(13.0)
+                                        .strong()
+                                        .color(SAND_BRIGHT),
+                                );
+                                ui.label(
+                                    RichText::new(format!("ID: {}  ·  {}", m.id, m.author))
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                );
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(if m.description.is_empty() {
+                                "No description provided."
+                            } else {
+                                m.description.as_str()
+                            })
+                            .size(12.0)
+                            .color(TEXT_BONE),
+                        );
+                        ui.add_space(10.0);
+                        if ui
+                            .button(RichText::new(t.btn_load_dev_mod).strong().color(SAND_BRIGHT))
+                            .clicked()
+                        {
+                            load_idx = Some(sel_idx);
+                        }
+                    }
+                }
+            });
+        });
+
+        if let Some(idx) = load_idx {
+            self.load_dev_mod(idx);
+        }
     }
 
     fn ui_saves_tab(&mut self, ui: &mut egui::Ui) {
@@ -3346,6 +4173,46 @@ impl eframe::App for LauncherApp {
             }
         }
 
+        if let Some(rx) = &self.remote_mods_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.remote_mods_loading = false;
+                self.remote_mods_rx = None;
+                match res {
+                    Ok(cat) => {
+                        self.remote_mods_status = Some(cat.source_note.clone());
+                        self.remote_mods_error = None;
+                        self.remote_mods = cat.mods;
+                        self.selected_remote_mod_idx = if self.remote_mods.is_empty() {
+                            None
+                        } else {
+                            Some(0)
+                        };
+                        self.spawn_remote_thumb_loader(&self.remote_mods);
+                        self.log(format!(
+                            "GitHub mod catalog loaded ({} mod(s)).",
+                            self.remote_mods.len()
+                        ));
+                    }
+                    Err(err) => {
+                        self.remote_mods_error = Some(err.clone());
+                        self.log(format!("GitHub mod catalog fetch failed: {err}"));
+                    }
+                }
+            } else {
+                ctx.request_repaint();
+            }
+        }
+
+        let mut got_thumb = false;
+        while let Ok((url, bytes_opt)) = self.remote_thumb_rx.try_recv() {
+            let tex = bytes_opt.and_then(|b| decode_thumbnail_texture(ctx, &url, &b));
+            self.mod_thumbs.insert(url, tex);
+            got_thumb = true;
+        }
+        if got_thumb {
+            ctx.request_repaint();
+        }
+
         if let Some(rx) = &self.worker_rx {
             let mut finished_msg: Option<Result<String, String>> = None;
             while let Ok(ev) = rx.try_recv() {
@@ -3401,7 +4268,7 @@ impl eframe::App for LauncherApp {
             )
             .show(ctx, |ui| match self.active_tab {
                 NavTab::Game => self.ui_game_tab(ui, ctx),
-                NavTab::Mods => self.ui_mods_tab(ui),
+                NavTab::Mods => self.ui_mods_tab(ui, ctx),
                 NavTab::Saves => self.ui_saves_tab(ui),
                 NavTab::Patches => self.ui_patches_tab(ui),
                 NavTab::Android => self.ui_android_tab(ui),
@@ -3425,6 +4292,7 @@ enum UiIcon {
     Refresh,
     Download,
     Terminal,
+    Globe,
 }
 
 fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -3574,6 +4442,13 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32)
             painter.line_segment([p(4.4, 6.0), p(6.8, 8.0)], st);
             painter.line_segment([p(6.8, 8.0), p(4.4, 10.0)], st);
             painter.line_segment([p(8.2, 10.0), p(11.4, 10.0)], st);
+        }
+        UiIcon::Globe => {
+            painter.circle_stroke(p(8.0, 8.0), 5.8 * u, st);
+            painter.line_segment([p(2.3, 8.0), p(13.7, 8.0)], st);
+            painter.line_segment([p(8.0, 2.2), p(8.0, 13.8)], st);
+            painter.line_segment([p(4.4, 4.4), p(11.6, 4.4)], st);
+            painter.line_segment([p(4.4, 11.6), p(11.6, 11.6)], st);
         }
     }
 }

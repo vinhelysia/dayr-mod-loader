@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-Chơi **Day R Survival** trên Windows hoặc tạo ứng dụng **Day R Offline** riêng trên Android. Cả hai dùng ModLoader v2 và có thể chuyển bản lưu cục bộ qua tệp ZIP.
+Chơi **Day R Survival** trên Windows hoặc tạo ứng dụng **Day R Offline** riêng trên Android. Cả hai dùng **ModLoader v3.2** (hỗ trợ phụ thuộc theo phiên bản, trình duyệt mod GitHub tích hợp và chế độ Sandbox Map) và có thể chuyển bản lưu cục bộ qua tệp ZIP.
 
 Dùng bản Day R đã cài hoặc gói cài đặt bạn có sẵn. Dự án hỗ trợ phiên bản game `1.920.1.2`. Nên dùng phiên bản này khi cài theo hướng dẫn.
 
@@ -29,7 +29,7 @@ Nếu trình quản lý mod đang dùng tiếng Anh, bấm **EN | vi** để chu
 
 ## Cài hoặc tắt mod
 
-Chọn mod `.zip` hoặc `.json` tương thích với ModLoader v2 từ nguồn bạn tin cậy. Với mod dạng thư mục, tệp ZIP có thể chứa `mod.json` và `init.lua` ngay ở cấp ngoài cùng hoặc bên trong một thư mục cấp đầu tiên.
+Chọn mod `.zip` hoặc `.json` tương thích với ModLoader v2/v3 từ tab **Duyệt GitHub** tích hợp hoặc nguồn bạn tin cậy. Với mod dạng thư mục, tệp ZIP có thể chứa `mod.json` và `init.lua` ngay ở cấp ngoài cùng hoặc bên trong một thư mục cấp đầu tiên.
 
 | Nền tảng | Cách thực hiện |
 | --- | --- |

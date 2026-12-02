@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Install and run **Day R Survival** on Windows, or create a separate **Day R Offline** app on Android. Both use ModLoader v2 and can exchange local save ZIPs.
+Install and run **Day R Survival** on Windows, or create a separate **Day R Offline** app on Android. Both use **ModLoader v3.2** (with versioned mod dependencies, built-in GitHub Mod Browser, and Sandbox Map mode) and can exchange local save ZIPs.
 
 Use your own Day R installation or game package. The project targets game version `1.920.1.2`, which is the version to start with when using this guide.
 
@@ -29,7 +29,7 @@ Tap **EN | vi** in the mod manager to switch to Vietnamese.
 
 ## Install or disable a mod
 
-Use a compatible ModLoader v2 `.zip` or `.json` mod from a source you trust. A folder mod ZIP can contain `mod.json` and `init.lua` at the archive root or inside one top-level folder.
+Use a compatible ModLoader v2/v3 `.zip` or `.json` mod from the built-in **Browse GitHub** tab or a source you trust. A folder mod ZIP can contain `mod.json` and `init.lua` at the archive root or inside one top-level folder.
 
 | Platform | Steps |
 | --- | --- |

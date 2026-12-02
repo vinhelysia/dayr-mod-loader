@@ -621,4 +621,72 @@ public final class Strings {
     public static String dlgDownloadFailedTitle(String l) {
         return isVi(l) ? "Tải bản cập nhật thất bại" : "Update Download Failed";
     }
+
+    public static String modsSubInstalled(String l, int count) {
+        return isVi(l) ? "Đã cài (" + count + ")" : "Installed (" + count + ")";
+    }
+
+    public static String modsSubGitHub(String l) {
+        return isVi(l) ? "Kho GitHub" : "GitHub Online";
+    }
+
+    public static String modsGitHubLoading(String l) {
+        return isVi(l)
+                ? "Đang tải danh sách mod từ GitHub (vinhelysia/dayr-mod-loader)..."
+                : "Fetching mods from GitHub (vinhelysia/dayr-mod-loader)...";
+    }
+
+    public static String modsGitHubOffline(String l, String reason) {
+        return isVi(l)
+                ? "Không kết nối được GitHub (" + reason + "). Các mod đã cài trên máy vẫn hoạt động bình thường."
+                : "GitHub unreachable (" + reason + "). Local installed mods still work offline.";
+    }
+
+    public static String modsGitHubEmpty(String l) {
+        return isVi(l)
+                ? "Chưa tìm thấy mod nào trong thư mục mods/ trên GitHub."
+                : "No published mods found under mods/ on GitHub yet.";
+    }
+
+    public static String btnRetry(String l) {
+        return isVi(l) ? "Thử lại" : "Retry";
+    }
+
+    public static String btnInstallRemoteMod(String l) {
+        return isVi(l) ? "Tải & Cài" : "Install";
+    }
+
+    public static String btnUpdateRemoteMod(String l, String version) {
+        return isVi(l) ? "Cập nhật v" + version : "Update v" + version;
+    }
+
+    public static String btnReinstallRemoteMod(String l) {
+        return isVi(l) ? "Cài lại" : "Reinstall";
+    }
+
+    public static String badgeInstalled(String l) {
+        return isVi(l) ? "ĐÃ CÀI" : "INSTALLED";
+    }
+
+    public static String badgeUpdateAvail(String l) {
+        return isVi(l) ? "CÓ BẢN MỚI" : "UPDATE";
+    }
+
+    public static String dlgInstallingModTitle(String l, String modName) {
+        return isVi(l) ? "Đang tải " + modName : "Installing " + modName;
+    }
+
+    public static String dlgModDownloadFailedTitle(String l) {
+        return isVi(l) ? "Tải mod thất bại" : "Mod Download Failed";
+    }
+
+    public static String toastModInstalledFromGitHub(String l, String modName) {
+        return isVi(l)
+                ? "Đã cài " + modName + "! Nhấn ĐỒNG BỘ & MỞ DAY R để nạp vào game."
+                : "Installed " + modName + "! Tap SYNC & LAUNCH DAY R to load it in-game.";
+    }
+
+    public static String modsDepsLine(String l, String deps) {
+        return isVi(l) ? "Phụ thuộc: " + deps : "Requires: " + deps;
+    }
 }

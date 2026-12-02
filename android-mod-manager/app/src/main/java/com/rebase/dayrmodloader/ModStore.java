@@ -112,7 +112,7 @@ public final class ModStore {
 
         for (File child : children) {
             String fname = child.getName();
-            if ("mod_index.json".equals(fname)) {
+            if ("mod_index.json".equals(fname) || "catalog.json".equals(fname)) {
                 continue;
             }
             if (child.isDirectory()) {
@@ -122,6 +122,7 @@ public final class ModStore {
                 String author = "Custom";
                 String description = "";
                 String entryScript = "init.lua";
+                String explicitIcon = null;
                 File jsonFile = new File(child, "mod.json");
                 boolean hasJson = jsonFile.isFile();
                 StringBuilder preview = new StringBuilder();
@@ -136,6 +137,10 @@ public final class ModStore {
                         if (obj.has("author")) author = obj.optString("author", author);
                         if (obj.has("description")) description = obj.optString("description", description);
                         if (obj.has("entry")) entryScript = obj.optString("entry", entryScript);
+                        if (obj.has("icon")) explicitIcon = obj.optString("icon", null);
+                        if ((explicitIcon == null || explicitIcon.trim().isEmpty()) && obj.has("thumbnail")) {
+                            explicitIcon = obj.optString("thumbnail", null);
+                        }
                     } catch (Exception ignored) {
                     }
                 }
@@ -147,6 +152,7 @@ public final class ModStore {
                     preview.append(readTextFile(scriptFile));
                 }
                 if (hasJson || scriptFile.isFile()) {
+                    String iconPath = resolveLocalIconPath(child, explicitIcon);
                     out.add(new ModEntry(
                             id,
                             name,
@@ -158,7 +164,8 @@ public final class ModStore {
                             !disabled.contains(id),
                             fname,
                             hasJson,
-                            preview.toString()
+                            preview.toString(),
+                            iconPath
                     ));
                 }
             } else if (child.isFile() && fname.endsWith(".json")) {
@@ -174,7 +181,8 @@ public final class ModStore {
                         !disabled.contains(fname),
                         fname,
                         true,
-                        readTextFile(child)
+                        readTextFile(child),
+                        null
                 ));
             }
         }
@@ -296,6 +304,75 @@ public final class ModStore {
         } finally {
             deleteRecursively(stage);
         }
+    }
+
+    public String installFolderFromDir(String rawModId, File sourceDir) throws IOException {
+        if (sourceDir == null || !sourceDir.isDirectory()) {
+            throw new IOException("Source mod directory missing");
+        }
+        String modId = sanitizeId(rawModId != null ? rawModId.trim() : "");
+        if (modId.isEmpty()) {
+            modId = "custom_mod_" + (System.currentTimeMillis() % 10000);
+        }
+        File modJson = new File(sourceDir, "mod.json");
+        File initLua = new File(sourceDir, "init.lua");
+        if (!modJson.isFile() && !initLua.isFile()) {
+            throw new IOException("Downloaded mod folder missing mod.json and init.lua");
+        }
+        File destDir = new File(modsRoot, modId);
+        deleteRecursively(destDir);
+        copyDirRecursive(sourceDir, destDir);
+        setEnabled(modId, true);
+        return modId;
+    }
+
+    public static boolean isSafeRelativePath(String rel) {
+        if (rel == null) return false;
+        String trimmed = rel.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.contains(":")) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (trimmed.charAt(i) < 32) return false;
+        }
+        String[] parts = trimmed.replace('\\', '/').split("/");
+        for (String seg : parts) {
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static String resolveLocalIconPath(File modDir, String explicitIcon) {
+        if (modDir == null || !modDir.isDirectory()) return null;
+        if (explicitIcon != null && isSafeRelativePath(explicitIcon)) {
+            String norm = explicitIcon.trim().replace('\\', '/');
+            File candidate = new File(modDir, norm);
+            if (candidate.isFile()) {
+                return candidate.getAbsolutePath();
+            }
+        }
+        String[] rootCandidates = {"icon.png", "thumbnail.png", "thumb.png", "icon.jpg", "thumbnail.jpg"};
+        for (String cand : rootCandidates) {
+            File f = new File(modDir, cand);
+            if (f.isFile()) {
+                return f.getAbsolutePath();
+            }
+        }
+        File assetsDir = new File(modDir, "assets");
+        File[] assets = assetsDir.isDirectory() ? assetsDir.listFiles() : null;
+        if (assets != null) {
+            Arrays.sort(assets, Comparator.comparing(File::getName));
+            for (File f : assets) {
+                if (!f.isFile()) continue;
+                String lower = f.getName().toLowerCase(java.util.Locale.ROOT);
+                if (lower.endsWith(".png") && !lower.contains("battle")) {
+                    return f.getAbsolutePath();
+                }
+            }
+        }
+        return null;
     }
 
     private File locateExtractedModRoot(File stage) {

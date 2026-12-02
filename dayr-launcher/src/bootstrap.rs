@@ -21,6 +21,9 @@ pub struct ModMetadata {
     pub description: Option<String>,
     pub entry: Option<String>,
     pub enabled: Option<bool>,
+    pub icon: Option<String>,
+    pub thumbnail: Option<String>,
+    pub game_version: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +38,7 @@ pub struct DiscoveredMod {
     pub enabled: bool,
     pub entry_script: String,
     pub preview: String,
+    pub icon_path: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -429,12 +433,15 @@ end
 return M
 "#;
 
-pub const MODLOADER_LUA: &str = r##"-- Cross-platform Day R Mod Loader v3 (PC + Android)
+pub const MODLOADER_LUA: &str = r##"-- Cross-platform Day R Mod Loader v3.2 (PC + Android)
 local ModAPI = {
-    version = "3.0",
+    version = "3.2",
     platform = (system and system.getInfo and system.getInfo("platform")) or "unknown",
     gameVersion = "unknown",
     loadedMods = {},
+    modMeta = {},
+    missingDependencies = {},
+    _frameworks = {},
     _moduleHooks = {},
     _bootCallbacks = {},
     _keybinds = {},
@@ -453,6 +460,17 @@ local ModAPI = {
     _overlayLayer = nil,
     _bootStrings = {},
     _overrideDocsRoot = nil,
+    _wrappedMethods = {},
+    _mainMenuButtons = {},
+    _sandboxMaps = {},
+    _sandboxMapsById = {},
+    _activeSandboxMap = nil,
+    _sandboxRelicsBoost = false,
+    _sandboxCoreHooksInstalled = false,
+    _sandboxHudGroup = nil,
+    _sandboxHudState = nil,
+    _sandboxSelectPage = 1,
+    _sandboxUiRegistered = false,
 }
 
 local function writeModLog(line)
@@ -1819,163 +1837,1428 @@ function ModAPI._syncFromAndroidManager(opts)
     return true
 end
 
-function ModAPI._discoverAndLoad(opts)
-    opts = opts or {}
-    pcall(ModAPI._syncFromAndroidManager, opts)
-    local okJson, json = pcall(require, "json")
-    local seen = {}
+-- Versioned dependencies and shared framework APIs.
+do
+    local pendingFrameworks
 
-    local function registerLoaded(id, sourceLabel)
-        seen[id] = true
-        ModAPI.loadedMods[#ModAPI.loadedMods + 1] = { id = id, source = sourceLabel }
+    local function versionParts(value)
+        if type(value) ~= "string" then return nil end
+        value = value:match("^%s*(.-)%s*$"):gsub("^>=%s*", ""):gsub("^[vV]", "")
+        if not value:match("^%d[%d%.]*$") or value:find("..", 1, true) or value:sub(-1) == "." then return nil end
+        local parts = {}
+        for part in value:gmatch("%d+") do
+            parts[#parts + 1] = part:gsub("^0+", "")
+        end
+        return parts
     end
 
-    local function loadFolderMod(id, baseDir, fsRoot, entryScript, hasJson)
-        if seen[id] then
-            return
+    -- Returns -1, 0, 1, or nil for an invalid dotted numeric version.
+    function ModAPI.compareVersions(a, b)
+        a, b = versionParts(a), versionParts(b)
+        if not a or not b then return nil end
+        for i = 1, math.max(#a, #b) do
+            local x, y = a[i] or "", b[i] or ""
+            if #x ~= #y then return #x < #y and -1 or 1 end
+            if x ~= y then return x < y and -1 or 1 end
         end
-        local meta = { id = id, name = id }
-        local jsonRel = fsRoot and (fsRoot .. "/" .. id .. "/mod.json") or ("mods/" .. id .. "/mod.json")
-        local metaRaw = readFileBytes(jsonRel, baseDir)
-        if metaRaw and okJson and json then
-            local okDec, dec = pcall(json.decode, metaRaw)
-            if okDec and type(dec) == "table" then
-                meta = dec
-                if meta.enabled == false then
+        return 0
+    end
+
+    local function meetsVersion(version, minimum)
+        if minimum == nil then return true end
+        local comparison = ModAPI.compareVersions(version, minimum)
+        return comparison ~= nil and comparison >= 0
+    end
+
+    function ModAPI.hasMod(id, minimum)
+        local info = ModAPI.modMeta[id]
+        return info ~= nil and meetsVersion(info.version, minimum)
+    end
+
+    function ModAPI.provide(id, version, api)
+        if type(id) ~= "string" or id == "" or not versionParts(version) or type(api) ~= "table" then return false end
+        local target = pendingFrameworks or ModAPI._frameworks
+        if ModAPI._frameworks[id] or target[id] then return false end
+        target[id] = { version = version, api = api }
+        return true
+    end
+
+    function ModAPI.getFramework(id, minimum)
+        local entry = ModAPI._frameworks[id] or (pendingFrameworks and pendingFrameworks[id])
+        if entry and meetsVersion(entry.version, minimum) then return entry.api, entry.version end
+    end
+
+    function ModAPI.getMissingDependencies(id)
+        return ModAPI.missingDependencies[id] or {}
+    end
+
+    local function normalizeDependencies(raw)
+        local deps = {}
+        if type(raw) == "table" then
+            for key, value in pairs(raw) do
+                local id, minimum, optional
+                if type(key) == "string" then
+                    id, minimum = key, value
+                elseif type(value) == "string" then
+                    id = value
+                elseif type(value) == "table" then
+                    id, minimum, optional = value.id, value.min_version, value.optional == true
+                end
+                if type(id) == "string" and id:match("^[%w_%-]+$") then
+                    deps[#deps + 1] = { id = id, min_version = minimum, optional = optional == true }
+                end
+            end
+        end
+        table.sort(deps, function(a, b)
+            if a.optional ~= b.optional then return not a.optional end
+            if a.id ~= b.id then return a.id < b.id end
+            return tostring(a.min_version) < tostring(b.min_version)
+        end)
+        return deps
+    end
+
+    function ModAPI._discoverAndLoad(opts)
+        opts = opts or {}
+        pcall(ModAPI._syncFromAndroidManager, opts)
+        local okJson, json = pcall(require, "json")
+        local okLfs, lfs = pcall(require, "lfs")
+        local candidates, order = {}, {}
+
+        local function decode(raw, label)
+            if raw and okJson and json then
+                local ok, data = pcall(json.decode, raw)
+                if ok and type(data) == "table" then return data end
+                writeModLog("failed to decode mod JSON: " .. label)
+            end
+        end
+
+        local function collect(id, kind, root, base, source, indexEntry)
+            if type(id) ~= "string" or candidates[id] or ModAPI.modMeta[id] then return end
+            if kind == "folder" and not id:match("^[%w_%-]+$") then return end
+            if kind == "json" and (id == "mod_index.json" or not id:match("^[^/\\:]+%.json$")) then return end
+            local prefix = root .. "/" .. id
+            local metaPath = kind == "folder" and (prefix .. "/mod.json") or prefix
+            local raw = readFileBytes(metaPath, base)
+            local decoded = decode(raw, metaPath)
+            if kind == "json" and not decoded then return end
+            local meta = decoded or { name = id }
+            local script, explicit
+            if kind == "folder" then
+                local declared = type(meta.entry) == "string" and meta.entry or nil
+                local indexed = indexEntry and indexEntry.entry
+                local name = (type(indexed) == "string" and indexed) or declared or "init.lua"
+                explicit = declared ~= nil or name ~= "init.lua"
+                if name:find("..", 1, true) or name:sub(1, 1) == "/" or not name:match("^[%w_%-%./]+%.lua$") then
+                    writeModLog("invalid Lua entry for `" .. id .. "`: " .. name)
                     return
                 end
-                if not entryScript and type(meta.entry) == "string" then
-                    entryScript = meta.entry
-                end
-                ModAPI._applyJsonPayload(meta, id .. "/mod.json")
+                script = prefix .. "/" .. name
+                if not raw and not readFileBytes(script, base) and meta.enabled ~= false then return end
             end
-        elseif hasJson then
-            writeModLog("warning: failed to read " .. jsonRel)
+            meta.id = id
+            local candidate = { id = id, meta = meta, payload = decoded, label = kind == "folder" and (id .. "/mod.json") or id,
+                script = script, explicit = explicit, base = base, source = source, dependencies = normalizeDependencies(kind == "folder" and meta.dependencies) }
+            candidates[id] = candidate
+            order[#order + 1] = candidate
         end
 
-        local scriptName = entryScript or "init.lua"
-        local scriptRel = fsRoot and (fsRoot .. "/" .. id .. "/" .. scriptName) or ("mods/" .. id .. "/" .. scriptName)
-        local scriptOk, scriptErr = loadLuaScript(scriptRel, baseDir, meta)
-        if scriptOk then
-            writeModLog("loaded Lua mod `" .. tostring(meta.name or id) .. "` (" .. id .. ")")
-            registerLoaded(id, fsRoot and "documents" or "bundled")
-        elseif scriptErr and not string.find(tostring(scriptErr), "file not found", 1, true) then
-            writeModLog("error running `" .. id .. "/" .. scriptName .. "`: " .. tostring(scriptErr))
-        elseif metaRaw then
-            registerLoaded(id, fsRoot and "documents" or "bundled")
-        end
-    end
-
-    local function loadFlatJson(fileName, baseDir, fsRoot)
-        if seen[fileName] or fileName == "mod_index.json" then
-            return
-        end
-        local rel = fsRoot and (fsRoot .. "/" .. fileName) or ("mods/" .. fileName)
-        local raw = readFileBytes(rel, baseDir)
-        if not raw then
-            return
-        end
-        if okJson and json then
-            local okDec, dec = pcall(json.decode, raw)
-            if okDec and type(dec) == "table" then
-                ModAPI._applyJsonPayload(dec, fileName)
-                registerLoaded(fileName, fsRoot and "documents" or "bundled")
-            else
-                writeModLog("failed to decode mod JSON: " .. tostring(fileName))
-            end
-        end
-    end
-
-    local function loadFromIndex(indexRaw, baseDir, fsRoot)
-        if not indexRaw or not okJson or not json then
-            return
-        end
-        local okIdx, idx = pcall(json.decode, indexRaw)
-        if okIdx and type(idx) == "table" and type(idx.mods) == "table" then
-            for _, item in ipairs(idx.mods) do
-                if type(item) == "table" then
-                    if item.kind == "folder" and item.id then
-                        loadFolderMod(item.id, baseDir, fsRoot, item.entry, item.has_json)
-                    elseif item.kind == "json" and item.file then
-                        loadFlatJson(item.file, baseDir, fsRoot)
+        local function collectRoot(root, base, diskRoot, source)
+            if not root then return end
+            local raw = readFileBytes(root .. "/mod_index.json", base)
+            if raw and source == "documents" then ModAPI._activeIndexRaw = raw end
+            local index = decode(raw, root .. "/mod_index.json")
+            if index and type(index.mods) == "table" then
+                for _, item in ipairs(index.mods) do
+                    if type(item) == "table" then
+                        if item.kind == "folder" then collect(item.id, "folder", root, base, source, item)
+                        elseif item.kind == "json" then collect(item.file, "json", root, base, source) end
                     end
                 end
             end
-        end
-    end
-
-    -- 1. Load live synced/hot-dropped Documents mods first (takes priority over baked ResourceDirectory mods)
-    local docMods = opts.docsModsDir
-    if not docMods and system and system.pathForFile and system.DocumentsDirectory then
-        local docsRoot = system.pathForFile(nil, system.DocumentsDirectory) or system.pathForFile("", system.DocumentsDirectory)
-        if docsRoot then
-            docMods = trimTrailingSlash(docsRoot) .. "/mods"
-        end
-    end
-    if docMods then
-        local docIdxRaw = readFileBytes(trimTrailingSlash(docMods) .. "/mod_index.json", nil)
-        if docIdxRaw then
-            ModAPI._activeIndexRaw = docIdxRaw
-        end
-        loadFromIndex(docIdxRaw, nil, trimTrailingSlash(docMods))
-    end
-
-    -- 2. Load bundled mods from ResourceDirectory mod_index.json
-    if opts.resourceModsDir then
-        loadFromIndex(
-            readFileBytes(trimTrailingSlash(opts.resourceModsDir) .. "/mod_index.json", nil),
-            nil,
-            trimTrailingSlash(opts.resourceModsDir)
-        )
-    else
-        loadFromIndex(
-            readFileBytes("mods/mod_index.json", system and system.ResourceDirectory or nil),
-            system and system.ResourceDirectory or nil,
-            nil
-        )
-    end
-
-    -- 3. Fallback directory scan via lfs (Documents first, then Resource)
-    local okLfs, lfs = pcall(require, "lfs")
-    local function scanLfsDir(dirPath, isDocs)
-        if not okLfs or not lfs or not dirPath then
-            return
-        end
-        local okIter, iter, dirObj = pcall(lfs.dir, dirPath)
-        if not okIter or not iter then
-            return
-        end
-        local entries = {}
-        for entry in iter, dirObj do
-            if entry ~= "." and entry ~= ".." and string.sub(entry, -9) ~= ".disabled" then
-                entries[#entries + 1] = entry
+            if not okLfs or not lfs or not diskRoot then return end
+            local ok, iter, dirObj = pcall(lfs.dir, diskRoot)
+            if not ok or not iter then return end
+            local entries = {}
+            for entry in iter, dirObj do
+                if entry ~= "." and entry ~= ".." and entry:sub(-9) ~= ".disabled" then entries[#entries + 1] = entry end
+            end
+            table.sort(entries)
+            for _, entry in ipairs(entries) do
+                local attr = lfs.attributes(diskRoot .. "/" .. entry)
+                if attr and attr.mode == "directory" then collect(entry, "folder", diskRoot, nil, source)
+                elseif entry:sub(-5) == ".json" then collect(entry, "json", diskRoot, nil, source) end
             end
         end
-        table.sort(entries)
-        for _, entry in ipairs(entries) do
-            local full = dirPath .. "/" .. entry
-            local attr = lfs.attributes(full)
-            if attr and attr.mode == "directory" then
-                loadFolderMod(entry, nil, dirPath, nil, true)
-            elseif string.sub(entry, -5) == ".json" then
-                loadFlatJson(entry, nil, dirPath)
+
+        local docMods = opts.docsModsDir
+        if not docMods and system and system.pathForFile and system.DocumentsDirectory then
+            local docsRoot = system.pathForFile(nil, system.DocumentsDirectory) or system.pathForFile("", system.DocumentsDirectory)
+            if docsRoot then docMods = trimTrailingSlash(docsRoot) .. "/mods" end
+        end
+        if docMods then
+            local root = trimTrailingSlash(docMods)
+            collectRoot(root, nil, root, "documents")
+        end
+        if opts.resourceModsDir then
+            local root = trimTrailingSlash(opts.resourceModsDir)
+            collectRoot(root, nil, root, "bundled")
+        else
+            local base = system and system.ResourceDirectory
+            local diskRoot = base and system.pathForFile and system.pathForFile("mods", base)
+            collectRoot("mods", base, diskRoot, "bundled")
+        end
+
+        local function visit(mod)
+            if mod.state then return end
+            if mod.meta.enabled == false then mod.state = "disabled"; return end
+            mod.state = "visiting"
+            local missing = {}
+            for _, dep in ipairs(mod.dependencies) do
+                local provider, reason = candidates[dep.id], nil
+                if provider and provider.state == "visiting" then
+                    reason = "cycle"
+                    writeModLog("dependency cycle: `" .. mod.id .. "` -> `" .. dep.id .. "`")
+                elseif not ModAPI.hasMod(dep.id) and provider then
+                    visit(provider)
+                end
+                if not reason and not ModAPI.hasMod(dep.id, dep.min_version) then
+                    reason = ModAPI.hasMod(dep.id) and "version" or (provider and provider.state or "missing")
+                end
+                if reason and not dep.optional then
+                    missing[#missing + 1] = { id = dep.id, min_version = dep.min_version, reason = reason }
+                    writeModLog("mod `" .. mod.id .. "` requires `" .. dep.id .. "`"
+                        .. (dep.min_version and (" (needs " .. tostring(dep.min_version) .. ", found "
+                            .. tostring(ModAPI.modMeta[dep.id] and ModAPI.modMeta[dep.id].version) .. ")") or "")
+                        .. ": " .. reason)
+                end
+            end
+            ModAPI.missingDependencies[mod.id] = missing
+            if #missing > 0 and mod.meta.strict_dependencies == true then
+                mod.state = "skipped"
+                writeModLog("skipping `" .. mod.id .. "` (strict dependencies)")
+                return
+            end
+
+            if mod.payload then ModAPI._applyJsonPayload(mod.payload, mod.label) end
+            pendingFrameworks = {}
+            if mod.script then
+                -- A manifest with no explicit entry may be a valid JSON-only folder mod.
+                local hasScript = readFileBytes(mod.script, mod.base) ~= nil
+                if hasScript or mod.explicit or not mod.payload then
+                    local ok, err = loadLuaScript(mod.script, mod.base, mod.meta)
+                    if not ok then
+                        pendingFrameworks = nil
+                        mod.state = "failed"
+                        writeModLog("error running `" .. mod.id .. "`: " .. tostring(err))
+                        return
+                    end
+                    writeModLog("loaded Lua mod `" .. tostring(mod.meta.name or mod.id) .. "` (" .. mod.id .. ")")
+                end
+            end
+            for id, entry in pairs(pendingFrameworks) do ModAPI._frameworks[id] = entry end
+            pendingFrameworks = nil
+            mod.state = "loaded"
+            local info = { id = mod.id, version = mod.meta.version, source = mod.source, dependencies = mod.dependencies }
+            ModAPI.modMeta[mod.id] = info
+            ModAPI.loadedMods[#ModAPI.loadedMods + 1] = info
+        end
+
+        for _, mod in ipairs(order) do visit(mod) end
+        pcall(ModAPI._sendDiagReport, "discover", opts)
+    end
+end
+
+-- ============================================================================
+-- ModLoader v3.1 Behavioral Wrapping & Main Menu Extensibility
+-- ============================================================================
+function ModAPI.wrapMethod(modName, methodName, wrapperFn)
+    if type(modName) ~= "string" or type(methodName) ~= "string" or type(wrapperFn) ~= "function" then
+        return false
+    end
+    local key = modName .. "::" .. methodName
+    local reg = ModAPI._wrappedMethods[key]
+    if not reg then
+        reg = {}
+        ModAPI._wrappedMethods[key] = reg
+    end
+    for _, existing in ipairs(reg) do
+        if existing == wrapperFn then
+            return true
+        end
+    end
+    reg[#reg + 1] = wrapperFn
+
+    local function applyToTable(tbl)
+        if type(tbl) ~= "table" then
+            return tbl
+        end
+        local orig = tbl[methodName]
+        if type(orig) ~= "function" then
+            return tbl
+        end
+        tbl.__modapi_wrappers = tbl.__modapi_wrappers or {}
+        tbl.__modapi_wrappers[methodName] = tbl.__modapi_wrappers[methodName] or {}
+        if tbl.__modapi_wrappers[methodName][wrapperFn] then
+            return tbl
+        end
+        tbl.__modapi_wrappers[methodName][wrapperFn] = true
+        tbl[methodName] = function(...)
+            return wrapperFn(orig, ...)
+        end
+        return tbl
+    end
+
+    if type(package) == "table" and type(package.loaded) == "table" and type(package.loaded[modName]) == "table" then
+        applyToTable(package.loaded[modName])
+    end
+
+    ModAPI.onModule(modName, function(tbl)
+        return applyToTable(tbl)
+    end)
+    return true
+end
+
+function ModAPI.registerMainMenuButton(def)
+    if type(def) ~= "table" or type(def.id) ~= "string" or def.id == ""
+       or type(def.text) ~= "string" or def.text == ""
+       or type(def.action) ~= "function" then
+        return false
+    end
+    for _, item in ipairs(ModAPI._mainMenuButtons) do
+        if item.id == def.id then
+            return false
+        end
+    end
+    ModAPI._mainMenuButtons[#ModAPI._mainMenuButtons + 1] = {
+        id = def.id,
+        text = def.text,
+        action = def.action,
+        defaultFile = type(def.defaultFile) == "string" and def.defaultFile or "button1",
+        order = tonumber(def.order) or 100,
+    }
+    return true
+end
+
+-- ============================================================================
+-- Real In-Game Sandbox Map System (PC + Android)
+-- Scoped inside do..end to keep top-level Lua 5.1 local count minimal.
+-- ============================================================================
+do
+    local DEFAULT_SPAWN = { x = 2.07702, y = 4.10365 }
+    local RELIC_ITEM_IDS = {
+        ror_last_postcard = true,
+        ror_readers_ledger = true,
+        ror_muster_badge = true,
+    }
+
+    local function packArgs(...)
+        return { n = select("#", ...), ... }
+    end
+
+    local function trimStr(s)
+        if type(s) ~= "string" then
+            return ""
+        end
+        return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
+    end
+
+    local function isModLoaded(modId)
+        if type(ModAPI.loadedMods) ~= "table" then
+            return false
+        end
+        for _, m in ipairs(ModAPI.loadedMods) do
+            if type(m) == "table" and m.id == modId then
+                return true
             end
         end
-        local _ = isDocs
+        return false
     end
 
-    if docMods then
-        scanLfsDir(trimTrailingSlash(docMods), true)
+    local function normalizeStarterItems(rawList)
+        local out = {}
+        if type(rawList) ~= "table" then
+            return out
+        end
+        for _, entry in ipairs(rawList) do
+            if type(entry) == "table" then
+                local itemId = entry.itemId or entry.id or entry[1]
+                local qty = tonumber(entry.qty or entry.quantity or entry[2]) or 1
+                if type(itemId) == "string" and itemId ~= "" and qty > 0 then
+                    out[#out + 1] = { itemId = itemId, qty = math.floor(qty) }
+                end
+            end
+        end
+        return out
     end
 
-    if opts.resourceModsDir then
-        scanLfsDir(trimTrailingSlash(opts.resourceModsDir), false)
-    elseif system and system.pathForFile and system.ResourceDirectory then
-        local resMods = system.pathForFile("mods", system.ResourceDirectory)
-        scanLfsDir(resMods, false)
+    local function normalizeCities(rawCities)
+        local out = {}
+        if type(rawCities) ~= "table" then
+            return out
+        end
+        for _, c in ipairs(rawCities) do
+            if type(c) == "table" and type(c.id) == "string" and c.id ~= "" then
+                out[#out + 1] = {
+                    id = c.id,
+                    name = type(c.name) == "string" and c.name or c.id,
+                    x = tonumber(c.x) or DEFAULT_SPAWN.x,
+                    y = tonumber(c.y) or DEFAULT_SPAWN.y,
+                    cityTypeId = tonumber(c.cityTypeId) or 2,
+                    miniCount = math.max(5, tonumber(c.miniCount) or 9),
+                    radiation = tonumber(c.radiation) or 0,
+                    imageFile = type(c.imageFile) == "string" and c.imageFile or "city_small",
+                    isAlwaysMapDraw = (c.isAlwaysMapDraw ~= false),
+                    isGlobalMap = (c.isGlobalMap ~= false),
+                    map = type(c.map) == "table" and deepCopy(c.map) or nil,
+                }
+            end
+        end
+        return out
     end
 
-    pcall(ModAPI._sendDiagReport, "discover", opts)
+    function ModAPI.registerSandboxMap(def)
+        if type(def) ~= "table" then
+            return false, "definition must be a table"
+        end
+        if type(def.id) ~= "string" or #def.id < 1 or #def.id > 48 or string.match(def.id, "^[a-z0-9_]+$") == nil then
+            return false, "map id must match ^[a-z0-9_]+$ (1..48 chars)"
+        end
+        if ModAPI._sandboxMapsById[def.id] ~= nil then
+            return false, "duplicate sandbox map id: " .. def.id
+        end
+        local title = trimStr(def.title)
+        if title == "" then
+            return false, "map title must be non-empty"
+        end
+        local sx = (type(def.spawn) == "table" and tonumber(def.spawn.x)) or DEFAULT_SPAWN.x
+        local sy = (type(def.spawn) == "table" and tonumber(def.spawn.y)) or DEFAULT_SPAWN.y
+        local entry = {
+            id = def.id,
+            title = title,
+            description = type(def.description) == "string" and def.description or "",
+            order = tonumber(def.order) or 1000,
+            spawn = { x = sx, y = sy },
+            hideVanillaWorld = (def.hideVanillaWorld ~= false),
+            cities = normalizeCities(def.cities),
+            starterItems = normalizeStarterItems(def.starterItems),
+            availableFn = def.available,
+            onEnter = type(def.onEnter) == "function" and def.onEnter or nil,
+            onReset = type(def.onReset) == "function" and def.onReset or nil,
+            onExit = type(def.onExit) == "function" and def.onExit or nil,
+        }
+        ModAPI._sandboxMapsById[entry.id] = entry
+        ModAPI._sandboxMaps[#ModAPI._sandboxMaps + 1] = entry
+        return true
+    end
+
+    function ModAPI.isSandboxMode()
+        return ModAPI._activeSandboxMap ~= nil
+    end
+
+    function ModAPI.getActiveSandboxMap()
+        return ModAPI._activeSandboxMap
+    end
+
+    local function evalAvailability(entry)
+        local avail, reason = true, ""
+        if type(entry.availableFn) == "function" then
+            local ok, rAvail, rReason = pcall(entry.availableFn)
+            if not ok then
+                avail = false
+                reason = "Availability error: " .. tostring(rAvail)
+            elseif rAvail then
+                avail = true
+                reason = ""
+            else
+                avail = false
+                reason = (type(rReason) == "string" and rReason ~= "") and rReason or "Unavailable."
+            end
+        elseif type(entry.availableFn) == "boolean" then
+            avail = entry.availableFn
+            reason = avail and "" or "Unavailable."
+        end
+        return avail, reason
+    end
+
+    function ModAPI.getSandboxMaps()
+        table.sort(ModAPI._sandboxMaps, function(a, b)
+            if a.order ~= b.order then
+                return a.order < b.order
+            end
+            local la = string.lower(a.title)
+            local lb = string.lower(b.title)
+            if la ~= lb then
+                return la < lb
+            end
+            return a.id < b.id
+        end)
+        local out = {}
+        for i, entry in ipairs(ModAPI._sandboxMaps) do
+            local avail, reason = evalAvailability(entry)
+            out[i] = {
+                id = entry.id,
+                title = entry.title,
+                description = entry.description,
+                order = entry.order,
+                spawn = { x = entry.spawn.x, y = entry.spawn.y },
+                hideVanillaWorld = entry.hideVanillaWorld,
+                isAvailable = avail,
+                unavailableReason = reason,
+            }
+        end
+        return out
+    end
+
+    local function getSandboxCityOwners()
+        local owners = {}
+        for _, mapDef in ipairs(ModAPI._sandboxMaps) do
+            for _, c in ipairs(mapDef.cities) do
+                owners[c.id] = mapDef.id
+            end
+        end
+        return owners
+    end
+
+    local function isSandboxArea(area, owners)
+        if type(area) ~= "table" then
+            return nil
+        end
+        if type(area._sandboxMapId) == "string" then
+            return area._sandboxMapId
+        end
+        if type(area.id) == "string" and owners[area.id] then
+            return owners[area.id]
+        end
+        if type(area.parentId) == "string" and owners[area.parentId] then
+            return owners[area.parentId]
+        end
+        return nil
+    end
+
+    local function isAreaAllowedInCurrentMode(area)
+        if type(area) ~= "table" then
+            return true
+        end
+        local owners = getSandboxCityOwners()
+        local ownerMapId = isSandboxArea(area, owners)
+        local active = ModAPI._activeSandboxMap
+
+        if active == nil then
+            if ownerMapId ~= nil then
+                return false
+            end
+            return true
+        end
+
+        if (_G.CAMP ~= nil and area.areaType == _G.CAMP)
+           or (_G.MARKER ~= nil and area.areaType == _G.MARKER) then
+            return true
+        end
+        if ownerMapId ~= nil then
+            return ownerMapId == active.id
+        end
+        if active.hideVanillaWorld ~= false then
+            return false
+        end
+        return true
+    end
+
+    local function grantStarterItems(mapDef)
+        if type(mapDef) ~= "table" or type(mapDef.starterItems) ~= "table" then
+            return 0
+        end
+        if type(main) ~= "table" or type(main.inventory) ~= "table"
+           or type(main.itemlist) ~= "table" or type(main.itemlist.get) ~= "function" then
+            return 0
+        end
+        local added = 0
+        for _, spec in ipairs(mapDef.starterItems) do
+            local okObj, itemObj = pcall(main.itemlist.get, main.itemlist, spec.itemId)
+            if okObj and itemObj ~= nil then
+                local have = 0
+                if type(main.inventory.getItemCount) == "function" then
+                    local okCnt, cnt = pcall(main.inventory.getItemCount, spec.itemId)
+                    if okCnt and type(cnt) == "number" then
+                        have = cnt
+                    end
+                end
+                local need = spec.qty - have
+                if need > 0 and type(main.inventory.addItemInfo) == "function" then
+                    local okAdd = pcall(main.inventory.addItemInfo, main.inventory, {
+                        info = { spec.itemId, need },
+                    })
+                    if okAdd then
+                        added = added + 1
+                    end
+                end
+            else
+                writeModLog("sandbox: starter item `" .. tostring(spec.itemId) .. "` not found in itemlist (skipped)")
+            end
+        end
+        return added
+    end
+
+    local function clearSandboxCitiesFromWorld()
+        if type(main) ~= "table" or type(main.location) ~= "table" or type(main.location.get) ~= "function" then
+            return
+        end
+        local owners = getSandboxCityOwners()
+        for cityId, _ in pairs(owners) do
+            local okCity, cityObj = pcall(main.location.get, main.location, cityId)
+            if okCity and type(cityObj) == "table" and cityObj.isHaveMini
+               and type(main.miniloc) == "table" and type(main.miniloc.removeMinilocCity) == "function" then
+                pcall(main.miniloc.removeMinilocCity, main.miniloc, { city = cityObj })
+            end
+        end
+    end
+
+    local function ensureSandboxMapRegisteredInWorld(mapDef)
+        if type(mapDef) ~= "table" or type(mapDef.cities) ~= "table" then
+            return
+        end
+        if type(main) ~= "table" or type(main.location) ~= "table" then
+            return
+        end
+        for _, c in ipairs(mapDef.cities) do
+            if type(main.location.get) == "function" and type(main.location.newObj) == "function"
+               and type(main.location.init) == "function" then
+                local okEx, existing = pcall(main.location.get, main.location, c.id)
+                if not okEx or existing == nil then
+                    local tileSize = 0.001
+                    local cityCfg = {
+                        id = c.id,
+                        _sandboxMapId = mapDef.id,
+                        x = c.x,
+                        y = c.y,
+                        cityTypeId = c.cityTypeId,
+                        miniCount = c.miniCount,
+                        radiation = c.radiation,
+                        size = c.miniCount * tileSize + 0.001,
+                        imageFile = c.imageFile,
+                        isAlwaysMapDraw = c.isAlwaysMapDraw,
+                        isGlobalMap = c.isGlobalMap,
+                    }
+                    local okNew, newCity = pcall(main.location.newObj, main.location, cityCfg, "city")
+                    if okNew and type(newCity) == "table" then
+                        newCity._sandboxMapId = mapDef.id
+                        pcall(main.location.init, main.location, newCity)
+                    end
+                else
+                    existing._sandboxMapId = mapDef.id
+                end
+            end
+            if c.map and type(main.miniloc) == "table" and type(main.miniloc.map) == "table"
+               and type(main.miniloc.map.get) == "function" and type(main.miniloc.map.init) == "function" then
+                local okM, existingM = pcall(main.miniloc.map.get, main.miniloc.map, c.id)
+                if not okM or existingM == nil then
+                    pcall(main.miniloc.map.init, main.miniloc.map, { id = c.id, map = deepCopy(c.map) })
+                end
+            end
+        end
+    end
+
+    local function hideSandboxHud()
+        if ModAPI._sandboxHudGroup ~= nil then
+            if type(ModAPI._sandboxHudGroup.removeSelf) == "function" then
+                pcall(ModAPI._sandboxHudGroup.removeSelf, ModAPI._sandboxHudGroup)
+            end
+            ModAPI._sandboxHudGroup = nil
+        end
+        ModAPI._sandboxHudState = nil
+    end
+
+    local refreshSandboxHud = nil
+    local resetSandboxCityLoot = nil
+    local exitSandboxToMainMenu = nil
+
+    local function showSandboxHud()
+        hideSandboxHud()
+        if not ModAPI.isSandboxMode() then
+            return
+        end
+        local layer = (type(ModAPI.getOverlayLayer) == "function" and ModAPI.getOverlayLayer()) or nil
+        if not layer or type(display) ~= "table" or type(display.newGroup) ~= "function" then
+            return
+        end
+
+        local grp = display.newGroup()
+        layer:insert(grp)
+        ModAPI._sandboxHudGroup = grp
+
+        local cx = display.contentCenterX or 540
+        local topY = (display.screenOriginY or 0) + 26
+        local barW = 540
+        local barH = 38
+
+        local bg = display.newRoundedRect(grp, cx, topY, barW, barH, 8)
+        if bg and bg.setFillColor then
+            bg:setFillColor(0.08, 0.09, 0.10, 0.86)
+            bg:setStrokeColor(0.55, 0.45, 0.25, 0.9)
+            bg.strokeWidth = 1.5
+        end
+
+        local buttons = {}
+        local specs = {
+            { id = "respawn", label = "Respawn Loot", w = 122, color = { 0.22, 0.42, 0.26 }, fn = function()
+                if resetSandboxCityLoot then resetSandboxCityLoot() end
+            end },
+            { id = "boost", label = "Relics 100%: OFF", w = 148, color = { 0.30, 0.30, 0.34 }, fn = function()
+                ModAPI._sandboxRelicsBoost = not ModAPI._sandboxRelicsBoost
+                writeModLog("sandbox: Relics 100% boost = " .. tostring(ModAPI._sandboxRelicsBoost))
+                if refreshSandboxHud then refreshSandboxHud() end
+            end },
+            { id = "heal", label = "Heal & Gear", w = 112, color = { 0.24, 0.36, 0.48 }, fn = function()
+                if type(main) == "table" and type(main.character) == "table" and type(main.character.table) == "table" then
+                    main.character.table.hp = 100
+                    main.character.table.food = 100
+                    main.character.table.water = 100
+                    main.character.table.energy = 100
+                    main.character.table.radiation = 0
+                    if type(main.character.tickStats) == "function" then
+                        pcall(main.character.tickStats, main.character, 0)
+                    end
+                end
+                if ModAPI._activeSandboxMap then
+                    grantStarterItems(ModAPI._activeSandboxMap)
+                end
+                if type(main) == "table" and type(main.interface) == "table" and type(main.interface.update) == "function" then
+                    pcall(main.interface.update, main.interface, { id = "game_top", notAnimation = true })
+                end
+            end },
+            { id = "exit", label = "Exit Sandbox", w = 112, color = { 0.52, 0.20, 0.20 }, fn = function()
+                if exitSandboxToMainMenu then exitSandboxToMainMenu() end
+            end },
+        }
+
+        local totalW = 0
+        for _, sp in ipairs(specs) do totalW = totalW + sp.w end
+        local gap = 8
+        totalW = totalW + gap * (#specs - 1)
+        local curX = cx - totalW * 0.5
+
+        for _, sp in ipairs(specs) do
+            local bx = curX + sp.w * 0.5
+            local btnRect = display.newRoundedRect(grp, bx, topY, sp.w, 28, 6)
+            if btnRect and btnRect.setFillColor then
+                btnRect:setFillColor(sp.color[1], sp.color[2], sp.color[3], 0.95)
+            end
+            local btnTxt = display.newText({
+                parent = grp,
+                text = sp.label,
+                x = bx,
+                y = topY,
+                fontSize = 14,
+            })
+            if btnTxt and btnTxt.setFillColor then
+                btnTxt:setFillColor(0.96, 0.95, 0.90)
+            end
+            if btnRect and btnRect.addEventListener then
+                btnRect:addEventListener("tap", function()
+                    sp.fn()
+                    return true
+                end)
+            end
+            buttons[sp.id] = { rect = btnRect, text = btnTxt }
+            curX = curX + sp.w + gap
+        end
+
+        ModAPI._sandboxHudState = buttons
+        if refreshSandboxHud then refreshSandboxHud() end
+    end
+
+    refreshSandboxHud = function()
+        local st = ModAPI._sandboxHudState
+        if type(st) ~= "table" or type(st.boost) ~= "table" then
+            return
+        end
+        local on = (ModAPI._sandboxRelicsBoost == true)
+        if st.boost.text then
+            st.boost.text.text = on and "Relics 100%: ON" or "Relics 100%: OFF"
+        end
+        if st.boost.rect and st.boost.rect.setFillColor then
+            if on then
+                st.boost.rect:setFillColor(0.68, 0.46, 0.16, 0.98)
+            else
+                st.boost.rect:setFillColor(0.30, 0.30, 0.34, 0.95)
+            end
+        end
+    end
+
+    local function cleanupSandboxSession()
+        if not ModAPI.isSandboxMode() then
+            hideSandboxHud()
+            return
+        end
+        local prev = ModAPI._activeSandboxMap
+        ModAPI._activeSandboxMap = nil
+        ModAPI._sandboxRelicsBoost = false
+        hideSandboxHud()
+        clearSandboxCitiesFromWorld()
+        if prev and type(prev.onExit) == "function" then
+            pcall(prev.onExit, prev)
+        end
+        writeModLog("sandbox: exited sandbox map `" .. tostring(prev and prev.id or "?") .. "`")
+    end
+
+    exitSandboxToMainMenu = function()
+        cleanupSandboxSession()
+        if type(main) == "table" then
+            if type(main.game) == "table" and type(main.game.timePause) == "function" then
+                pcall(main.game.timePause, main.game)
+            end
+            if type(main.interface) == "table" then
+                if type(main.interface.closeAll) == "function" then
+                    pcall(main.interface.closeAll, main.interface)
+                end
+                if type(main.interface.open) == "function" then
+                    pcall(main.interface.open, main.interface, "main_menu")
+                end
+            end
+        end
+    end
+
+    resetSandboxCityLoot = function()
+        local active = ModAPI._activeSandboxMap
+        if not active then
+            return false
+        end
+        clearSandboxCitiesFromWorld()
+        if type(main) == "table" and type(main.character) == "table" and type(main.character.table) == "table" then
+            main.character.table.lootMiniloc = {}
+            main.character.table.droplist = {}
+        end
+        if type(main) == "table" then
+            if type(main.character) == "table" and type(main.character.whereIAm) == "function" then
+                pcall(main.character.whereIAm, main.character)
+            end
+            if type(main.map) == "table" then
+                if type(main.map.removeAll) == "function" then pcall(main.map.removeAll, main.map) end
+                if type(main.map.update) == "function" then pcall(main.map.update, main.map) end
+                if type(main.map.player) == "table" and type(main.map.player.update) == "function" then
+                    pcall(main.map.player.update, main.map.player)
+                end
+                if type(main.map.move) == "function" then pcall(main.map.move, main.map) end
+            end
+            if type(main.interface) == "table" and type(main.interface.update) == "function" then
+                pcall(main.interface.update, main.interface, { id = "game_top", notAnimation = true })
+            end
+        end
+        if type(active.onReset) == "function" then
+            pcall(active.onReset, active)
+        end
+        writeModLog("sandbox: reset city loot & buildings for `" .. active.id .. "`")
+        return true
+    end
+
+    local function launchSandboxMap(mapDef)
+        if type(mapDef) ~= "table" then
+            return false, "invalid sandbox map"
+        end
+        if type(main) ~= "table" or type(main.game) ~= "table" or type(main.game.start) ~= "function" then
+            return false, "game engine not ready"
+        end
+
+        cleanupSandboxSession()
+        ModAPI._activeSandboxMap = mapDef
+        ModAPI._sandboxRelicsBoost = false
+        writeModLog("sandbox: launching real in-game map `" .. mapDef.id .. "`")
+
+        ensureSandboxMapRegisteredInWorld(mapDef)
+        clearSandboxCitiesFromWorld()
+
+        if type(main.interface) == "table" and type(main.interface.close) == "function" then
+            pcall(main.interface.close, main.interface, "sandbox_map_select")
+            pcall(main.interface.close, main.interface, "main_menu")
+        end
+
+        local okStart, startErr = pcall(main.game.start, main.game, {
+            isNew = true,
+            hardId = "easy",
+            isFirst = false,
+            isSandbox = true,
+        })
+        if not okStart then
+            cleanupSandboxSession()
+            writeModLog("sandbox: main.game:start error: " .. tostring(startErr))
+            return false, tostring(startErr)
+        end
+
+        if type(main.character) == "table" and type(main.character.table) == "table" then
+            main.character.table.position = { x = mapDef.spawn.x, y = mapDef.spawn.y }
+            main.character.table.tutorialInfo = nil
+            main.character.table.choiceDifficulty = nil
+            main.character.table.hp = 100
+            main.character.table.food = 100
+            main.character.table.water = 100
+            main.character.table.energy = 100
+            main.character.table.radiation = 0
+        end
+
+        grantStarterItems(mapDef)
+
+        if type(main.interface) == "table" and type(main.interface.close) == "function" then
+            pcall(main.interface.close, main.interface, "game_new")
+            pcall(main.interface.close, main.interface, "cutscene")
+            pcall(main.interface.close, main.interface, "cutscene_end")
+        end
+
+        if type(main.character) == "table" and type(main.character.whereIAm) == "function" then
+            pcall(main.character.whereIAm, main.character)
+        end
+        if type(main.map) == "table" then
+            if type(main.map.removeAll) == "function" then pcall(main.map.removeAll, main.map) end
+            if type(main.map.update) == "function" then pcall(main.map.update, main.map) end
+            if type(main.map.player) == "table" and type(main.map.player.update) == "function" then
+                pcall(main.map.player.update, main.map.player)
+            end
+            if type(main.map.zoom) == "function" then
+                pcall(main.map.zoom, main.map, { pos = 2 })
+            end
+            if type(main.map.move) == "function" then pcall(main.map.move, main.map) end
+        end
+
+        if type(mapDef.onEnter) == "function" then
+            pcall(mapDef.onEnter, mapDef)
+        end
+
+        showSandboxHud()
+        return true
+    end
+
+    local function installSandboxHooks()
+        if ModAPI._sandboxCoreHooksInstalled then
+            return
+        end
+        ModAPI._sandboxCoreHooksInstalled = true
+
+        -- 1. Inject sandbox cities into CAR world tables before location_logic/miniloc_logic initAll
+        ModAPI.onModule("lib.location.obj_list.city_list", function(tbl)
+            if type(tbl) ~= "table" then return tbl end
+            local exists = {}
+            for _, item in ipairs(tbl) do
+                if type(item) == "table" and item.id ~= nil then
+                    exists[item.id] = true
+                end
+            end
+            local added = 0
+            for _, mapDef in ipairs(ModAPI._sandboxMaps) do
+                for _, c in ipairs(mapDef.cities) do
+                    if not exists[c.id] then
+                        exists[c.id] = true
+                        tbl[#tbl + 1] = {
+                            id = c.id,
+                            _sandboxMapId = mapDef.id,
+                            x = c.x,
+                            y = c.y,
+                            cityTypeId = c.cityTypeId,
+                            miniCount = c.miniCount,
+                            radiation = c.radiation,
+                            imageFile = c.imageFile,
+                            isAlwaysMapDraw = c.isAlwaysMapDraw,
+                            isGlobalMap = c.isGlobalMap,
+                        }
+                        added = added + 1
+                    end
+                end
+            end
+            if added > 0 then
+                writeModLog("sandbox: injected " .. tostring(added) .. " sandbox city(ies) into city_list")
+            end
+            return tbl
+        end)
+
+        ModAPI.onModule("lib.miniloc.obj_list.miniloc_map_list", function(tbl)
+            if type(tbl) ~= "table" then return tbl end
+            local exists = {}
+            for _, item in ipairs(tbl) do
+                if type(item) == "table" and item.id ~= nil then
+                    exists[item.id] = true
+                end
+            end
+            local added = 0
+            for _, mapDef in ipairs(ModAPI._sandboxMaps) do
+                for _, c in ipairs(mapDef.cities) do
+                    if c.map and not exists[c.id] then
+                        exists[c.id] = true
+                        tbl[#tbl + 1] = {
+                            id = c.id,
+                            map = deepCopy(c.map),
+                        }
+                        added = added + 1
+                    end
+                end
+            end
+            if added > 0 then
+                writeModLog("sandbox: injected " .. tostring(added) .. " city grid(s) into miniloc_map_list")
+            end
+            return tbl
+        end)
+
+        ModAPI.onModule("lib.language_strings.city", function(tbl)
+            if type(tbl) ~= "table" then return tbl end
+            for _, mapDef in ipairs(ModAPI._sandboxMaps) do
+                for _, c in ipairs(mapDef.cities) do
+                    if tbl[c.id] == nil then
+                        tbl[c.id] = c.name or c.id
+                    end
+                end
+            end
+            return tbl
+        end)
+
+        -- 2. Filter world visibility & access cleanly between campaign and sandbox maps
+        for _, fnName in ipairs({ "checkAccess", "checkDraw", "checkDrawGlobalMap" }) do
+            ModAPI.wrapMethod("lib.location.location_logic", fnName, function(orig, selfObj, area, ...)
+                if not isAreaAllowedInCurrentMode(area) then
+                    return false
+                end
+                return orig(selfObj, area, ...)
+            end)
+        end
+
+        -- Keep Relics buildings in sandbox cities free of campaign quest blockers (ptrk1 / embacity_institute)
+        for _, fnName in ipairs({ "checkRunRandomEventEnterToArea", "isRandomEvent" }) do
+            ModAPI.wrapMethod("lib.location.method.location_method", fnName, function(orig, areaObj, ...)
+                if ModAPI.isSandboxMode() and type(areaObj) == "table" then
+                    local owners = getSandboxCityOwners()
+                    if isSandboxArea(areaObj, owners) ~= nil then
+                        return false
+                    end
+                end
+                return orig(areaObj, ...)
+            end)
+        end
+
+        -- 3. Protect normal saves and profile while inside Sandbox Mode
+        ModAPI.wrapMethod("lib.game", "save", function(orig, selfObj, ...)
+            if ModAPI.isSandboxMode() then
+                return
+            end
+            return orig(selfObj, ...)
+        end)
+        ModAPI.wrapMethod("lib.game", "backup", function(orig, selfObj, ...)
+            if ModAPI.isSandboxMode() then
+                return
+            end
+            return orig(selfObj, ...)
+        end)
+        ModAPI.wrapMethod("lib.profile", "save", function(orig, selfObj, ...)
+            if ModAPI.isSandboxMode() then
+                return
+            end
+            return orig(selfObj, ...)
+        end)
+        ModAPI.wrapMethod("lib.profile", "backup", function(orig, selfObj, ...)
+            if ModAPI.isSandboxMode() then
+                return
+            end
+            return orig(selfObj, ...)
+        end)
+
+        -- 4. Skip tutorial popups, intro cutscenes, and fixed opening spawns in Sandbox Mode
+        for _, fnName in ipairs({ "newGame", "verifyAll", "run" }) do
+            ModAPI.wrapMethod("lib.tutorial.tutorial_logic", fnName, function(orig, selfObj, ...)
+                if ModAPI.isSandboxMode() then
+                    if type(main) == "table" and type(main.character) == "table" and type(main.character.table) == "table" then
+                        main.character.table.tutorialInfo = nil
+                    end
+                    return false
+                end
+                return orig(selfObj, ...)
+            end)
+        end
+
+        ModAPI.wrapMethod("lib.character", "newGameEvent", function(orig, selfObj, ...)
+            if ModAPI.isSandboxMode() then
+                return
+            end
+            return orig(selfObj, ...)
+        end)
+
+        ModAPI.wrapMethod("lib.character", "new", function(orig, selfObj, ...)
+            local res = packArgs(orig(selfObj, ...))
+            if ModAPI.isSandboxMode() and type(selfObj) == "table" and type(selfObj.table) == "table" then
+                local active = ModAPI._activeSandboxMap
+                selfObj.table.position = { x = active.spawn.x, y = active.spawn.y }
+                selfObj.table.tutorialInfo = nil
+                selfObj.table.choiceDifficulty = nil
+                selfObj.table.hp = 100
+                selfObj.table.food = 100
+                selfObj.table.water = 100
+                selfObj.table.energy = 100
+                selfObj.table.radiation = 0
+            end
+            return unpack(res, 1, res.n)
+        end)
+
+        -- 5. Sandbox-only 100% Relics loot boost (zero effect when OFF or outside Sandbox Mode)
+        ModAPI.onAreaLoot(function(_, lootList)
+            if not ModAPI.isSandboxMode() or ModAPI._sandboxRelicsBoost ~= true then
+                return lootList
+            end
+            if type(lootList) ~= "table" then
+                return lootList
+            end
+            for _, row in ipairs(lootList) do
+                if type(row) == "table" and RELIC_ITEM_IDS[row[1]] then
+                    row[3] = 1.0
+                    if row.chance ~= nil then
+                        row.chance = 1.0
+                    end
+                    if row.chanceVisual ~= nil then
+                        row.chanceVisual = 1.0
+                    end
+                end
+            end
+            return lootList
+        end)
+
+        -- 6. Inject Main Menu buttons + Native `sandbox_map_select` Screen
+        ModAPI.onModule("lib.interface.ui_logic", function(uiLogic)
+            if type(uiLogic) ~= "table" or uiLogic.__modapi_v31_hooked then
+                return uiLogic
+            end
+            uiLogic.__modapi_v31_hooked = true
+            local origInit = uiLogic.init
+            if type(origInit) ~= "function" then
+                return uiLogic
+            end
+
+            local function buildSandboxSelectScreenDef(ifaceObj)
+                local sw = (type(_G.SW) == "number" and _G.SW) or 1920
+                local sh = (type(_G.SH) == "number" and _G.SH) or 1080
+                local swk = (type(_G.SWK) == "number" and _G.SWK) or sw
+                local shk = (type(_G.SHK) == "number" and _G.SHK) or sh
+                local cardH = sh * 0.21
+                local cornerW = cardH * 2
+
+                main.button.template:init({
+                    id = "sandbox_map_card",
+                    obj = {
+                        [1] = { texture = "bg_net", width = sw * 0.80, height = cardH * 0.85, simpleTexture = true, color = { 0.6 } },
+                        [2] = { texture = "metal_middle2", width = sw * 0.80, height = cardH },
+                        [3] = { image = "metal_corner6", width = cornerW, height = cardH, right = sw * 0.475 },
+                        [4] = { id = "circleOff", image = "circle_button", width = cardH, left = -sw * 0.475 },
+                        [5] = { id = "circleOn", image = "circle_button_on", width = cardH, left = -sw * 0.475 },
+                        [6] = { id = "num", text = "", widthMax = cardH * 0.75, x = -sw * 0.475 + cardH * 0.5, fontSize = shk * 0.085, color = "beige" },
+                        [7] = { id = "text", text = "", widthMax = sw * 0.92 - cornerW * 1.45, fontSize = shk * 0.036, left = -sw * 0.475 + cardH * 1.1, y = -cardH * 0.02, align = "left" },
+                        [8] = { id = "button", defaultFile = "button3", overFile = "button3_over", height = cardH * 0.65, x = sw * 0.49 - cornerW * 0.5 },
+                        [9] = { id = "buttonText", text = "PLAY", widthMax = swk * 0.16, x = sw * 0.49 - cornerW * 0.5, color = "black", fontSize = shk * 0.048 },
+                    },
+                    update = function(selfCard)
+                        local m = selfCard.mapSummary
+                        if type(m) ~= "table" then
+                            selfCard.isVisible = false
+                            return
+                        end
+                        selfCard.isVisible = true
+                        if selfCard.circleOn then
+                            selfCard.circleOn.isVisible = (m.isAvailable == true)
+                        end
+                        if selfCard.num and selfCard.num.setText then
+                            selfCard.num:setText(tostring(selfCard.displayNum or ""))
+                        end
+                        if selfCard.text and selfCard.text.setText then
+                            local body = m.title
+                            if m.description ~= "" then
+                                body = body .. "\n" .. m.description
+                            end
+                            if not m.isAvailable and m.unavailableReason ~= "" then
+                                body = body .. "\n[Locked] " .. m.unavailableReason
+                            end
+                            selfCard.text:setText(body)
+                        end
+                        if selfCard.buttonText and selfCard.buttonText.setText then
+                            selfCard.buttonText:setText(m.isAvailable and "PLAY" or "LOCKED")
+                        end
+                        if selfCard.button and selfCard.button.setPress then
+                            selfCard.button:setPress(m.isAvailable == true)
+                        end
+                    end,
+                    action = function(event)
+                        local card = event and event.target and event.target.parent
+                        if type(card) ~= "table" or type(card.mapSummary) ~= "table" then
+                            return
+                        end
+                        if not card.mapSummary.isAvailable then
+                            return
+                        end
+                        local mapDef = ModAPI._sandboxMapsById[card.mapSummary.id]
+                        if mapDef then
+                            launchSandboxMap(mapDef)
+                        end
+                    end,
+                })
+
+                main.button.template:init({
+                    id = "sandbox_select_button",
+                    obj = {
+                        [1] = { defaultFile = "button1", overFile = "button1_over", width = swk * 0.24 },
+                        [2] = { id = "text", text = "", widthMax = swk * 0.21, color = "black", fontSize = shk * 0.046 },
+                    },
+                })
+
+                main.button:init({
+                    id = "sandbox_select_prev",
+                    template = "sandbox_select_button",
+                    obj = { [2] = { text = "PREV" } },
+                    action = function()
+                        if ModAPI._sandboxSelectPage > 1 then
+                            ModAPI._sandboxSelectPage = ModAPI._sandboxSelectPage - 1
+                            ifaceObj:update("sandbox_map_select")
+                        end
+                    end,
+                })
+
+                main.button:init({
+                    id = "sandbox_select_next",
+                    template = "sandbox_select_button",
+                    obj = { [2] = { text = "NEXT" } },
+                    action = function()
+                        local maps = ModAPI.getSandboxMaps()
+                        local maxPage = math.max(1, math.ceil(#maps / 3))
+                        if ModAPI._sandboxSelectPage < maxPage then
+                            ModAPI._sandboxSelectPage = ModAPI._sandboxSelectPage + 1
+                            ifaceObj:update("sandbox_map_select")
+                        end
+                    end,
+                })
+
+                main.button:init({
+                    id = "sandbox_select_close",
+                    template = "sandbox_select_button",
+                    obj = { [2] = { text = (type(_G.strings) == "table" and _G.strings.buttons and _G.strings.buttons.back) or "BACK" } },
+                    action = function()
+                        ifaceObj:close("sandbox_map_select")
+                        ifaceObj:open("main_menu")
+                    end,
+                })
+
+                return {
+                    id = "sandbox_map_select",
+                    layer = "ui_menu",
+                    block = true,
+                    obj = {
+                        { id = "bg", width = sw * 1.5, height = sh, texture = "bg_net", simpleTexture = true },
+                        { id = "top", metalBorderType = 1, width = sw * 1.01, height = sh * 0.14, y = -sh * 0.5 + sh * 0.06, flipY = true },
+                        { id = "bottom", metalBorderType = 2, width = sw * 1.01, height = sh * 0.22, y = sh * 0.5 - sh * 0.10, flipY = true },
+                        { id = "titleText", text = "SANDBOX MAPS", widthMax = sw * 0.85, y = -sh * 0.5 + sh * 0.045, fontSize = shk * 0.052, color = "beige" },
+                        { id = "statusText", text = "", widthMax = sw * 0.85, y = -sh * 0.5 + sh * 0.095, fontSize = shk * 0.028, color = "beige" },
+                        { id = "btnPrev", button = "sandbox_select_prev", x = -sw * 0.5 + swk * 0.16, y = sh * 0.5 - shk * 0.08 },
+                        { id = "btnNext", button = "sandbox_select_next", x = 0, y = sh * 0.5 - shk * 0.08 },
+                        { id = "buttonClose", button = "sandbox_select_close", x = sw * 0.5 - swk * 0.16, y = sh * 0.5 - shk * 0.08 },
+                    },
+                    updateAfterOpen = function(selfUi)
+                        local maps = ModAPI.getSandboxMaps()
+                        local maxPage = math.max(1, math.ceil(#maps / 3))
+                        if ModAPI._sandboxSelectPage > maxPage then
+                            ModAPI._sandboxSelectPage = maxPage
+                        end
+                        selfUi:update()
+                    end,
+                    update = function(selfUi)
+                        local curSh = (type(_G.SH) == "number" and _G.SH) or 1080
+                        local maps = ModAPI.getSandboxMaps()
+                        local total = #maps
+                        local maxPage = math.max(1, math.ceil(total / 3))
+                        if ModAPI._sandboxSelectPage < 1 then ModAPI._sandboxSelectPage = 1 end
+                        if ModAPI._sandboxSelectPage > maxPage then ModAPI._sandboxSelectPage = maxPage end
+
+                        local relicsReady = isModLoaded("relics_of_the_road")
+                        if selfUi.statusText and selfUi.statusText.setText then
+                            selfUi.statusText:setText(string.format(
+                                "Mods: %d | Relics of the Road: %s | Page %d/%d | Saves protected in Sandbox",
+                                #ModAPI.loadedMods,
+                                relicsReady and "ACTIVE" or "not enabled",
+                                ModAPI._sandboxSelectPage,
+                                maxPage
+                            ))
+                        end
+
+                        selfUi.panelTable = selfUi.panelTable or {}
+                        local startIdx = (ModAPI._sandboxSelectPage - 1) * 3
+                        for i = 1, 3 do
+                            local panel = selfUi.panelTable[i]
+                            if not panel then
+                                panel = main.button:create({ selfUi, template = "sandbox_map_card" })
+                                selfUi.panelTable[i] = panel
+                            end
+                            local mapIdx = startIdx + i
+                            panel.displayNum = mapIdx
+                            panel.mapSummary = maps[mapIdx]
+                            panel:update()
+                            panel.y = -curSh * 0.5 + curSh * 0.255 + curSh * 0.22 * (i - 1)
+                        end
+
+                        if selfUi.btnPrev then
+                            selfUi.btnPrev.isVisible = (ModAPI._sandboxSelectPage > 1)
+                        end
+                        if selfUi.btnNext then
+                            selfUi.btnNext.isVisible = (ModAPI._sandboxSelectPage < maxPage)
+                        end
+                    end,
+                    close = function(selfUi)
+                        ifaceObj:remove(selfUi.id)
+                    end,
+                }
+            end
+
+            uiLogic.init = function(selfObj, def, ...)
+                if type(def) == "table" and def.id == "main_menu" and not def.__modapi_v31_menu_injected then
+                    def.__modapi_v31_menu_injected = true
+                    def.obj = type(def.obj) == "table" and def.obj or {}
+
+                    if type(ModAPI._mainMenuButtons) == "table" and #ModAPI._mainMenuButtons > 0
+                       and type(main) == "table" and type(main.button) == "table" and type(main.button.init) == "function" then
+                        local sortedBtns = {}
+                        for _, b in ipairs(ModAPI._mainMenuButtons) do
+                            sortedBtns[#sortedBtns + 1] = b
+                        end
+                        table.sort(sortedBtns, function(a, b)
+                            if a.order ~= b.order then return a.order < b.order end
+                            return a.id < b.id
+                        end)
+                        local swk = (type(_G.SWK) == "number" and _G.SWK) or 1920
+                        local shk = (type(_G.SHK) == "number" and _G.SHK) or 1080
+                        local count = #sortedBtns
+                        local stepX = swk * 0.27
+                        local startX = -stepX * (count - 1) * 0.5
+                        local injectedIds = {}
+
+                        for idx, b in ipairs(sortedBtns) do
+                            main.button:init({
+                                id = b.id,
+                                template = "main_menu_button",
+                                obj = {
+                                    [1] = { defaultFile = b.defaultFile or "button1" },
+                                    [2] = { text = b.text },
+                                },
+                                action = b.action,
+                            })
+                            def.obj[#def.obj + 1] = {
+                                id = "modMenuBtn_" .. b.id,
+                                button = b.id,
+                                x = startX + stepX * (idx - 1),
+                                y = shk * 0.445,
+                            }
+                            injectedIds[#injectedIds + 1] = b.id
+                        end
+
+                        if type(def.update) == "function" then
+                            local origUpdate = def.update
+                            def.update = function(selfUi, param, ...)
+                                local r = packArgs(origUpdate(selfUi, param, ...))
+                                local hide = (type(param) == "table" and param.isHideButton)
+                                for _, btnId in ipairs(injectedIds) do
+                                    local okB, bObj = pcall(main.button.getObj, main.button, btnId)
+                                    if okB and type(bObj) == "table" then
+                                        bObj.isVisible = not hide
+                                    end
+                                end
+                                return unpack(r, 1, r.n)
+                            end
+                        end
+                    end
+
+                    if type(def.updateAfterOpen) == "function" then
+                        local origAfterOpen = def.updateAfterOpen
+                        def.updateAfterOpen = function(selfUi, ...)
+                            cleanupSandboxSession()
+                            return origAfterOpen(selfUi, ...)
+                        end
+                    end
+
+                    if not ModAPI._sandboxUiRegistered then
+                        ModAPI._sandboxUiRegistered = true
+                        local okDef, selectDef = pcall(buildSandboxSelectScreenDef, selfObj)
+                        if okDef and type(selectDef) == "table" then
+                            origInit(selfObj, selectDef)
+                        else
+                            writeModLog("sandbox: failed building sandbox_map_select UI: " .. tostring(selectDef))
+                        end
+                    end
+                end
+                return origInit(selfObj, def, ...)
+            end
+            return uiLogic
+        end)
+    end
+
+    -- Built-in Sandbox Maps (mods can add more via ModAPI.registerSandboxMap)
+    ModAPI.registerSandboxMap({
+        id = "empty",
+        title = "Empty Sandbox Map",
+        description = "Clean open terrain with no cities or tutorial popups. Test weapons, vehicles, camps, and items.",
+        order = 10,
+        spawn = { x = 2.07702, y = 4.10365 },
+        hideVanillaWorld = true,
+        cities = {},
+        starterItems = {
+            { "titan_crowbar", 1 },
+            { "flashlight_gold", 1 },
+            { "bag3", 1 },
+            { "bicycle", 1 },
+            { "stewed_meat", 10 },
+        },
+        available = true,
+    })
+
+    ModAPI.registerSandboxMap({
+        id = "relics_city",
+        title = "Relics Test City",
+        description = "Real playable city with Post Office, EMBA Library, and Ufa Military Base #3 around spawn for testing Relics.",
+        order = 20,
+        spawn = { x = 2.07702, y = 4.10365 },
+        hideVanillaWorld = true,
+        cities = {
+            {
+                id = "sandbox_relics_city",
+                name = "Relics Test City",
+                x = 2.07702,
+                y = 4.10365,
+                cityTypeId = 2,
+                miniCount = 9,
+                radiation = 0,
+                imageFile = "city_small",
+                isAlwaysMapDraw = true,
+                isGlobalMap = true,
+                map = {
+                    [2] = { [2] = "2033-1", [3] = "2033-2", [5] = 1 },
+                    [3] = { [2] = "2033-3", [3] = "2033-4", [5] = 1 },
+                    [4] = { [2] = "2033-5", [3] = "2033-6", [5] = 604 },
+                    [5] = { [2] = 1, [3] = 1, [4] = 1, [5] = 1, [6] = 1, [7] = 1, [8] = 1 },
+                    [6] = { [5] = 1, [6] = "1028f-1", [7] = "1028f-2", [8] = "1028f-3" },
+                    [7] = { [5] = 1, [6] = "1028f-4", [7] = "1028f-5", [8] = "1028f-6" },
+                    [8] = { [5] = 1, [6] = "1028f-7", [7] = "1028f-8", [8] = "1028f-9" },
+                },
+            },
+        },
+        starterItems = {
+            { "titan_crowbar", 2 },
+            { "flashlight_gold", 1 },
+            { "bag3", 1 },
+            { "bicycle", 1 },
+            { "gas_mask", 1 },
+            { "stewed_meat", 10 },
+        },
+        available = true,
+    })
+
+    ModAPI.registerMainMenuButton({
+        id = "mm_sandbox_map",
+        text = "SANDBOX MAP",
+        defaultFile = "button1_green",
+        order = 10,
+        action = function()
+            if type(main) == "table" and type(main.interface) == "table" then
+                ModAPI._sandboxSelectPage = 1
+                main.interface:close("main_menu")
+                main.interface:open("sandbox_map_select")
+            end
+        end,
+    })
+
+    installSandboxHooks()
 end
 
 _G.ModAPI = ModAPI
@@ -2689,6 +3972,96 @@ ModAPI.onGameBoot(function()
 end)
 "#;
 
+pub fn is_safe_mod_rel_path(rel: &str) -> bool {
+    let trimmed = rel.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    trimmed
+        .split(['/', '\\'])
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+pub fn resolve_local_mod_icon(mod_dir: &Path, explicit_icon: Option<&str>) -> Option<PathBuf> {
+    if let Some(raw) = explicit_icon {
+        let norm = raw.trim().replace('\\', "/");
+        if is_safe_mod_rel_path(&norm) {
+            let mut candidate = mod_dir.to_path_buf();
+            for seg in norm.split('/') {
+                candidate.push(seg);
+            }
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    for name in [
+        "icon.png",
+        "thumbnail.png",
+        "thumb.png",
+        "icon.jpg",
+        "thumbnail.jpg",
+    ] {
+        let p = mod_dir.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    let assets_dir = mod_dir.join("assets");
+    if let Ok(rd) = fs::read_dir(&assets_dir) {
+        let mut pngs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                if !p.is_file() {
+                    return false;
+                }
+                let lower = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                lower.ends_with(".png") && !lower.contains("battle")
+            })
+            .collect();
+        pngs.sort();
+        if let Some(first) = pngs.into_iter().next() {
+            return Some(first);
+        }
+    }
+    None
+}
+
+pub fn delete_mod_entry(mods_dir: &Path, entry_name: &str) -> Result<()> {
+    let trimmed = entry_name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.eq_ignore_ascii_case("mod_index.json")
+        || trimmed.eq_ignore_ascii_case("catalog.json")
+    {
+        anyhow::bail!("unsafe mod entry name `{entry_name}`");
+    }
+    let target = mods_dir.join(trimmed);
+    if target.is_dir() {
+        fs::remove_dir_all(&target)?;
+    } else if target.is_file() {
+        fs::remove_file(&target)?;
+    } else {
+        anyhow::bail!("mod entry `{trimmed}` does not exist");
+    }
+    let _ = write_mod_index(mods_dir)?;
+    Ok(())
+}
+
 pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(mods_dir) else {
@@ -2710,6 +4083,7 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
             let mut author = "Custom".to_string();
             let mut description = String::new();
             let mut entry_script = "init.lua".to_string();
+            let mut explicit_icon: Option<String> = None;
             let mut preview = String::new();
 
             if let Ok(raw) = fs::read_to_string(&meta_path) {
@@ -2730,6 +4104,7 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
                     if let Some(e) = meta.entry {
                         entry_script = e;
                     }
+                    explicit_icon = meta.icon.or(meta.thumbnail);
                 }
             }
             let init_path = p.join(&entry_script);
@@ -2742,6 +4117,7 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
                 preview.push_str(&lua_src);
             }
             if meta_path.is_file() || init_path.is_file() {
+                let icon_path = resolve_local_mod_icon(&p, explicit_icon.as_deref());
                 out.push(DiscoveredMod {
                     id,
                     name,
@@ -2753,10 +4129,12 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
                     enabled: !disabled,
                     entry_script,
                     preview,
+                    icon_path,
                 });
             }
         } else if p.is_file()
             && fname != "mod_index.json"
+            && fname != "catalog.json"
             && (fname.ends_with(".json") || fname.ends_with(".json.disabled"))
         {
             let enabled = fname.ends_with(".json");
@@ -2775,6 +4153,7 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
                 enabled,
                 entry_script: base.to_string(),
                 preview,
+                icon_path: None,
             });
         }
     }
@@ -3096,5 +4475,24 @@ mod tests {
         assert!(MAIN_LUA.contains("scanUnknownSaveItems"));
         assert!(MAIN_LUA.contains("lib.inventory"));
         assert!(MAIN_LUA.contains("lib.equipment"));
+    }
+
+    #[test]
+    fn modloader_v32_preserves_behavioral_apis_and_adds_dependencies() {
+        assert!(MODLOADER_LUA.contains("version = \"3.2\""));
+        assert!(MODLOADER_LUA.contains("function ModAPI.compareVersions("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.hasMod("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.provide("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getFramework("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getMissingDependencies("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.wrapMethod("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerMainMenuButton("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerSandboxMap("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.isSandboxMode("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getActiveSandboxMap("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getSandboxMaps("));
+        assert!(MODLOADER_LUA.contains("sandbox_map_select"));
+        assert!(MODLOADER_LUA.contains("sandbox_relics_city"));
+        assert!(MODLOADER_LUA.contains("mm_sandbox_map"));
     }
 }

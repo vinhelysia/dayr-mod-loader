@@ -17,6 +17,7 @@ public final class ModEntry {
     public final String storageName;
     public final boolean hasJson;
     public final String preview;
+    public final String iconPath;
 
     public ModEntry(
             String id,
@@ -29,7 +30,8 @@ public final class ModEntry {
             boolean enabled,
             String storageName,
             boolean hasJson,
-            String preview
+            String preview,
+            String iconPath
     ) {
         this.id = id;
         this.name = name;
@@ -42,5 +44,6 @@ public final class ModEntry {
         this.storageName = storageName;
         this.hasJson = hasJson;
         this.preview = preview;
+        this.iconPath = iconPath;
     }
 }

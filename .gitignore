@@ -17,7 +17,12 @@ pc-runtime/
 solar2d-runtime/
 save-backups/
 DayRLauncher/
-mods/
+# Local mods under development (never pushed to GitHub)
+dev_mods/
+# Large Blender/WIP art source folders inside mods (keep runtime assets/ tracked)
+mods/*/art/
+*.blend
+*.blend1
 launcher_config.json
 patch_dayr.py
 

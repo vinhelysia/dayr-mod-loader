@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -98,7 +99,21 @@ public final class MainActivity extends Activity {
     private LinearLayout modsTabContainer;
     private TextView diagSummaryView;
     private TextView modCountView;
+    private Button modsInstalledTabBtn;
+    private Button modsGitHubTabBtn;
+    private LinearLayout modsGitHubBar;
+    private TextView modsGitHubStatusView;
+    private Button modsGitHubRefreshBtn;
     private LinearLayout modsListContainer;
+
+    private boolean showingGitHubMods = false;
+    private final List<GitHubModCatalog.RemoteMod> remoteMods = new ArrayList<>();
+    private String remoteCatalogStatus = "";
+    private String remoteCatalogError = "";
+    private volatile boolean isFetchingRemoteMods = false;
+    private boolean remoteModsLoadedOnce = false;
+    private volatile boolean isDownloadingRemoteMod = false;
+    private final Map<String, Bitmap> thumbBitmapCache = new HashMap<>();
 
     private LinearLayout savesTabContainer;
     private TextView saveStatusView;
@@ -414,6 +429,54 @@ public final class MainActivity extends Activity {
         diagSummaryView.setEllipsize(TextUtils.TruncateAt.END);
         diagSummaryView.setPadding(0, 0, 0, dp(6));
         modsTabContainer.addView(diagSummaryView);
+
+        LinearLayout modsSubSwitchRow = new LinearLayout(this);
+        modsSubSwitchRow.setOrientation(LinearLayout.HORIZONTAL);
+        modsSubSwitchRow.setPadding(0, 0, 0, dp(6));
+
+        modsInstalledTabBtn = makeSmallButton(Strings.modsSubInstalled(lang, 0), COL_SAND);
+        modsInstalledTabBtn.setOnClickListener(v -> {
+            showingGitHubMods = false;
+            renderModsList();
+        });
+        LinearLayout.LayoutParams subL = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        subL.rightMargin = dp(6);
+        modsSubSwitchRow.addView(modsInstalledTabBtn, subL);
+
+        modsGitHubTabBtn = makeSmallButton(Strings.modsSubGitHub(lang), COL_MUTED);
+        setButtonIcon(modsGitHubTabBtn, R.drawable.ic_globe, 12, COL_MUTED);
+        modsGitHubTabBtn.setOnClickListener(v -> {
+            showingGitHubMods = true;
+            if (!remoteModsLoadedOnce && !isFetchingRemoteMods) {
+                startFetchRemoteMods();
+            } else {
+                renderModsList();
+            }
+        });
+        modsSubSwitchRow.addView(modsGitHubTabBtn, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        modsTabContainer.addView(modsSubSwitchRow);
+
+        modsGitHubBar = new LinearLayout(this);
+        modsGitHubBar.setOrientation(LinearLayout.HORIZONTAL);
+        modsGitHubBar.setGravity(Gravity.CENTER_VERTICAL);
+        modsGitHubBar.setPadding(0, 0, 0, dp(6));
+        modsGitHubBar.setVisibility(View.GONE);
+
+        modsGitHubStatusView = new TextView(this);
+        modsGitHubStatusView.setTextColor(COL_MUTED);
+        modsGitHubStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        modsGitHubStatusView.setSingleLine(true);
+        modsGitHubStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        modsGitHubBar.addView(modsGitHubStatusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        modsGitHubRefreshBtn = makeSmallButton(Strings.btnRefresh(lang), COL_SAND);
+        setButtonIcon(modsGitHubRefreshBtn, R.drawable.ic_refresh, 11, COL_SAND);
+        modsGitHubRefreshBtn.setOnClickListener(v -> startFetchRemoteMods());
+        LinearLayout.LayoutParams ghRefLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ghRefLp.leftMargin = dp(6);
+        modsGitHubBar.addView(modsGitHubRefreshBtn, ghRefLp);
+        modsTabContainer.addView(modsGitHubBar);
 
         ScrollView modsScroll = new ScrollView(this);
         modsListContainer = new LinearLayout(this);
@@ -837,6 +900,17 @@ public final class MainActivity extends Activity {
         }
         modCountView.setText(Strings.modsCount(lang, enabledCount, mods.size()));
 
+        modsInstalledTabBtn.setText(Strings.modsSubInstalled(lang, mods.size()));
+        styleSubTabButton(modsInstalledTabBtn, !showingGitHubMods);
+        styleSubTabButton(modsGitHubTabBtn, showingGitHubMods);
+        setButtonIcon(modsGitHubTabBtn, R.drawable.ic_globe, 12, showingGitHubMods ? COL_SAND : COL_MUTED);
+        modsGitHubBar.setVisibility(showingGitHubMods ? View.VISIBLE : View.GONE);
+
+        if (showingGitHubMods) {
+            renderGitHubModsList(mods);
+            return;
+        }
+
         modsListContainer.removeAllViews();
         if (mods.isEmpty()) {
             TextView empty = new TextView(this);
@@ -854,7 +928,7 @@ public final class MainActivity extends Activity {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
-            top.addView(makeIconChip(R.drawable.ic_pkg, mod.enabled ? COL_SAND : COL_MUTED));
+            top.addView(makeModThumbView(mod.iconPath, null, null, 44, mod.enabled));
 
             LinearLayout titleCol = new LinearLayout(this);
             titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -915,6 +989,314 @@ public final class MainActivity extends Activity {
             card.addView(actions);
             modsListContainer.addView(card, lpWithBottomMargin(8));
         }
+    }
+
+    private void styleSubTabButton(Button btn, boolean active) {
+        btn.setTextColor(active ? COL_SAND : COL_MUTED);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(active ? Color.parseColor("#2A2418") : Color.parseColor("#191815"));
+        bg.setStroke(dp(1), active ? COL_SAND : COL_BORDER);
+        bg.setCornerRadius(dp(5));
+        btn.setBackground(bg);
+    }
+
+    private View makeModThumbView(String localIconPath, String remoteKey, String remoteUrl, int sizeDp, boolean active) {
+        LinearLayout frame = new LinearLayout(this);
+        frame.setGravity(Gravity.CENTER);
+        frame.setPadding(dp(3), dp(3), dp(3), dp(3));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#181A1F"));
+        bg.setStroke(dp(1), active ? COL_SAND : COL_BORDER);
+        bg.setCornerRadius(dp(6));
+        frame.setBackground(bg);
+
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int innerPx = dp(Math.max(20, sizeDp - 6));
+        frame.addView(iv, new LinearLayout.LayoutParams(innerPx, innerPx));
+
+        Bitmap cached = null;
+        if (localIconPath != null && !localIconPath.isEmpty()) {
+            String key = "local:" + localIconPath;
+            cached = thumbBitmapCache.get(key);
+            if (cached == null && !thumbBitmapCache.containsKey(key)) {
+                cached = GitHubModCatalog.decodeLocalThumbnail(localIconPath, dp(sizeDp));
+                thumbBitmapCache.put(key, cached);
+            }
+        } else if (remoteUrl != null && !remoteUrl.isEmpty()) {
+            cached = thumbBitmapCache.get(remoteUrl);
+            if (cached == null && !thumbBitmapCache.containsKey(remoteUrl)) {
+                iv.setTag(remoteUrl);
+                final int reqPx = dp(sizeDp);
+                new Thread(() -> {
+                    Bitmap loaded = GitHubModCatalog.loadThumbnail(this, remoteKey, remoteUrl, reqPx);
+                    runOnUiThread(() -> {
+                        thumbBitmapCache.put(remoteUrl, loaded);
+                        if (loaded != null && remoteUrl.equals(iv.getTag())) {
+                            iv.setImageBitmap(loaded);
+                        }
+                    });
+                }, "ModThumbLoad").start();
+            }
+        }
+
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+        } else {
+            iv.setImageDrawable(makeTintedIcon(R.drawable.ic_pkg, Math.max(16, sizeDp / 2), active ? COL_SAND : COL_MUTED));
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        lp.rightMargin = dp(10);
+        frame.setLayoutParams(lp);
+        return frame;
+    }
+
+    private void startFetchRemoteMods() {
+        if (isFetchingRemoteMods) {
+            return;
+        }
+        isFetchingRemoteMods = true;
+        remoteModsLoadedOnce = true;
+        remoteCatalogError = "";
+        renderModsList();
+
+        new Thread(() -> {
+            try {
+                GitHubModCatalog.CatalogResult res = GitHubModCatalog.fetchCatalog();
+                runOnUiThread(() -> {
+                    isFetchingRemoteMods = false;
+                    remoteMods.clear();
+                    remoteMods.addAll(res.mods);
+                    remoteCatalogStatus = res.sourceNote;
+                    remoteCatalogError = "";
+                    renderModsList();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    isFetchingRemoteMods = false;
+                    remoteCatalogError = msg;
+                    renderModsList();
+                });
+            }
+        }, "GitHubModCatalogFetch").start();
+    }
+
+    private void renderGitHubModsList(List<ModEntry> installedMods) {
+        modsGitHubRefreshBtn.setEnabled(!isFetchingRemoteMods);
+        if (isFetchingRemoteMods) {
+            modsGitHubStatusView.setText(Strings.modsGitHubLoading(lang));
+        } else if (!remoteCatalogStatus.isEmpty()) {
+            modsGitHubStatusView.setText(remoteCatalogStatus);
+        } else {
+            modsGitHubStatusView.setText(GitHubModCatalog.GITHUB_REPO_OWNER + "/" + GitHubModCatalog.GITHUB_REPO_NAME);
+        }
+
+        modsListContainer.removeAllViews();
+        if (isFetchingRemoteMods && remoteMods.isEmpty()) {
+            TextView loading = new TextView(this);
+            loading.setText(Strings.modsGitHubLoading(lang));
+            loading.setTextColor(COL_SAND);
+            loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            loading.setPadding(dp(4), dp(12), dp(4), dp(12));
+            modsListContainer.addView(loading);
+            return;
+        }
+
+        if (!remoteCatalogError.isEmpty()) {
+            LinearLayout errCard = makeBox(COL_WARN_BG, COL_WARN_BORDER);
+            TextView errTv = new TextView(this);
+            errTv.setText(Strings.modsGitHubOffline(lang, remoteCatalogError));
+            errTv.setTextColor(COL_WARN_TEXT);
+            errTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            errCard.addView(errTv);
+
+            Button retryBtn = makeSmallButton(Strings.btnRetry(lang), COL_SAND);
+            retryBtn.setOnClickListener(v -> startFetchRemoteMods());
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = dp(8);
+            errCard.addView(retryBtn, rLp);
+            modsListContainer.addView(errCard, lpWithBottomMargin(8));
+            if (remoteMods.isEmpty()) {
+                return;
+            }
+        }
+
+        if (remoteMods.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(Strings.modsGitHubEmpty(lang));
+            empty.setTextColor(COL_MUTED);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            empty.setPadding(dp(4), dp(12), dp(4), dp(12));
+            modsListContainer.addView(empty);
+            return;
+        }
+
+        Map<String, ModEntry> installedById = new HashMap<>();
+        Set<String> enabledInstalledIds = new HashSet<>();
+        for (ModEntry m : installedMods) {
+            installedById.put(m.id, m);
+            if (m.enabled) {
+                enabledInstalledIds.add(m.id);
+            }
+        }
+
+        for (GitHubModCatalog.RemoteMod rmod : remoteMods) {
+            ModEntry installed = installedById.get(rmod.id);
+            boolean hasUpdate = installed != null && AppUpdater.isVersionNewer(rmod.version, installed.version);
+
+            LinearLayout card = makeBox(COL_PANEL, hasUpdate ? COL_SAND : (installed != null ? COL_OK : COL_BORDER));
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            top.addView(makeModThumbView(null, rmod.id, rmod.iconUrl, 48, installed != null));
+
+            LinearLayout titleCol = new LinearLayout(this);
+            titleCol.setOrientation(LinearLayout.VERTICAL);
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText(rmod.name);
+            nameTv.setTextColor(COL_BONE);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            titleCol.addView(nameTv);
+
+            double kb = Math.max(0.1, rmod.totalBytes / 1024.0);
+            StringBuilder meta = new StringBuilder();
+            meta.append("v").append(rmod.version)
+                    .append("  ·  ").append(rmod.author)
+                    .append("  ·  ").append(String.format(Locale.US, "%.0f KB", kb));
+            if (hasUpdate) {
+                meta.append("  ·  [").append(Strings.badgeUpdateAvail(lang)).append("]");
+            } else if (installed != null) {
+                meta.append("  ·  [").append(Strings.badgeInstalled(lang)).append("]");
+            }
+            TextView metaTv = new TextView(this);
+            metaTv.setText(meta.toString());
+            metaTv.setTextColor(hasUpdate ? COL_SAND : (installed != null ? Color.parseColor("#8EC26F") : COL_MUTED));
+            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            titleCol.addView(metaTv);
+
+            top.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(top);
+
+            if (!rmod.description.isEmpty()) {
+                TextView descTv = new TextView(this);
+                descTv.setText(rmod.description);
+                descTv.setTextColor(COL_MUTED);
+                descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                descTv.setMaxLines(3);
+                descTv.setEllipsize(TextUtils.TruncateAt.END);
+                descTv.setPadding(0, dp(6), 0, dp(6));
+                card.addView(descTv);
+            }
+            if (!rmod.dependencyIds.isEmpty()) {
+                TextView depsTv = new TextView(this);
+                depsTv.setText(Strings.modsDepsLine(lang, String.join(", ", rmod.dependencyIds)));
+                depsTv.setTextColor(COL_SAND);
+                depsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                depsTv.setPadding(0, 0, 0, dp(6));
+                card.addView(depsTv);
+            }
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+
+            String btnLabel = hasUpdate
+                    ? Strings.btnUpdateRemoteMod(lang, rmod.version)
+                    : (installed != null ? Strings.btnReinstallRemoteMod(lang) : Strings.btnInstallRemoteMod(lang));
+            Button installBtn = makeSmallButton(btnLabel, hasUpdate || installed == null ? Color.parseColor("#14130F") : COL_SAND);
+            if (hasUpdate || installed == null) {
+                GradientDrawable ibg = new GradientDrawable();
+                ibg.setColor(COL_SAND);
+                ibg.setCornerRadius(dp(4));
+                installBtn.setBackground(ibg);
+                setButtonIcon(installBtn, R.drawable.ic_download, 12, Color.parseColor("#14130F"));
+            }
+            installBtn.setOnClickListener(v -> startInstallRemoteMod(rmod, enabledInstalledIds));
+            actions.addView(installBtn);
+
+            Button ghBtn = makeSmallButton(Strings.btnOpenGitHubReleases(lang), COL_MUTED);
+            LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ghLp.leftMargin = dp(8);
+            ghBtn.setOnClickListener(v -> openUrl(rmod.githubUrl));
+            actions.addView(ghBtn, ghLp);
+
+            card.addView(actions);
+            modsListContainer.addView(card, lpWithBottomMargin(8));
+        }
+    }
+
+    private void startInstallRemoteMod(GitHubModCatalog.RemoteMod target, Set<String> installedIds) {
+        if (isDownloadingRemoteMod) {
+            return;
+        }
+        isDownloadingRemoteMod = true;
+        List<GitHubModCatalog.RemoteMod> plan =
+                GitHubModCatalog.resolveInstallOrder(target, remoteMods, installedIds);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(14));
+
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setProgress(0);
+        box.addView(pb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView msgView = new TextView(this);
+        msgView.setText(Strings.dlgInstallingModTitle(lang, target.name));
+        msgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        msgView.setPadding(0, dp(8), 0, 0);
+        box.addView(msgView);
+
+        AlertDialog progressDlg = new AlertDialog.Builder(this)
+                .setTitle(Strings.dlgInstallingModTitle(lang, target.name))
+                .setView(box)
+                .setCancelable(false)
+                .show();
+
+        new Thread(() -> {
+            try {
+                int totalSteps = Math.max(1, plan.size());
+                for (int i = 0; i < plan.size(); i++) {
+                    GitHubModCatalog.RemoteMod m = plan.get(i);
+                    final int basePct = (i * 100) / totalSteps;
+                    final int spanPct = Math.max(1, 100 / totalSteps);
+                    GitHubModCatalog.downloadAndInstallMod(m, modStore, getCacheDir(), (pct, fileMsg) ->
+                            runOnUiThread(() -> {
+                                pb.setProgress(Math.min(100, basePct + (pct * spanPct) / 100));
+                                msgView.setText(fileMsg);
+                            }));
+                }
+                runOnUiThread(() -> {
+                    isDownloadingRemoteMod = false;
+                    if (!isFinishing() && progressDlg.isShowing()) {
+                        progressDlg.dismiss();
+                    }
+                    thumbBitmapCache.clear();
+                    Toast.makeText(this, Strings.toastModInstalledFromGitHub(lang, target.name), Toast.LENGTH_LONG).show();
+                    refreshAll();
+                });
+            } catch (Exception e) {
+                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    isDownloadingRemoteMod = false;
+                    if (!isFinishing() && progressDlg.isShowing()) {
+                        progressDlg.dismiss();
+                    }
+                    showErrorDialog(Strings.dlgModDownloadFailedTitle(lang), err);
+                });
+            }
+        }, "GitHubModInstallThread").start();
     }
 
     private void renderSavesList() {
@@ -1457,7 +1839,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.3.0";
+        return "1.4.0";
     }
 
     private void onCheckAppUpdateClicked() {

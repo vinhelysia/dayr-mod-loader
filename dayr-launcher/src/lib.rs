@@ -5,6 +5,7 @@ pub mod extract;
 pub mod i18n;
 pub mod installer;
 pub mod lua51;
+pub mod mod_repo;
 pub mod patches;
 pub mod runtime;
 pub mod updater;
