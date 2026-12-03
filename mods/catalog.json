@@ -300,13 +300,13 @@
     {
       "id": "dayr_loot_ui_framework",
       "name": "Day R Loot UI Framework",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 53584,
+      "total_bytes": 55629,
       "files": [
         {
           "path": "README.md",
@@ -321,7 +321,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/dayr_loot_ui_framework/init.lua",
-          "size": 45499
+          "size": 47544
         },
         {
           "path": "mod.json",

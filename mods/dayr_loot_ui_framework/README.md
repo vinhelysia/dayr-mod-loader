@@ -1,4 +1,4 @@
-# Day R Loot UI Framework 1.2.0
+# Day R Loot UI Framework 1.2.1
 
 Import and enable `dayr_loot_ui_framework.zip` in the Day R Launcher (PC) or the Android Mod Manager. The game must be built with **ModLoader 3.2+**; importing the ZIP alone does not upgrade an existing Android game APK. Restart the game after changing enabled mods.
 

@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.2.0"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.1"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -575,8 +575,10 @@ local function ensureSlotOriginals(slot)
         o.iconY = type(icon.y) == "number" and icon.y or 0
         o.iconXS = type(icon.xScale) == "number" and icon.xScale or 1
         o.iconYS = type(icon.yScale) == "number" and icon.yScale or 1
-        o.iconW = (type(icon.width) == "number" and icon.width > 0) and icon.width or 32
-        o.iconH = (type(icon.height) == "number" and icon.height > 0) and icon.height or 32
+        o.iconRawW = (type(icon.width) == "number" and icon.width > 0) and icon.width or 32
+        o.iconRawH = (type(icon.height) == "number" and icon.height > 0) and icon.height or 32
+        o.iconVisW = o.iconRawW * abs(o.iconXS)
+        o.iconVisH = o.iconRawH * abs(o.iconYS)
         o.iconAX = type(icon.anchorX) == "number" and icon.anchorX or 0.5
         o.iconAY = type(icon.anchorY) == "number" and icon.anchorY or 0.5
     end
@@ -585,8 +587,10 @@ local function ensureSlotOriginals(slot)
         o.textY = type(text.y) == "number" and text.y or 0
         o.textXS = type(text.xScale) == "number" and text.xScale or 1
         o.textYS = type(text.yScale) == "number" and text.yScale or 1
-        o.textW = (type(text.width) == "number" and text.width > 0) and text.width or 36
-        o.textH = (type(text.height) == "number" and text.height > 0) and text.height or 20
+        o.textRawW = (type(text.width) == "number" and text.width > 0) and text.width or 36
+        o.textRawH = (type(text.height) == "number" and text.height > 0) and text.height or 20
+        o.textVisW = o.textRawW * abs(o.textXS)
+        o.textVisH = o.textRawH * abs(o.textYS)
         o.textAX = type(text.anchorX) == "number" and text.anchorX or 0.5
         o.textAY = type(text.anchorY) == "number" and text.anchorY or 0.5
     end
@@ -620,11 +624,11 @@ local function reflowSmallCardStats(card)
     local itemRight = -cardW * 0.276 + itemSize * 0.4
     if type(card.item_bg) == "table" and type(card.item_bg.x) == "number"
         and type(card.item_bg.width) == "number" and card.item_bg.width > 0 then
-        itemRight = card.item_bg.x + card.item_bg.width * (card.item_bg.xScale or 1) * 0.5
+        itemRight = card.item_bg.x + card.item_bg.width * abs(card.item_bg.xScale or 1) * 0.5
     end
-    local zoneLeft = itemRight + cardW * 0.025
-    local zoneRight = cardW * 0.465
-    local zoneTop = -cardH * 0.265
+    local zoneLeft = itemRight + cardW * 0.022
+    local zoneRight = cardW * 0.475
+    local zoneTop = -cardH * 0.255
     local zoneBottom = cardH * 0.165
     local firstOrig = ensureSlotOriginals(slots[1])
     local baseSlotW = firstOrig.slotW or (itemSize * 0.6 + shk * 0.02)
@@ -643,32 +647,87 @@ local function reflowSmallCardStats(card)
         return
     end
 
-    local padX, padY = layout.cellW * 0.05, layout.cellH * 0.08
-    local gap = layout.cellW * 0.04
+    local padX, padY = layout.cellW * 0.03, layout.cellH * 0.06
+    local gap = layout.cellW * 0.045
     local availW, availH = max(1, layout.cellW - padX * 2), max(1, layout.cellH - padY * 2)
-    local targetIcon = min(availH * 0.88, availW * 0.40)
+    local targetIcon = min(availH * 0.72, availW * 0.34)
+    local maxTextW = max(1, availW - targetIcon - gap)
+
+    local origList = {}
+    local maxVanillaTextH = 0
     for i, slot in ipairs(slots) do
         local o = ensureSlotOriginals(slot)
+        origList[i] = o
+        if o.text and o.textVisH > maxVanillaTextH then
+            maxVanillaTextH = o.textVisH
+        end
+    end
+
+    local uniformTextH = min(availH * 0.68, maxVanillaTextH > 0 and maxVanillaTextH or availH * 0.68)
+    for i = 1, #slots do
+        local o = origList[i]
         if o.icon and o.text then
-            local iconMax = max(1, o.iconW, o.iconH)
-            local iconFactor = min(1, targetIcon / iconMax)
-            local visIconW = o.iconW * iconFactor
-            local maxTextW = max(1, availW - visIconW - gap)
-            local maxTextH = availH * 0.82
-            local textFactor = min(1, maxTextW / max(1, o.textW), maxTextH / max(1, o.textH))
-            local visTextW = o.textW * textFactor
-            local totalW = visIconW + gap + visTextW
+            local aspect = max(0.3, o.textRawW / max(1, o.textRawH))
+            local hFit = maxTextW / aspect
+            if hFit < uniformTextH then
+                uniformTextH = hFit
+            end
+        end
+    end
+
+    local colBlockW = {}
+    local slotMetrics = {}
+    for i = 1, #slots do
+        local o = origList[i]
+        if o.icon and o.text then
+            local maxVanillaIconScale = max(abs(o.iconXS), abs(o.iconYS))
+            local iconScale = min(maxVanillaIconScale, targetIcon / max(1, o.iconRawW, o.iconRawH))
+            local visIconW = o.iconRawW * iconScale
+            local textScale = uniformTextH / max(1, o.textRawH)
+            local visTextW = o.textRawW * textScale
+            local blockW = visIconW + gap + visTextW
+            slotMetrics[i] = {
+                iconScale = iconScale,
+                textScale = textScale,
+                visIconW = visIconW,
+                visTextW = visTextW,
+                blockW = blockW,
+            }
+            local col = (i - 1) % layout.cols
+            if not colBlockW[col] or blockW > colBlockW[col] then
+                colBlockW[col] = blockW
+            end
+        end
+    end
+
+    for i, slot in ipairs(slots) do
+        local o = origList[i]
+        local sm = slotMetrics[i]
+        if o.icon and o.text and sm then
+            local iconSX = (o.iconXS < 0 and -1 or 1) * sm.iconScale
+            local iconSY = (o.iconYS < 0 and -1 or 1) * sm.iconScale
+            local textSX = (o.textXS < 0 and -1 or 1) * sm.textScale
+            local textSY = (o.textYS < 0 and -1 or 1) * sm.textScale
 
             pcall(function()
                 o.icon.anchorX, o.icon.anchorY = 0.5, 0.5
                 o.text.anchorX, o.text.anchorY = 0.5, 0.5
             end)
-            o.icon.xScale, o.icon.yScale = o.iconXS * iconFactor, o.iconYS * iconFactor
-            o.text.xScale, o.text.yScale = o.textXS * textFactor, o.textYS * textFactor
-            o.icon.x, o.icon.y = -totalW * 0.5 + visIconW * 0.5, 0
-            o.text.x, o.text.y = totalW * 0.5 - visTextW * 0.5, 0
+            o.icon.xScale, o.icon.yScale = iconSX, iconSY
+            o.text.xScale, o.text.yScale = textSX, textSY
+            o.icon.x, o.icon.y = -sm.blockW * 0.5 + sm.visIconW * 0.5, 0
+            o.text.x, o.text.y = sm.blockW * 0.5 - sm.visTextW * 0.5, 0
             slot.xScale, slot.yScale = 1, 1
-            slot.x, slot.y = layout.cells[i].x, layout.cells[i].y
+
+            local isCenteredOdd = (#slots % layout.cols == 1 and i == #slots)
+            if isCenteredOdd then
+                slot.x = layout.cells[i].x
+            else
+                local col = (i - 1) % layout.cols
+                local colW = colBlockW[col] or sm.blockW
+                slot.x = layout.cells[i].x - colW * 0.5 + sm.blockW * 0.5
+            end
+            slot.y = layout.cells[i].y
         else
             restoreSlotChildren(slot, o)
             local fallbackScale = min(1, (max(1, zoneRight - zoneLeft) / #slots * 0.92) / max(1, o.slotW or baseSlotW),
