@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.2.2"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.3"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -7,7 +7,7 @@ end
 local FW = { id = ID, version = VERSION }
 if not ModAPI.provide(ID, VERSION, FW) then return end
 
-local abs, ceil, max, min = math.abs, math.ceil, math.max, math.min
+local abs, ceil, max, min, sqrt = math.abs, math.ceil, math.max, math.min, math.sqrt
 local function clamp(value, low, high) return max(low, min(high, value)) end
 function FW.computeGridMetrics(itemCount, panelW, viewH, shk)
     local m = { cols = 4, rows = ceil(itemCount / 4), overflow = itemCount > 8,
@@ -762,7 +762,104 @@ local function reflowSmallCardStats(card)
 end
 FW._reflowSmallCardStats = reflowSmallCardStats
 
+function FW.computeMediumDescFontSize(baseFontSize, rawHeight, availHeight, minFontSize)
+    local base = (type(baseFontSize) == "number" and baseFontSize > 0) and baseFontSize or 20
+    local lo = (type(minFontSize) == "number" and minFontSize > 0) and minFontSize or (base * 0.55)
+    local rawH = (type(rawHeight) == "number" and rawHeight > 0) and rawHeight or availHeight
+    local availH = (type(availHeight) == "number" and availHeight > 0) and availHeight or rawH
+    if rawH <= availH then return base end
+    local fs = base * sqrt(availH / rawH) * 0.94
+    return clamp(fs, lo, base)
+end
+
+local function reflowMediumCardDesc(card)
+    if type(card) ~= "table" or type(card.main_desc) ~= "table" then return end
+    local mainTbl = _G.main
+    if type(mainTbl) ~= "table" or type(mainTbl.obj) ~= "table" or type(mainTbl.obj.new) ~= "function" then
+        return
+    end
+    local oldDesc = card.main_desc
+    local textStr = oldDesc._text or oldDesc.text
+        or (type(card.objData) == "table" and type(card.objData.obj) == "table" and card.objData.obj.text)
+        or ""
+    if type(textStr) ~= "string" or textStr == "" or oldDesc._dayrMediumDescFitted == textStr then
+        return
+    end
+    local curScale = min(abs(oldDesc.xScale or 1), abs(oldDesc.yScale or 1))
+    if curScale >= 0.90 then return end
+
+    local swk, shk = _G.SWK or 1000, _G.SHK or 1000
+    local cardW = (type(card.background) == "table" and type(card.background.width) == "number" and card.background.width > 0 and card.background.width)
+        or (type(card.bg) == "table" and type(card.bg.width) == "number" and card.bg.width > 0 and card.bg.width)
+        or (swk * 0.192)
+    local cardH = (type(card.background) == "table" and type(card.background.height) == "number" and card.background.height > 0 and card.background.height)
+        or (type(card.bg) == "table" and type(card.bg.height) == "number" and card.bg.height > 0 and card.bg.height)
+        or (cardW * 1.82)
+
+    if type(card.main_icon) == "table" and type(card.main_icon.y) == "number" then
+        card.main_icon.y = -cardH * 0.265
+    end
+
+    local descTop = -cardH * 0.130
+    local descBottom = cardH * 0.042
+    if type(card.items_group) == "table" and type(card.items_group.y) == "number"
+        and type(card.items_group.height) == "number" and card.items_group.height > 0 then
+        local igTop = card.items_group.y - card.items_group.height * abs(card.items_group.yScale or 1) * 0.5 - cardH * 0.012
+        if igTop < descBottom then descBottom = igTop end
+    end
+    local availDescH = max(cardH * 0.11, descBottom - descTop)
+    local descWidth = cardW * 0.90
+    local centerY = (descTop + descBottom) * 0.5
+
+    local baseFs = shk * 0.020
+    local minFs = shk * 0.0115
+    local rawH = (type(oldDesc.height) == "number" and oldDesc.height > 0) and oldDesc.height
+        or (availDescH / max(0.15, curScale))
+    local fs = FW.computeMediumDescFontSize(baseFs, rawH, availDescH, minFs)
+
+    local newDesc = mainTbl.obj:new({
+        parent = card,
+        text = textStr,
+        fontSize = fs,
+        color = "shop_beige3",
+        x = 0,
+        y = centerY,
+        width = descWidth,
+        align = "center",
+        heightMax = availDescH,
+    })
+    if type(newDesc) ~= "table" then return end
+
+    local newScale = min(abs(newDesc.xScale or 1), abs(newDesc.yScale or 1))
+    if newScale < 0.92 and fs > minFs then
+        local fs2 = max(minFs, fs * sqrt(max(0.1, newScale)) * 0.95)
+        local refined = mainTbl.obj:new({
+            parent = card,
+            text = textStr,
+            fontSize = fs2,
+            color = "shop_beige3",
+            x = 0,
+            y = centerY,
+            width = descWidth,
+            align = "center",
+            heightMax = availDescH,
+        })
+        if type(refined) == "table" then
+            pcall(function() if newDesc.removeSelf then newDesc:removeSelf() end end)
+            newDesc = refined
+        end
+    end
+
+    pcall(function() newDesc.anchorX, newDesc.anchorY = 0.5, 0.5 end)
+    newDesc.x, newDesc.y = 0, centerY
+    newDesc._dayrMediumDescFitted = textStr
+    pcall(function() if oldDesc.removeSelf then oldDesc:removeSelf() end end)
+    card.main_desc = newDesc
+end
+FW._reflowMediumCardDesc = reflowMediumCardDesc
+
 local function reflowMediumCardStats(card)
+    reflowMediumCardDesc(card)
     local slots = collectStatSlots(card)
     if #slots < 3 then return end
     local swk = _G.SWK or 1000
