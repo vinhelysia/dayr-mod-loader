@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.1.0"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.0"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -7,10 +7,10 @@ end
 local FW = { id = ID, version = VERSION }
 if not ModAPI.provide(ID, VERSION, FW) then return end
 
-local abs, max, min = math.abs, math.max, math.min
+local abs, ceil, max, min = math.abs, math.ceil, math.max, math.min
 local function clamp(value, low, high) return max(low, min(high, value)) end
 function FW.computeGridMetrics(itemCount, panelW, viewH, shk)
-    local m = { cols = 4, rows = math.ceil(itemCount / 4), overflow = itemCount > 8,
+    local m = { cols = 4, rows = ceil(itemCount / 4), overflow = itemCount > 8,
         cardW = shk * 0.14, cardH = shk * 0.196, scale = 1, maxScroll = 0, contentH = 0 }
     if not m.overflow then return m end
     local gridW = panelW * 0.90 - shk * 0.028
@@ -473,9 +473,9 @@ installWheelGate(Runtime)
 ModAPI.onGameBoot(function() installWheelGate(Runtime) end)
 
 local function pack(...) return { n = select("#", ...), ... } end
-local function safeLayout(fn, screen, reset)
-    local ok, err = pcall(fn, screen, reset)
-    if not ok then ModAPI.log(ID .. ": " .. tostring(err)) end
+local function safeLayout(fn, a, b)
+    local ok, err = pcall(fn, a, b)
+    if not ok and ModAPI and ModAPI.log then ModAPI.log(ID .. ": " .. tostring(err)) end
 end
 ModAPI.onModule("lib.interface.ui_logic", function(t)
     if type(t) ~= "table" or type(t.init) ~= "function" or rawget(t, "__dayrLootInit") then return t end
@@ -499,3 +499,469 @@ ModAPI.onModule("lib.interface.ui_logic", function(t)
     end
     return t
 end)
+
+-- Caps Shop multi-stat card auto-reflow (v1.2.0)
+function FW.computeShopStatLayout(count, zoneLeft, zoneRight, zoneTop, zoneBottom, slotW, slotH)
+    if type(count) ~= "number" or count <= 0 then return nil end
+    if count <= 2 then return { mode = "vanilla" } end
+    local zoneW = max(1, (zoneRight or 0) - (zoneLeft or 0))
+    local zoneH = max(1, (zoneBottom or 0) - (zoneTop or 0))
+    local cx = ((zoneLeft or 0) + (zoneRight or 0)) * 0.5
+    local cy = ((zoneTop or 0) + (zoneBottom or 0)) * 0.5
+    if count == 3 then
+        local cellW, cellH = zoneW / 3, zoneH
+        local sw = (type(slotW) == "number" and slotW > 0) and slotW or cellW
+        local sh = (type(slotH) == "number" and slotH > 0) and slotH or cellH
+        local scale = min(1, (cellW * 0.92) / sw, (zoneH * 0.95) / sh)
+        local cells = {}
+        for i = 1, 3 do
+            cells[i] = { x = zoneLeft + (i - 0.5) * cellW, y = cy }
+        end
+        return { mode = "row", cols = 3, rows = 1, cellW = cellW, cellH = cellH, scale = scale, cells = cells }
+    end
+    local cols = 2
+    local rows = ceil(count / 2)
+    local cellW = zoneW / cols
+    local cellH = zoneH / rows
+    local cells = {}
+    for i = 1, count do
+        local row = ceil(i / cols) - 1
+        local col = (i - 1) % cols
+        local x = (count % 2 == 1 and i == count) and cx or (zoneLeft + (col + 0.5) * cellW)
+        local y = zoneTop + (row + 0.5) * cellH
+        cells[i] = { x = x, y = y }
+    end
+    return { mode = "grid_compact", cols = cols, rows = rows, cellW = cellW, cellH = cellH, cells = cells }
+end
+
+local function collectStatSlots(card)
+    local slots = {}
+    if type(card) ~= "table" or type(card.stateTable) ~= "table" then return slots end
+    for i = 1, #card.stateTable do
+        local slot = card.stateTable[i]
+        if type(slot) == "table" and slot.removeSelf ~= nil then
+            slots[#slots + 1] = slot
+        end
+    end
+    return slots
+end
+
+local function findSlotChild(slot, targetId, fallbackIdx)
+    local direct = slot[targetId]
+    if type(direct) == "table" then return direct end
+    local count = (type(slot.numChildren) == "number" and slot.numChildren) or #slot
+    for k = 1, count do
+        local child = slot[k]
+        if type(child) == "table" and child.id == targetId then return child end
+    end
+    if fallbackIdx and count == 2 and type(slot[fallbackIdx]) == "table" then return slot[fallbackIdx] end
+    return nil
+end
+
+local function ensureSlotOriginals(slot)
+    if type(slot._dayrStatOrig) == "table" then return slot._dayrStatOrig end
+    local icon = findSlotChild(slot, "stat_icon", 1)
+    local text = findSlotChild(slot, "stat_text", 2)
+    local o = {
+        slotXS = type(slot.xScale) == "number" and slot.xScale or 1,
+        slotYS = type(slot.yScale) == "number" and slot.yScale or 1,
+        slotW = (type(slot.width) == "number" and slot.width > 0) and slot.width or nil,
+        slotH = (type(slot.height) == "number" and slot.height > 0) and slot.height or nil,
+        icon = icon,
+        text = text,
+    }
+    if icon then
+        o.iconX = type(icon.x) == "number" and icon.x or 0
+        o.iconY = type(icon.y) == "number" and icon.y or 0
+        o.iconXS = type(icon.xScale) == "number" and icon.xScale or 1
+        o.iconYS = type(icon.yScale) == "number" and icon.yScale or 1
+        o.iconW = (type(icon.width) == "number" and icon.width > 0) and icon.width or 32
+        o.iconH = (type(icon.height) == "number" and icon.height > 0) and icon.height or 32
+        o.iconAX = type(icon.anchorX) == "number" and icon.anchorX or 0.5
+        o.iconAY = type(icon.anchorY) == "number" and icon.anchorY or 0.5
+    end
+    if text then
+        o.textX = type(text.x) == "number" and text.x or 0
+        o.textY = type(text.y) == "number" and text.y or 0
+        o.textXS = type(text.xScale) == "number" and text.xScale or 1
+        o.textYS = type(text.yScale) == "number" and text.yScale or 1
+        o.textW = (type(text.width) == "number" and text.width > 0) and text.width or 36
+        o.textH = (type(text.height) == "number" and text.height > 0) and text.height or 20
+        o.textAX = type(text.anchorX) == "number" and text.anchorX or 0.5
+        o.textAY = type(text.anchorY) == "number" and text.anchorY or 0.5
+    end
+    slot._dayrStatOrig = o
+    return o
+end
+
+local function restoreSlotChildren(slot, o)
+    if o.icon then
+        pcall(function() o.icon.anchorX, o.icon.anchorY = o.iconAX, o.iconAY end)
+        o.icon.x, o.icon.y = o.iconX, o.iconY
+        o.icon.xScale, o.icon.yScale = o.iconXS, o.iconYS
+    end
+    if o.text then
+        pcall(function() o.text.anchorX, o.text.anchorY = o.textAX, o.textAY end)
+        o.text.x, o.text.y = o.textX, o.textY
+        o.text.xScale, o.text.yScale = o.textXS, o.textYS
+    end
+    slot.xScale, slot.yScale = o.slotXS, o.slotYS
+end
+
+local function reflowSmallCardStats(card)
+    local slots = collectStatSlots(card)
+    if #slots <= 2 then return end
+    local swk, shk = _G.SWK or 1000, _G.SHK or 1000
+    local cardW = (type(card.background) == "table" and type(card.background.width) == "number" and card.background.width > 0)
+        and card.background.width or (swk * 0.214)
+    local cardH = (type(card.background) == "table" and type(card.background.height) == "number" and card.background.height > 0)
+        and card.background.height or (cardW * 0.78)
+    local itemSize = cardH * 0.48
+    local itemRight = -cardW * 0.276 + itemSize * 0.4
+    if type(card.item_bg) == "table" and type(card.item_bg.x) == "number"
+        and type(card.item_bg.width) == "number" and card.item_bg.width > 0 then
+        itemRight = card.item_bg.x + card.item_bg.width * (card.item_bg.xScale or 1) * 0.5
+    end
+    local zoneLeft = itemRight + cardW * 0.025
+    local zoneRight = cardW * 0.465
+    local zoneTop = -cardH * 0.265
+    local zoneBottom = cardH * 0.165
+    local firstOrig = ensureSlotOriginals(slots[1])
+    local baseSlotW = firstOrig.slotW or (itemSize * 0.6 + shk * 0.02)
+    local baseSlotH = firstOrig.slotH or (itemSize * 0.85)
+    local layout = FW.computeShopStatLayout(#slots, zoneLeft, zoneRight, zoneTop, zoneBottom, baseSlotW, baseSlotH)
+    if not layout or layout.mode == "vanilla" then return end
+
+    if layout.mode == "row" then
+        for i, slot in ipairs(slots) do
+            local o = ensureSlotOriginals(slot)
+            restoreSlotChildren(slot, o)
+            slot.xScale = o.slotXS * layout.scale
+            slot.yScale = o.slotYS * layout.scale
+            slot.x, slot.y = layout.cells[i].x, layout.cells[i].y
+        end
+        return
+    end
+
+    local padX, padY = layout.cellW * 0.05, layout.cellH * 0.08
+    local gap = layout.cellW * 0.04
+    local availW, availH = max(1, layout.cellW - padX * 2), max(1, layout.cellH - padY * 2)
+    local targetIcon = min(availH * 0.88, availW * 0.40)
+    for i, slot in ipairs(slots) do
+        local o = ensureSlotOriginals(slot)
+        if o.icon and o.text then
+            local iconMax = max(1, o.iconW, o.iconH)
+            local iconFactor = min(1, targetIcon / iconMax)
+            local visIconW = o.iconW * iconFactor
+            local maxTextW = max(1, availW - visIconW - gap)
+            local maxTextH = availH * 0.82
+            local textFactor = min(1, maxTextW / max(1, o.textW), maxTextH / max(1, o.textH))
+            local visTextW = o.textW * textFactor
+            local totalW = visIconW + gap + visTextW
+
+            pcall(function()
+                o.icon.anchorX, o.icon.anchorY = 0.5, 0.5
+                o.text.anchorX, o.text.anchorY = 0.5, 0.5
+            end)
+            o.icon.xScale, o.icon.yScale = o.iconXS * iconFactor, o.iconYS * iconFactor
+            o.text.xScale, o.text.yScale = o.textXS * textFactor, o.textYS * textFactor
+            o.icon.x, o.icon.y = -totalW * 0.5 + visIconW * 0.5, 0
+            o.text.x, o.text.y = totalW * 0.5 - visTextW * 0.5, 0
+            slot.xScale, slot.yScale = 1, 1
+            slot.x, slot.y = layout.cells[i].x, layout.cells[i].y
+        else
+            restoreSlotChildren(slot, o)
+            local fallbackScale = min(1, (max(1, zoneRight - zoneLeft) / #slots * 0.92) / max(1, o.slotW or baseSlotW),
+                (max(1, zoneBottom - zoneTop) * 0.95) / max(1, o.slotH or baseSlotH))
+            slot.xScale, slot.yScale = o.slotXS * fallbackScale, o.slotYS * fallbackScale
+            slot.x = zoneLeft + (i - 0.5) * (max(1, zoneRight - zoneLeft) / #slots)
+            slot.y = (zoneTop + zoneBottom) * 0.5
+        end
+    end
+end
+FW._reflowSmallCardStats = reflowSmallCardStats
+
+local function reflowMediumCardStats(card)
+    local slots = collectStatSlots(card)
+    if #slots < 3 then return end
+    local swk = _G.SWK or 1000
+    local cardW = (type(card.bg) == "table" and type(card.bg.width) == "number" and card.bg.width > 0 and card.bg.width)
+        or (type(card.background) == "table" and type(card.background.width) == "number" and card.background.width > 0 and card.background.width)
+        or (swk * 0.192)
+    local availSpan = cardW * 0.90
+    local firstOrig = ensureSlotOriginals(slots[1])
+    local naturalSlotW = firstOrig.slotW or (cardW * 0.25)
+    if naturalSlotW * #slots <= availSpan then return end
+    local cellW = availSpan / #slots
+    local scale = min(1, (cellW * 0.92) / max(1, naturalSlotW))
+    for i, slot in ipairs(slots) do
+        local o = ensureSlotOriginals(slot)
+        restoreSlotChildren(slot, o)
+        slot.xScale, slot.yScale = o.slotXS * scale, o.slotYS * scale
+        slot.x = -availSpan * 0.5 + (i - 0.5) * cellW
+    end
+end
+FW._reflowMediumCardStats = reflowMediumCardStats
+
+local function hookShopCardModule(moduleName, guardKey, reflowFn)
+    ModAPI.onModule(moduleName, function(t)
+        if type(t) ~= "table" or type(t.createCard) ~= "function" or rawget(t, guardKey) then return t end
+        local origCreate = t.createCard
+        t[guardKey] = true
+        t.createCard = function(self, params, ...)
+            local results = pack(origCreate(self, params, ...))
+            local card = results[1]
+            if type(card) == "table" then
+                if type(card.update) == "function" and not card.__dayrStatUpdateWrapped then
+                    local origUpdate = card.update
+                    card.__dayrStatUpdateWrapped = true
+                    card.update = function(c, ...)
+                        local r = pack(origUpdate(c, ...))
+                        safeLayout(reflowFn, c)
+                        return unpack(r, 1, r.n)
+                    end
+                end
+                safeLayout(reflowFn, card)
+            end
+            return unpack(results, 1, results.n)
+        end
+        return t
+    end)
+end
+
+hookShopCardModule("lib.interface.shop2.ui_shop_small_card", "__dayrSmallCardStatHook", reflowSmallCardStats)
+hookShopCardModule("lib.interface.shop2.ui_shop_medium_card", "__dayrMediumCardStatHook", reflowMediumCardStats)
+
+-- Shared localization registration & <strings.*> UI guard (v1.2.0)
+function FW.resolveStringRef(value, stringsRoot)
+    if type(value) ~= "string" then return nil end
+    local path = value:match("^<strings%.([%w_%.]+)>$")
+    if not path then return nil end
+    local root = type(stringsRoot) == "table" and stringsRoot or _G.strings
+    if type(root) ~= "table" then return nil end
+    local segs = {}
+    for seg in path:gmatch("[^%.]+") do segs[#segs + 1] = seg end
+    if #segs == 0 then return nil end
+    local function walk(tbl, parts)
+        local cur = tbl
+        for _, part in ipairs(parts) do
+            if type(cur) ~= "table" then return nil end
+            cur = cur[part]
+        end
+        if type(cur) == "string" and cur ~= "" then return cur end
+        return nil
+    end
+    local direct = walk(root, segs)
+    if direct then return direct end
+    if segs[1] ~= "diseases" and type(root.diseases) == "table" then
+        return walk(root.diseases, segs)
+    end
+    return nil
+end
+
+do
+    local EN_LANG_MODULES = {
+        "en", "en_v2", "br", "br_v2", "ch", "ch_v2", "ch_tr", "ch_tr_v2",
+        "de", "de_v2", "es", "es_v2", "fr", "fr_v2", "id", "id_v2",
+        "it", "it_v2", "ja", "ja_v2", "ko", "ko_v2",
+    }
+    local registrations = {}
+    local locHooksInstalled = false
+    local function buildLocPairs(spec, langKey)
+        local pairsList = {}
+        local function addMeta(meta, prefix)
+            if type(meta) ~= "table" then return end
+            for id, info in pairs(meta) do
+                if type(id) == "string" and type(info) == "table" then
+                    if type(info.name) == "string" then pairsList[#pairsList + 1] = { prefix .. id .. ".name", info.name } end
+                    local desc = info.desc or info.description
+                    if type(desc) == "string" then pairsList[#pairsList + 1] = { prefix .. id .. ".description", desc } end
+                end
+            end
+        end
+        if type(spec.items) == "table" then addMeta(spec.items[langKey] or spec.items.en, "") end
+        if type(spec.diseases) == "table" then addMeta(spec.diseases[langKey] or spec.diseases.en, "diseases.") end
+        if type(spec.raw) == "table" and type(spec.raw[langKey] or spec.raw.en) == "table" then
+            for _, p in ipairs(spec.raw[langKey] or spec.raw.en) do
+                if type(p) == "table" and type(p[1]) == "string" and type(p[2]) == "string" then
+                    pairsList[#pairsList + 1] = { p[1], p[2] }
+                end
+            end
+        end
+        return pairsList
+    end
+
+    local function applyLocPairsToTable(tbl, pairsList)
+        if type(tbl) ~= "table" or #pairsList == 0 then return tbl end
+        local seen = {}
+        for _, row in ipairs(tbl) do
+            if type(row) == "table" and type(row[1]) == "string" then seen[row[1]] = true end
+        end
+        for _, p in ipairs(pairsList) do
+            if not seen[p[1]] then
+                tbl[#tbl + 1] = { p[1], p[2] }
+                seen[p[1]] = true
+            end
+        end
+        return tbl
+    end
+
+    local function applyAllForLang(tbl, langKey)
+        for _, reg in ipairs(registrations) do
+            applyLocPairsToTable(tbl, langKey == "ru" and reg.ruPairs or reg.enPairs)
+        end
+        return tbl
+    end
+
+    local function setNestedString(root, dotKey, val)
+        if type(root) ~= "table" or type(dotKey) ~= "string" or type(val) ~= "string" then return end
+        local parts = {}
+        for part in dotKey:gmatch("[^%.]+") do parts[#parts + 1] = part end
+        if #parts == 0 then return end
+        local cur = root
+        for i = 1, #parts - 1 do
+            local key = parts[i]
+            if type(cur[key]) ~= "table" then
+                if cur[key] ~= nil then return end
+                cur[key] = {}
+            end
+            cur = cur[key]
+        end
+        local leaf = parts[#parts]
+        if type(cur[leaf]) ~= "string" or cur[leaf] == "" then cur[leaf] = val end
+    end
+
+    local function isPlaceholder(val)
+        return type(val) == "string" and val:match("^<strings%.[%w_%.]+>$") ~= nil
+    end
+
+    local function repairDiseaseObj(obj, stringsRoot)
+        if type(obj) ~= "table" then return end
+        local id = obj.id
+        local disEntry = (type(id) == "string" and type(stringsRoot.diseases) == "table") and stringsRoot.diseases[id] or nil
+        if isPlaceholder(obj.name) then
+            obj.name = FW.resolveStringRef(obj.name, stringsRoot) or (type(disEntry) == "table" and disEntry.name) or obj.name
+        elseif (obj.name == nil or obj.name == id) and type(disEntry) == "table" and type(disEntry.name) == "string" then
+            obj.name = disEntry.name
+        end
+        if isPlaceholder(obj.text) then
+            obj.text = FW.resolveStringRef(obj.text, stringsRoot) or (type(disEntry) == "table" and disEntry.description) or obj.text
+        elseif (obj.text == nil or obj.text == "") and type(disEntry) == "table" and type(disEntry.description) == "string" then
+            obj.text = disEntry.description
+        end
+    end
+
+    local function repairItemObj(obj, stringsRoot)
+        if type(obj) ~= "table" then return end
+        if isPlaceholder(obj.name) then obj.name = FW.resolveStringRef(obj.name, stringsRoot) or obj.name end
+        if isPlaceholder(obj.text) then obj.text = FW.resolveStringRef(obj.text, stringsRoot) or obj.text end
+        if type(obj.events) == "table" then
+            for _, ev in pairs(obj.events) do
+                if type(ev) == "table" and isPlaceholder(ev.name) then
+                    ev.name = FW.resolveStringRef(ev.name, stringsRoot) or ev.name
+                end
+            end
+        end
+    end
+
+    local function installLocalizationHooks()
+        if locHooksInstalled then return end
+        locHooksInstalled = true
+        for _, code in ipairs(EN_LANG_MODULES) do
+            ModAPI.onModule("lib.localization." .. code, function(tbl) return applyAllForLang(tbl, "en") end)
+        end
+        ModAPI.onModule("lib.localization.ru_v2", function(tbl) return applyAllForLang(tbl, "ru") end)
+        ModAPI.onModule("lib.disease.disease_logic", function(t)
+            if type(t) ~= "table" or type(t.getDescription) ~= "function" or rawget(t, "__dayrDiseaseStrGuard") then
+                return t
+            end
+            local origGetDesc = t.getDescription
+            t.__dayrDiseaseStrGuard = true
+            t.getDescription = function(self, params, ...)
+                local res = origGetDesc(self, params, ...)
+                if type(res) == "table" and type(_G.strings) == "table" then
+                    local srcObj = type(params) == "table" and (params.obj or params) or nil
+                    local id = srcObj and srcObj.id
+                    local dis = (type(id) == "string" and type(_G.strings.diseases) == "table") and _G.strings.diseases[id] or nil
+                    if isPlaceholder(res.name) then
+                        res.name = FW.resolveStringRef(res.name, _G.strings) or (type(dis) == "table" and dis.name) or res.name
+                    elseif (res.name == id or res.name == "") and type(dis) == "table" and type(dis.name) == "string" then
+                        res.name = dis.name
+                    end
+                    if isPlaceholder(res.text) then
+                        res.text = FW.resolveStringRef(res.text, _G.strings) or (type(dis) == "table" and dis.description) or res.text
+                    elseif (res.text == "" or res.text == nil) and type(dis) == "table" and type(dis.description) == "string" then
+                        res.text = dis.description
+                    end
+                end
+                return res
+            end
+            return t
+        end)
+        ModAPI.onGameBoot(function()
+            if type(_G.strings) ~= "table" then return end
+            local isRu = (_G.strings.language == "ru" or _G.strings.lang == "ru")
+                or (type(package.loaded["lib.localization.ru_v2"]) == "table" and type(package.loaded["lib.localization.en_v2"]) ~= "table")
+            for _, reg in ipairs(registrations) do
+                for _, p in ipairs(isRu and reg.ruPairs or reg.enPairs) do
+                    setNestedString(_G.strings, p[1], p[2])
+                end
+            end
+            if type(_G.main) == "table" then
+                if type(_G.main.disease) == "table" then
+                    local list = _G.main.disease.list
+                    if type(list) ~= "table" and type(_G.main.disease.getList) == "function" then
+                        local ok, res = pcall(function() return _G.main.disease:getList() end)
+                        if ok and type(res) == "table" then list = res end
+                    end
+                    if type(list) == "table" then
+                        for _, obj in pairs(list) do repairDiseaseObj(obj, _G.strings) end
+                    end
+                end
+                if type(_G.main.itemlist) == "table" then
+                    local list = _G.main.itemlist.list
+                    if type(list) ~= "table" and type(_G.main.itemlist.getList) == "function" then
+                        local ok, res = pcall(function() return _G.main.itemlist:getList() end)
+                        if ok and type(res) == "table" then list = res end
+                    end
+                    if type(list) == "table" then
+                        for _, obj in pairs(list) do repairItemObj(obj, _G.strings) end
+                    end
+                end
+            end
+            local loadedRecipes = package.loaded["lib.recipe.obj_list.recipe_list"]
+            if type(loadedRecipes) == "table" then
+                for _, rec in ipairs(loadedRecipes) do
+                    if type(rec) == "table" and type(rec.craft) == "table" and isPlaceholder(rec.craft.name) then
+                        rec.craft.name = FW.resolveStringRef(rec.craft.name, _G.strings) or rec.craft.name
+                    end
+                end
+            end
+        end)
+    end
+
+    function FW.registerLocalization(modId, spec)
+        if type(modId) ~= "string" or modId == "" or type(spec) ~= "table" then return 0 end
+        installLocalizationHooks()
+        local entry = {
+            owner = modId,
+            enPairs = buildLocPairs(spec, "en"),
+            ruPairs = buildLocPairs(spec, "ru"),
+        }
+        local replaced = false
+        for i, existing in ipairs(registrations) do
+            if existing.owner == modId then
+                registrations[i] = entry
+                replaced = true
+                break
+            end
+        end
+        if not replaced then registrations[#registrations + 1] = entry end
+        for _, code in ipairs(EN_LANG_MODULES) do
+            applyLocPairsToTable(package.loaded["lib.localization." .. code], entry.enPairs)
+        end
+        applyLocPairsToTable(package.loaded["lib.localization.ru_v2"], entry.ruPairs)
+        return #entry.enPairs
+    end
+    installLocalizationHooks()
+end

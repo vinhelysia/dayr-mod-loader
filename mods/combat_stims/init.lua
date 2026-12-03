@@ -7,6 +7,11 @@ end
 
 local MOD_ID = "combat_stims"
 
+local uiFw = ModAPI and ModAPI.getFramework and ModAPI.getFramework("dayr_loot_ui_framework", "1.2.0")
+if ModAPI and ModAPI.log then
+    ModAPI.log(MOD_ID .. (uiFw and ": UI framework active (v1.2.0+)" or ": warning - requires dayr_loot_ui_framework >= 1.2.0 for Caps Shop multi-stat card layout & scrollable loot previews"))
+end
+
 local STIM_IDS = {
     "stim_propital",
     "stim_zagustin",
@@ -183,8 +188,6 @@ local BUFF_ENTRIES = {
         battlePerkId = "regen15",
         statePerHour = { { "hp", 8 } },
         effect = { selfDamageMult = -0.05 },
-        name = "<strings.buff_stim_propital.name>",
-        text = "<strings.buff_stim_propital.description>",
     },
     {
         id = "buff_stim_zagustin",
@@ -201,8 +204,6 @@ local BUFF_ENTRIES = {
             selfDamageMult = -0.10,
         },
         statePerHour = { { "water", -2 } },
-        name = "<strings.buff_stim_zagustin.name>",
-        text = "<strings.buff_stim_zagustin.description>",
     },
     {
         id = "buff_stim_etg_change",
@@ -212,8 +213,6 @@ local BUFF_ENTRIES = {
         battlePerkId = "regen",
         statePerHour = { { "hp", 15 }, { "radiation", -4 }, { "food", -3 } },
         effect = { hpMax = 50 },
-        name = "<strings.buff_stim_etg_change.name>",
-        text = "<strings.buff_stim_etg_change.description>",
     },
     {
         id = "buff_stim_sj6",
@@ -229,8 +228,6 @@ local BUFF_ENTRIES = {
             energyMax = 50,
         },
         statePerHour = { { "energy", 5 }, { "water", -2 } },
-        name = "<strings.buff_stim_sj6.name>",
-        text = "<strings.buff_stim_sj6.description>",
     },
 }
 
@@ -253,7 +250,6 @@ local MEDICINE_ENTRIES = {
                 diseaseList = { { "buff_stim_propital", 1, true } },
                 isEatParam = true,
                 isHotBar = true,
-                name = "<strings.events.use2>",
                 quantity = -1,
                 sound = "medicine",
                 spendTime = 1,
@@ -277,7 +273,6 @@ local MEDICINE_ENTRIES = {
                 diseaseList = { { "buff_stim_zagustin", 1, true } },
                 isEatParam = true,
                 isHotBar = true,
-                name = "<strings.events.use2>",
                 quantity = -1,
                 sound = "medicine",
                 spendTime = 1,
@@ -301,7 +296,6 @@ local MEDICINE_ENTRIES = {
                 diseaseList = { { "buff_stim_etg_change", 1, true } },
                 isEatParam = true,
                 isHotBar = true,
-                name = "<strings.events.use2>",
                 quantity = -1,
                 sound = "medicine",
                 spendTime = 1,
@@ -325,7 +319,6 @@ local MEDICINE_ENTRIES = {
                 diseaseList = { { "buff_stim_sj6", 1, true } },
                 isEatParam = true,
                 isHotBar = true,
-                name = "<strings.events.use2>",
                 quantity = -1,
                 sound = "medicine",
                 spendTime = 1,
@@ -342,7 +335,6 @@ local RECIPE_ENTRIES = {
         craft = {
             exp = 160,
             give = { { "stim_propital", 1, 0 } },
-            name = "<strings.events.synthesis>",
             need = {
                 { "lymph", 4, true },
                 { "fleawort", 4, true },
@@ -360,7 +352,6 @@ local RECIPE_ENTRIES = {
         craft = {
             exp = 170,
             give = { { "stim_zagustin", 1, 0 } },
-            name = "<strings.events.synthesis>",
             need = {
                 { "lymph", 4, true },
                 { "moss", 5, true },
@@ -379,7 +370,6 @@ local RECIPE_ENTRIES = {
         craft = {
             exp = 190,
             give = { { "stim_sj6", 1, 0 } },
-            name = "<strings.events.synthesis>",
             need = {
                 { "lymph", 5, true },
                 { "mushroom", 3, true },
@@ -398,7 +388,6 @@ local RECIPE_ENTRIES = {
         craft = {
             exp = 240,
             give = { { "stim_etg_change", 1, 0 } },
-            name = "<strings.events.synthesis>",
             need = {
                 { "lymph", 6, true },
                 { "blood_mold", 3, true },
@@ -451,7 +440,7 @@ local TRADER_BUY_ENTRIES = {
 }
 
 -- 5. Localization (EN & RU for both items and active buff tooltips)
-local META_EN = {
+local ITEM_META_EN = {
     stim_propital = {
         name = "Propital Injector",
         desc = "Yellow regenerative combat stimulator. Grants painkiller effect, steady HP regeneration (+15 HP/round in battle, +8/hr), and -5% incoming damage for 12 hours (-5 Water).",
@@ -468,6 +457,9 @@ local META_EN = {
         name = "SJ6 Combat Injector",
         desc = "Blue performance combat stimulator. Restores 150 Energy and grants +2 starting AP, +1 AP/round, +2 combat move speed, +50 Max Energy, +4 walk speed, and +15% vehicle speed for 12 hours (-10 Water, -2 Water/hr).",
     },
+}
+
+local DISEASE_META_EN = {
     buff_stim_propital = {
         name = "Propital Stim",
         desc = "Painkiller active; +15 HP/round in battle, +8 HP/hr, -5% damage taken.",
@@ -486,7 +478,7 @@ local META_EN = {
     },
 }
 
-local META_RU = {
+local ITEM_META_RU = {
     stim_propital = {
         name = "Стимулятор Пропитал",
         desc = "Жёлтый регенеративный боевой стимулятор. Даёт эффект обезболивающего, восстановление здоровья (+15 ОЗ/ход в бою, +8 ОЗ/ч) и -5% получаемого урона на 12 часов (-5 воды).",
@@ -503,6 +495,9 @@ local META_RU = {
         name = "Стимулятор SJ6",
         desc = "Синий боевой стимулятор. Восстанавливает 150 энергии и даёт +2 ОД в начале боя, +1 ОД/ход, +2 скорости в бою, +50 макс. энергии, +4 к скорости пешком и +15% к скорости транспорта на 12 часов.",
     },
+}
+
+local DISEASE_META_RU = {
     buff_stim_propital = {
         name = "Эффект Пропитала",
         desc = "Обезболивающее; +15 ОЗ/ход в бою, +8 ОЗ/ч, -5% получаемого урона.",
@@ -521,18 +516,6 @@ local META_RU = {
     },
 }
 
-local function buildPairs(metaTable)
-    local out = {}
-    for id, info in pairs(metaTable) do
-        out[#out + 1] = { id .. ".name", info.name }
-        out[#out + 1] = { id .. ".description", info.desc }
-    end
-    return out
-end
-
-local STR_EN = buildPairs(META_EN)
-local STR_RU = buildPairs(META_RU)
-
 -- Module Hooks
 ModAPI.onModule("lib.disease.obj_list.disease_list", function(list)
     local out, n = appendUniqueById(list, BUFF_ENTRIES)
@@ -547,6 +530,13 @@ ModAPI.onModule("lib.items.obj_list.medicine", function(list)
 end)
 
 ModAPI.onModule("lib.recipe.obj_list.recipe_list", function(list)
+    local synthName = type(_G.strings) == "table" and type(_G.strings.events) == "table"
+        and type(_G.strings.events.synthesis) == "string" and _G.strings.events.synthesis or "Synthesize"
+    for _, rec in ipairs(RECIPE_ENTRIES) do
+        if type(rec.craft) == "table" then
+            rec.craft.name = synthName
+        end
+    end
     local out, n = appendUniqueById(list, RECIPE_ENTRIES)
     ModAPI.log(MOD_ID .. ": injected " .. n .. " chemistry recipe(s)")
     return out
@@ -696,56 +686,94 @@ ModAPI.onModule("lib.loot.obj_list.miniloc_loot_list", function(list)
     return list
 end)
 
-local function applyLocalizationPairs(tbl, pairsList)
-    if type(tbl) ~= "table" then
+if uiFw and type(uiFw.registerLocalization) == "function" then
+    uiFw.registerLocalization(MOD_ID, {
+        items = { en = ITEM_META_EN, ru = ITEM_META_RU },
+        diseases = { en = DISEASE_META_EN, ru = DISEASE_META_RU },
+    })
+else
+    local function buildPairs(metaTable, prefix)
+        local out = {}
+        for id, info in pairs(metaTable) do
+            out[#out + 1] = { prefix .. id .. ".name", info.name }
+            out[#out + 1] = { prefix .. id .. ".description", info.desc }
+        end
+        return out
+    end
+
+    local STR_EN = buildPairs(ITEM_META_EN, "")
+    for _, pair in ipairs(buildPairs(DISEASE_META_EN, "diseases.")) do
+        STR_EN[#STR_EN + 1] = pair
+    end
+
+    local STR_RU = buildPairs(ITEM_META_RU, "")
+    for _, pair in ipairs(buildPairs(DISEASE_META_RU, "diseases.")) do
+        STR_RU[#STR_RU + 1] = pair
+    end
+
+    local function applyLocalizationPairs(tbl, pairsList)
+        if type(tbl) ~= "table" then
+            return tbl
+        end
+        local seen = {}
+        for _, item in ipairs(tbl) do
+            if type(item) == "table" and type(item[1]) == "string" then
+                seen[item[1]] = true
+            end
+        end
+        for _, pair in ipairs(pairsList) do
+            if not seen[pair[1]] then
+                tbl[#tbl + 1] = { pair[1], pair[2] }
+                seen[pair[1]] = true
+            end
+        end
         return tbl
     end
-    local seen = {}
-    for _, item in ipairs(tbl) do
-        if type(item) == "table" and type(item[1]) == "string" then
-            seen[item[1]] = true
-        end
-    end
-    for _, pair in ipairs(pairsList) do
-        if not seen[pair[1]] then
-            tbl[#tbl + 1] = { pair[1], pair[2] }
-            seen[pair[1]] = true
-        end
-    end
-    return tbl
-end
 
-local LANG_MODULES = {
-    "en", "en_v2",
-    "br", "br_v2", "ch", "ch_v2", "ch_tr", "ch_tr_v2",
-    "de", "de_v2", "es", "es_v2", "fr", "fr_v2",
-    "id", "id_v2", "it", "it_v2", "ja", "ja_v2",
-    "ko", "ko_v2",
-}
+    local LANG_MODULES = {
+        "en", "en_v2",
+        "br", "br_v2", "ch", "ch_v2", "ch_tr", "ch_tr_v2",
+        "de", "de_v2", "es", "es_v2", "fr", "fr_v2",
+        "id", "id_v2", "it", "it_v2", "ja", "ja_v2",
+        "ko", "ko_v2",
+    }
 
-for _, code in ipairs(LANG_MODULES) do
-    ModAPI.onModule("lib.localization." .. code, function(tbl)
-        return applyLocalizationPairs(tbl, STR_EN)
+    for _, code in ipairs(LANG_MODULES) do
+        ModAPI.onModule("lib.localization." .. code, function(tbl)
+            return applyLocalizationPairs(tbl, STR_EN)
+        end)
+    end
+
+    ModAPI.onModule("lib.localization.ru_v2", function(tbl)
+        return applyLocalizationPairs(tbl, STR_RU)
+    end)
+
+    ModAPI.onGameBoot(function()
+        if type(_G.strings) ~= "table" then
+            return
+        end
+        for id, info in pairs(ITEM_META_EN) do
+            local cur = _G.strings[id]
+            if type(cur) == "table" then
+                cur.name = cur.name or info.name
+                cur.description = cur.description or info.desc
+            elseif cur == nil then
+                _G.strings[id] = { name = info.name, description = info.desc }
+            end
+        end
+        if type(_G.strings.diseases) ~= "table" then
+            _G.strings.diseases = {}
+        end
+        for id, info in pairs(DISEASE_META_EN) do
+            local cur = _G.strings.diseases[id]
+            if type(cur) == "table" then
+                cur.name = cur.name or info.name
+                cur.description = cur.description or info.desc
+            elseif cur == nil then
+                _G.strings.diseases[id] = { name = info.name, description = info.desc }
+            end
+        end
     end)
 end
-
-ModAPI.onModule("lib.localization.ru_v2", function(tbl)
-    return applyLocalizationPairs(tbl, STR_RU)
-end)
-
-ModAPI.onGameBoot(function()
-    if type(_G.strings) ~= "table" then
-        return
-    end
-    for id, info in pairs(META_EN) do
-        local cur = _G.strings[id]
-        if type(cur) == "table" then
-            cur.name = cur.name or info.name
-            cur.description = cur.description or info.desc
-        elseif cur == nil then
-            _G.strings[id] = { name = info.name, description = info.desc }
-        end
-    end
-end)
 
 ModAPI.log(MOD_ID .. ": initialized Propital, Zagustin, eTG-change, and SJ6 injectors")

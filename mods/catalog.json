@@ -250,13 +250,18 @@
     {
       "id": "combat_stims",
       "name": "Combat Stimulator Injectors",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "VinhElysia",
       "description": "Adds four combat stimulator injectors (Propital, Zagustin, eTG-change, and SJ6) with Blender-rendered 3D injector icons. Craftable at the Chemistry Lab, stocked by Settlement Traders and the Caps Shop, and found in medical locations, granting real in-battle and overworld buffs (HP regen, bleed/toxin immunity, painkiller, AP/speed boost, and rad purge).",
       "kind": "folder",
       "entry": "init.lua",
-      "dependencies": [],
-      "total_bytes": 87180,
+      "dependencies": [
+        {
+          "id": "dayr_loot_ui_framework",
+          "min_version": "1.2.0"
+        }
+      ],
+      "total_bytes": 88454,
       "files": [
         {
           "path": "assets/stim_etg_change.png",
@@ -281,12 +286,12 @@
         {
           "path": "init.lua",
           "repo_path": "mods/combat_stims/init.lua",
-          "size": 26573
+          "size": 27743
         },
         {
           "path": "mod.json",
           "repo_path": "mods/combat_stims/mod.json",
-          "size": 584
+          "size": 688
         }
       ],
       "game_version": "1.920.1.2+",
@@ -295,18 +300,18 @@
     {
       "id": "dayr_loot_ui_framework",
       "name": "Day R Loot UI Framework",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "VinhElysia",
-      "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue and reusable site-specific loot registration for ModLoader 3.2+.",
+      "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 30269,
+      "total_bytes": 53584,
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/dayr_loot_ui_framework/README.md",
-          "size": 2639
+          "size": 3922
         },
         {
           "path": "icon.png",
@@ -316,12 +321,12 @@
         {
           "path": "init.lua",
           "repo_path": "mods/dayr_loot_ui_framework/init.lua",
-          "size": 23549
+          "size": 45499
         },
         {
           "path": "mod.json",
           "repo_path": "mods/dayr_loot_ui_framework/mod.json",
-          "size": 374
+          "size": 456
         }
       ],
       "game_version": "1.920.1.2+",
