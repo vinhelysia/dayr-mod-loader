@@ -2,6 +2,7 @@
   "id": "ak50_m21",
   "name": "AK-50 and .50 BMG M21",
   "version": "1.4.0",
+  "author": "VinhElysia",
   "game_version": "1.920.1.2",
   "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered Tarkov shell icon, and Escape from Tarkov AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
   "icon": "assets/ak50_m21_rifle.png",

@@ -1,4 +1,4 @@
--- ASh-12 Bullpup Battle Rifle & 12.7x55mm PS12B Ammunition
+-- 12.7x55mm Arsenal: ASh-12 Bullpup Rifle, RSh-12 Assault Revolver & 12.7x55mm PS12B
 -- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3)
 local ModAPI = ...
 if not ModAPI then
@@ -7,12 +7,16 @@ end
 
 local MOD_ID = "ash12_127x55"
 local WEAPON_ID = "ash12_rifle"
+local REVOLVER_ID = "rsh12_revolver"
 local AMMO_ID = "ammo_127x55_ps12b"
 local SHELL_ID = "shell_127x55"
 local AMMO_RELOAD_ID = "ammo_127x55_ps12b_reload"
 local BATTLE_ICON = "ash12_battle"
+local REVOLVER_BATTLE_ICON = "rsh12_battle"
 local SHOT_SOUND_ID = "ash12_shot"
 local SHOT_SOUND_PATH = "sound/android/weapon/" .. SHOT_SOUND_ID .. ".ogg"
+local REVOLVER_SOUND_ID = "rsh12_shot"
+local REVOLVER_SOUND_PATH = "sound/android/weapon/" .. REVOLVER_SOUND_ID .. ".ogg"
 local WORKBENCH_LEVEL = 3
 
 local function appendUniqueById(list, entries)
@@ -39,10 +43,13 @@ end
 -- Universal PC + Android Custom Asset Overlay (PNG sprites & OGG audio)
 local ASSET_MAP = {
     ["image/items/" .. WEAPON_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. WEAPON_ID .. ".png",
+    ["image/items/" .. REVOLVER_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. REVOLVER_ID .. ".png",
     ["image/items/" .. AMMO_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. AMMO_ID .. ".png",
     ["image/items/" .. SHELL_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. SHELL_ID .. ".png",
     ["image/battle/weapon_icon/" .. BATTLE_ICON .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. BATTLE_ICON .. ".png",
+    ["image/battle/weapon_icon/" .. REVOLVER_BATTLE_ICON .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. REVOLVER_BATTLE_ICON .. ".png",
     [SHOT_SOUND_PATH] = "mods/" .. MOD_ID .. "/sounds/" .. SHOT_SOUND_ID .. ".ogg",
+    [REVOLVER_SOUND_PATH] = "mods/" .. MOD_ID .. "/sounds/" .. REVOLVER_SOUND_ID .. ".ogg",
 }
 
 local function normalizeAssetPath(p)
@@ -232,7 +239,7 @@ local COMPONENT_ENTRIES = {
     },
 }
 
--- 2. Inventory Weapon: ASh-12
+-- 2. Inventory Weapons: ASh-12 & RSh-12
 local WEAPON_ENTRIES = {
     {
         id = WEAPON_ID,
@@ -253,9 +260,28 @@ local WEAPON_ENTRIES = {
             },
         },
     },
+    {
+        id = REVOLVER_ID,
+        template = "firearm_template",
+        imageFile = REVOLVER_ID,
+        rank = 5,
+        weight = 2200,
+        durabilityMax = 95,
+        level = { "weapon", 88 },
+        addTags = { "light_weapon", "not_package", "pistol_tag" },
+        ammo = { AMMO_ID, 1 },
+        events = {
+            usedInBattle = {
+                depreciation = 1,
+                give = {
+                    { SHELL_ID, { 0, 1 } },
+                },
+            },
+        },
+    },
 }
 
--- 3. Battle Weapon: ASh-12
+-- 3. Battle Weapons: ASh-12 & RSh-12
 local BATTLE_WEAPON_ENTRIES = {
     {
         id = WEAPON_ID,
@@ -280,6 +306,31 @@ local BATTLE_WEAPON_ENTRIES = {
             },
         },
     },
+    {
+        id = REVOLVER_ID,
+        ap = 1,
+        damage = { 340, 440 },
+        isArmorPiercing = true,
+        damageArmorMult = 0.5,
+        chanceCrit = 0.20,
+        damageCrit = { 540, 700 },
+        range = 3,
+        destroyDurability = 3,
+        iconFile = REVOLVER_BATTLE_ICON,
+        traumaGroupId = "firearm",
+        tagList = { "range_tag", "firearm_tag", "pistol_tag" },
+        effectList = {
+            { id = "bleeding", chance = 0.35 },
+        },
+        animTable = {
+            onAttack = {
+                id = "projectile_attack",
+                shotNum = 1,
+                type = "revolver",
+                soundId = REVOLVER_SOUND_ID,
+            },
+        },
+    },
 }
 
 -- 4. Weapon Audio
@@ -287,6 +338,10 @@ local SOUND_ENTRIES = {
     {
         id = SHOT_SOUND_ID,
         pathFile = SHOT_SOUND_PATH,
+    },
+    {
+        id = REVOLVER_SOUND_ID,
+        pathFile = REVOLVER_SOUND_PATH,
     },
 }
 
@@ -343,61 +398,88 @@ local RECIPE_ENTRIES = {
             },
         },
     },
+    {
+        id = REVOLVER_ID,
+        tagList = { "weapon", "workbench_tag" },
+        craft = {
+            exp = 750,
+            sound = "carbuild",
+            spendTime = 50,
+            give = { { REVOLVER_ID, 1, 0 } },
+            need = {
+                { "steel", 3, true },
+                { "titan", 1, true },
+                { "screw", 4, true },
+                { "weapons_parts", 3, true },
+                { "tools_tag", 1 },
+            },
+        },
+    },
 }
 
 local WORKBENCH_UNLOCKS = {
     { id = AMMO_ID, benchLevel = WORKBENCH_LEVEL },
     { id = AMMO_RELOAD_ID, benchLevel = WORKBENCH_LEVEL },
     { id = WEAPON_ID, benchLevel = WORKBENCH_LEVEL },
+    { id = REVOLVER_ID, benchLevel = WORKBENCH_LEVEL },
 }
 
 -- 6. Settlement Specialist Repair, Caps Shop & Settlement Traders
 local REPAIR_ENTRIES = {
     { id = WEAPON_ID, itemWorth = 10500 },
+    { id = REVOLVER_ID, itemWorth = 7800 },
 }
 
 local SHOP_ENTRIES = {
     { id = WEAPON_ID, item = { WEAPON_ID, 1 }, textId = { WEAPON_ID, "description" }, needCaps = 900 },
+    { id = REVOLVER_ID, item = { REVOLVER_ID, 1 }, textId = { REVOLVER_ID, "description" }, needCaps = 650 },
     { id = AMMO_ID, item = { AMMO_ID, 20 }, textId = { AMMO_ID, "description" }, needCaps = 50 },
 }
 
 local SHOP_CARD_TEMPLATES = {
     [WEAPON_ID] = { cardId = "ui_shop_medium_card" },
+    [REVOLVER_ID] = { cardId = "ui_shop_medium_card" },
     [AMMO_ID] = { cardId = "ui_shop_small_card" },
 }
 
 local SHOP_WEIGHTS = {
     [WEAPON_ID] = 89,
+    [REVOLVER_ID] = 87,
     [AMMO_ID] = 25,
 }
 
-local SHOP_BATTLE_IDS = { WEAPON_ID, AMMO_ID }
+local SHOP_BATTLE_IDS = { WEAPON_ID, REVOLVER_ID, AMMO_ID }
 
 local TRADER_BUY_ENTRIES = {
     { id = AMMO_ID, quantity = 120, traderBuyMult = 3 },
+    { id = REVOLVER_ID, quantity = 1, itemWorth = 5200, reputationLevel = 1, traderBuyMult = 2 },
     { id = WEAPON_ID, quantity = 1, itemWorth = 6800, reputationLevel = 1, traderBuyMult = 2 },
 }
 
-local TRADER_PRODUCT_IDS = { AMMO_ID, WEAPON_ID }
+local TRADER_PRODUCT_IDS = { AMMO_ID, REVOLVER_ID, WEAPON_ID }
 
 -- 7. Localization
 local AMMO_NAME_EN = "12.7x55mm PS12B"
-local AMMO_DESC_EN = "Heavy armor-piercing 12.7x55mm cartridge with a hardened steel core. Engineered for the ASh-12 assault rifle to punch through heavy body armor."
+local AMMO_DESC_EN = "Heavy armor-piercing 12.7x55mm cartridge with a hardened steel core. Engineered for the ASh-12 assault rifle and RSh-12 revolver to punch through heavy body armor."
 local SHELL_NAME_EN = "12.7x55mm Shell"
 local SHELL_DESC_EN = "Spent 12.7x55mm brass casing. Can be reloaded at a workbench with lead, gunpowder, and a primer."
 local RELOAD_NAME_EN = "12.7x55mm PS12B (Reload)"
 local RELOAD_DESC_EN = "Reload a spent 12.7x55mm casing into a PS12B armor-piercing round."
 local WEAPON_NAME_EN = "ASh-12"
 local WEAPON_DESC_EN = "Russian bullpup heavy assault rifle chambered in 12.7x55mm PS12B. Fires devastating 3-round armor-piercing bursts at close-to-medium range with bonus armor damage and a 45% chance to inflict bleeding."
+local REVOLVER_NAME_EN = "RSh-12"
+local REVOLVER_DESC_EN = "Massive Russian 12.7x55mm assault revolver firing from the bottom chamber. Packs armor-piercing single-action punch for 1 AP with a 20% critical chance and 35% chance to inflict bleeding."
 
 local AMMO_NAME_RU = "12,7x55 мм ПС12Б"
-local AMMO_DESC_RU = "Тяжёлый бронебойный патрон калибра 12,7x55 мм с закалённым стальным сердечником для штурмового автомата АШ-12."
+local AMMO_DESC_RU = "Тяжёлый бронебойный патрон калибра 12,7x55 мм с закалённым стальным сердечником для штурмового автомата АШ-12 и револьвера РШ-12."
 local SHELL_NAME_RU = "Гильза 12,7x55 мм"
 local SHELL_DESC_RU = "Стреляная латунная гильза 12,7x55 мм. Можно переснарядить на верстаке со свинцом, порохом и капсюлем."
 local RELOAD_NAME_RU = "12,7x55 мм ПС12Б (переснаряжение)"
 local RELOAD_DESC_RU = "Переснаряжение стреляной гильзы 12,7x55 мм в бронебойный патрон ПС12Б."
 local WEAPON_NAME_RU = "АШ-12"
 local WEAPON_DESC_RU = "Российский крупнокалиберный булл-пап автомат под патрон 12,7x55 мм ПС12Б. Стреляет сокрушительными бронебойными очередями по 3 патрона с повышенным уроном по броне и 45% шансом вызвать кровотечение."
+local REVOLVER_NAME_RU = "РШ-12"
+local REVOLVER_DESC_RU = "Крупнокалиберный штурмовой револьвер калибра 12,7x55 мм со стрельбой из нижней каморы. Наносит мощный бронебойный урон за 1 ОД с 20% шансом крита и 35% шансом вызвать кровотечение."
 
 local STR_EN = {
     { AMMO_ID .. ".name", AMMO_NAME_EN },
@@ -408,6 +490,8 @@ local STR_EN = {
     { AMMO_RELOAD_ID .. ".description", RELOAD_DESC_EN },
     { WEAPON_ID .. ".name", WEAPON_NAME_EN },
     { WEAPON_ID .. ".description", WEAPON_DESC_EN },
+    { REVOLVER_ID .. ".name", REVOLVER_NAME_EN },
+    { REVOLVER_ID .. ".description", REVOLVER_DESC_EN },
 }
 
 local STR_RU = {
@@ -419,6 +503,8 @@ local STR_RU = {
     { AMMO_RELOAD_ID .. ".description", RELOAD_DESC_RU },
     { WEAPON_ID .. ".name", WEAPON_NAME_RU },
     { WEAPON_ID .. ".description", WEAPON_DESC_RU },
+    { REVOLVER_ID .. ".name", REVOLVER_NAME_RU },
+    { REVOLVER_ID .. ".description", REVOLVER_DESC_RU },
 }
 
 -- Module Hooks
@@ -696,6 +782,7 @@ ModAPI.onGameBoot(function()
         { id = SHELL_ID, name = SHELL_NAME_EN, desc = SHELL_DESC_EN },
         { id = AMMO_RELOAD_ID, name = RELOAD_NAME_EN, desc = RELOAD_DESC_EN },
         { id = WEAPON_ID, name = WEAPON_NAME_EN, desc = WEAPON_DESC_EN },
+        { id = REVOLVER_ID, name = REVOLVER_NAME_EN, desc = REVOLVER_DESC_EN },
     }
     for _, item in ipairs(itemsMeta) do
         local cur = _G.strings[item.id]
@@ -708,4 +795,4 @@ ModAPI.onGameBoot(function()
     end
 end)
 
-ModAPI.log(MOD_ID .. ": initialized ASh-12 and 12.7x55mm PS12B")
+ModAPI.log(MOD_ID .. ": initialized ASh-12, RSh-12, and 12.7x55mm PS12B")

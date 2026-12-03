@@ -2,7 +2,7 @@
   "id": "belaz_infinite_durability",
   "name": "BelAZ Infinite Durability",
   "version": "1.0.0",
-  "author": "REBASE",
+  "author": "VinhElysia",
   "description": "Makes the BelAZ unbreakable with zero travel wear, matching Day R's unbreakable nuclear vehicle template (PC + Android).",
   "icon": "icon.png",
   "entry": "init.lua"

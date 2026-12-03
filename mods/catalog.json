@@ -7,12 +7,12 @@
       "id": "ak50_m21",
       "name": "AK-50 and .50 BMG M21",
       "version": "1.4.0",
-      "author": "Custom",
+      "author": "VinhElysia",
       "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered Tarkov shell icon, and Escape from Tarkov AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 120078,
+      "total_bytes": 120103,
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
@@ -42,7 +42,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/ak50_m21/mod.json",
-          "size": 552
+          "size": 577
         },
         {
           "path": "sounds/ak50_m21_shot.ogg",
@@ -57,12 +57,12 @@
       "id": "arsenal_9x39",
       "name": "9x39mm Spec-Ops Arsenal",
       "version": "1.3.1",
-      "author": "VinhElysia & REBASE",
+      "author": "VinhElysia",
       "description": "Adds 9x39mm SP-6 ammo and five rifles: AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 280371,
+      "total_bytes": 280362,
       "files": [
         {
           "path": "README.md",
@@ -127,7 +127,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/arsenal_9x39/mod.json",
-          "size": 448
+          "size": 439
         },
         {
           "path": "sounds/9a91_9x39_shot.ogg",
@@ -155,14 +155,14 @@
     },
     {
       "id": "ash12_127x55",
-      "name": "ASh-12 and 12.7x55mm PS12B",
-      "version": "1.0.0",
-      "author": "VinhElysia & REBASE",
-      "description": "Adds the heavy bullpup ASh-12 battle rifle, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered Escape from Tarkov PS12B ammo and shell icons, custom ASh-12 inventory and battle icons, Tarkov ASh-12 firing sound, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
+      "name": "12.7x55mm Arsenal (ASh-12 & RSh-12)",
+      "version": "1.1.0",
+      "author": "VinhElysia",
+      "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered Escape from Tarkov PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, Tarkov firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 149184,
+      "total_bytes": 236386,
       "files": [
         {
           "path": "assets/ammo_127x55_ps12b.png",
@@ -180,6 +180,16 @@
           "size": 24744
         },
         {
+          "path": "assets/rsh12_battle.png",
+          "repo_path": "mods/ash12_127x55/assets/rsh12_battle.png",
+          "size": 2906
+        },
+        {
+          "path": "assets/rsh12_revolver.png",
+          "repo_path": "mods/ash12_127x55/assets/rsh12_revolver.png",
+          "size": 24464
+        },
+        {
           "path": "assets/shell_127x55.png",
           "repo_path": "mods/ash12_127x55/assets/shell_127x55.png",
           "size": 20259
@@ -187,17 +197,22 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ash12_127x55/init.lua",
-          "size": 24168
+          "size": 27929
         },
         {
           "path": "mod.json",
           "repo_path": "mods/ash12_127x55/mod.json",
-          "size": 617
+          "size": 647
         },
         {
           "path": "sounds/ash12_shot.ogg",
           "repo_path": "mods/ash12_127x55/sounds/ash12_shot.ogg",
           "size": 54936
+        },
+        {
+          "path": "sounds/rsh12_shot.ogg",
+          "repo_path": "mods/ash12_127x55/sounds/rsh12_shot.ogg",
+          "size": 56041
         }
       ],
       "game_version": "1.920.1.2+",
@@ -207,12 +222,12 @@
       "id": "belaz_infinite_durability",
       "name": "BelAZ Infinite Durability",
       "version": "1.0.0",
-      "author": "REBASE",
+      "author": "VinhElysia",
       "description": "Makes the BelAZ unbreakable with zero travel wear, matching Day R's unbreakable nuclear vehicle template (PC + Android).",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 6759,
+      "total_bytes": 6762,
       "files": [
         {
           "path": "icon.png",
@@ -227,7 +242,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/belaz_infinite_durability/mod.json",
-          "size": 309
+          "size": 312
         }
       ],
       "icon": "icon.png"
@@ -236,12 +251,12 @@
       "id": "dayr_loot_ui_framework",
       "name": "Day R Loot UI Framework",
       "version": "1.1.0",
-      "author": "VinhElysia & REBASE",
+      "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue and reusable site-specific loot registration for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 30279,
+      "total_bytes": 30269,
       "files": [
         {
           "path": "README.md",
@@ -261,7 +276,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/dayr_loot_ui_framework/mod.json",
-          "size": 384
+          "size": 374
         }
       ],
       "game_version": "1.920.1.2+",
@@ -271,12 +286,12 @@
       "id": "pc_qol",
       "name": "PC Quality-of-Life Pack",
       "version": "1.0.0",
-      "author": "VinhElysia & REBASE",
+      "author": "VinhElysia",
       "description": "Desktop QoL enhancements for Windows PC: modern RPG hotkeys (I/Tab/E/C/Q/J/G/B/P), Arrow-key panning, Right-Click modal close, F11 fullscreen, F9 keybind overlay, Mouse Wheel UI scrolling (Shift+Wheel fast scroll), wider/smoother map zoom (+/- and Ctrl+Wheel), and Home/idle-Space player recenter. Zero save impact; auto-skips on mobile.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 31915,
+      "total_bytes": 31905,
       "files": [
         {
           "path": "README.md",
@@ -296,7 +311,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/pc_qol/mod.json",
-          "size": 550
+          "size": 540
         }
       ],
       "game_version": "1.920.1.2+",
@@ -306,7 +321,7 @@
       "id": "relics_of_the_road",
       "name": "Relics of the Road",
       "version": "0.2.1",
-      "author": "VinhElysia & REBASE",
+      "author": "VinhElysia",
       "description": "Seven site-specific keepsakes: three classic wasteland relics and four custom-illustrated recon relics with Camp Collection entries. Does not edit vanilla loot entries or global search bonuses.",
       "kind": "folder",
       "entry": "init.lua",
@@ -316,7 +331,7 @@
           "min_version": "1.0.0"
         }
       ],
-      "total_bytes": 146853,
+      "total_bytes": 146867,
       "files": [
         {
           "path": "README.md",
@@ -351,7 +366,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/relics_of_the_road/mod.json",
-          "size": 511
+          "size": 525
         }
       ],
       "game_version": "1.920.1.2+",
