@@ -9,7 +9,7 @@ cargo build --release
 ```
 
 This builds both:
-- `DayR-Launcher` (`DayR-Launcher.exe` on Windows) — Tarkov-style tactical desktop GUI launcher (`OVERVIEW`, `PATCHES`, `MODS`, `SETTINGS`, one-click portable Solar2D installer, and `PLAY` button).
+- `DayR-Launcher` (`DayR-Launcher.exe` on Windows) — Tactical desktop GUI launcher (`OVERVIEW`, `PATCHES`, `MODS`, `SETTINGS`, one-click portable Solar2D installer, and `PLAY` button).
 - `dayr-cli` (`dayr-cli.exe` on Windows) — CLI tool (`inspect`, `prepare`, `install-runtime`, `launch`, `doctor`).
 
 ## Quick Start (GUI)

@@ -8,11 +8,11 @@
       "name": "AK-50 and .50 BMG M21",
       "version": "1.4.0",
       "author": "VinhElysia",
-      "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered Tarkov shell icon, and Escape from Tarkov AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
+      "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered 3D shell icon, and custom AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 120103,
+      "total_bytes": 120087,
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
@@ -42,7 +42,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/ak50_m21/mod.json",
-          "size": 577
+          "size": 561
         },
         {
           "path": "sounds/ak50_m21_shot.ogg",
@@ -158,11 +158,11 @@
       "name": "12.7x55mm Arsenal (ASh-12 & RSh-12)",
       "version": "1.1.0",
       "author": "VinhElysia",
-      "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered Escape from Tarkov PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, Tarkov firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
+      "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered 3D PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, custom firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 236386,
+      "total_bytes": 236370,
       "files": [
         {
           "path": "assets/ammo_127x55_ps12b.png",
@@ -202,7 +202,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/ash12_127x55/mod.json",
-          "size": 647
+          "size": 631
         },
         {
           "path": "sounds/ash12_shot.ogg",
@@ -246,6 +246,51 @@
         }
       ],
       "icon": "icon.png"
+    },
+    {
+      "id": "combat_stims",
+      "name": "Combat Stimulator Injectors",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Adds four combat stimulator injectors (Propital, Zagustin, eTG-change, and SJ6) with Blender-rendered 3D injector icons. Craftable at the Chemistry Lab, stocked by Settlement Traders and the Caps Shop, and found in medical locations, granting real in-battle and overworld buffs (HP regen, bleed/toxin immunity, painkiller, AP/speed boost, and rad purge).",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 87180,
+      "files": [
+        {
+          "path": "assets/stim_etg_change.png",
+          "repo_path": "mods/combat_stims/assets/stim_etg_change.png",
+          "size": 14942
+        },
+        {
+          "path": "assets/stim_propital.png",
+          "repo_path": "mods/combat_stims/assets/stim_propital.png",
+          "size": 15027
+        },
+        {
+          "path": "assets/stim_sj6.png",
+          "repo_path": "mods/combat_stims/assets/stim_sj6.png",
+          "size": 15006
+        },
+        {
+          "path": "assets/stim_zagustin.png",
+          "repo_path": "mods/combat_stims/assets/stim_zagustin.png",
+          "size": 15048
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/combat_stims/init.lua",
+          "size": 26573
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/combat_stims/mod.json",
+          "size": 584
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "assets/stim_propital.png"
     },
     {
       "id": "dayr_loot_ui_framework",

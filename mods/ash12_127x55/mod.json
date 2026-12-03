@@ -4,7 +4,7 @@
   "version": "1.1.0",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
-  "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered Escape from Tarkov PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, Tarkov firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
+  "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered 3D PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, custom firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
   "entry": "init.lua",
   "icon": "assets/ash12_rifle.png"
 }
