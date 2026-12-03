@@ -1,7 +1,7 @@
 {
   "id": "dayr_loot_ui_framework",
   "name": "Day R Loot UI Framework",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",

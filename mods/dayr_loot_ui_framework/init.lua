@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.2.1"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.2"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -614,7 +614,29 @@ end
 
 local function reflowSmallCardStats(card)
     local slots = collectStatSlots(card)
-    if #slots <= 2 then return end
+    if #slots == 0 then return end
+    if #slots <= 2 then
+        local targetScale = 0.75
+        local origs = {}
+        for i, slot in ipairs(slots) do
+            local o = ensureSlotOriginals(slot)
+            origs[i] = o
+            if o.text then
+                local sc = min(abs(o.textXS), abs(o.textYS))
+                if sc > 0 and sc < targetScale then
+                    targetScale = sc
+                end
+            end
+        end
+        for i = 1, #slots do
+            local o = origs[i]
+            if o and o.text then
+                o.text.xScale = (o.textXS < 0 and -1 or 1) * targetScale
+                o.text.yScale = (o.textYS < 0 and -1 or 1) * targetScale
+            end
+        end
+        return
+    end
     local swk, shk = _G.SWK or 1000, _G.SHK or 1000
     local cardW = (type(card.background) == "table" and type(card.background.width) == "number" and card.background.width > 0)
         and card.background.width or (swk * 0.214)
