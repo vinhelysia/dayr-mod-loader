@@ -333,6 +333,66 @@
       "icon": "icon.png"
     },
     {
+      "id": "item_spawner_android",
+      "name": "Offline Item Spawner (Android)",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Touch-first in-game item spawner mod menu built for Android phones and tablets (offline saves only). Features a draggable floating MOD button inside safe-area bounds, tap/swipe pagination, live search, category chips, large quantity pills, and instant offline inventory injection for all vanilla and modded items.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 43520,
+      "files": [
+        {
+          "path": "icon.png",
+          "repo_path": "mods/item_spawner_android/icon.png",
+          "size": 3003
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/item_spawner_android/init.lua",
+          "size": 39979
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/item_spawner_android/mod.json",
+          "size": 538
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "icon.png"
+    },
+    {
+      "id": "item_spawner_pc",
+      "name": "Offline Item Spawner (PC)",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "In-game item spawner mod menu built for Windows/Desktop PC (offline saves only). Press F8 or click the HUD button while playing to search, filter by category, scroll with mouse wheel, preview vanilla and modded icons, and inject any item, weapon, vehicle, or caps directly into your inventory.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 46298,
+      "files": [
+        {
+          "path": "icon.png",
+          "repo_path": "mods/item_spawner_pc/icon.png",
+          "size": 2309
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/item_spawner_pc/init.lua",
+          "size": 43481
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/item_spawner_pc/mod.json",
+          "size": 508
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "icon.png"
+    },
+    {
       "id": "pc_qol",
       "name": "PC Quality-of-Life Pack",
       "version": "1.0.0",
