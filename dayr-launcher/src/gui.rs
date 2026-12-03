@@ -2579,7 +2579,94 @@ impl LauncherApp {
                 });
             });
     }
+}
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SplitPaneLayout {
+    stacked: bool,
+    list_size: Vec2,
+    detail_size: Vec2,
+}
+
+const MODS_SPLIT_BREAKPOINT_W: f32 = 680.0;
+const MODS_SPLIT_GAP: f32 = 16.0;
+
+fn compute_split_pane_layout(avail: Vec2) -> SplitPaneLayout {
+    let avail_w = avail.x.max(280.0);
+    let avail_h = avail.y.max(200.0);
+    if avail_w < MODS_SPLIT_BREAKPOINT_W {
+        let usable_h = (avail_h - MODS_SPLIT_GAP).max(200.0);
+        let list_h = (usable_h * 0.45)
+            .clamp(140.0, 340.0)
+            .min((usable_h - 110.0).max(110.0));
+        let detail_h = (usable_h - list_h).max(110.0);
+        SplitPaneLayout {
+            stacked: true,
+            list_size: Vec2::new(avail_w, list_h),
+            detail_size: Vec2::new(avail_w, detail_h),
+        }
+    } else {
+        let usable_w = (avail_w - MODS_SPLIT_GAP).max(480.0);
+        let left_w = (usable_w * 0.38)
+            .clamp(270.0, 480.0)
+            .min((usable_w - 260.0).max(220.0));
+        let right_w = (usable_w - left_w).max(240.0);
+        SplitPaneLayout {
+            stacked: false,
+            list_size: Vec2::new(left_w, avail_h),
+            detail_size: Vec2::new(right_w, avail_h),
+        }
+    }
+}
+
+fn show_responsive_split<T>(
+    ui: &mut egui::Ui,
+    layout: SplitPaneLayout,
+    state: &mut T,
+    left_ui: impl FnOnce(&mut T, &mut egui::Ui),
+    right_ui: impl FnOnce(&mut T, &mut egui::Ui),
+) {
+    if layout.stacked {
+        ui.allocate_ui_with_layout(layout.list_size, Layout::top_down(Align::LEFT), |ui| {
+            ui.set_min_size(layout.list_size);
+            ui.set_max_size(layout.list_size);
+            left_ui(state, ui);
+        });
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.allocate_ui_with_layout(layout.detail_size, Layout::top_down(Align::LEFT), |ui| {
+            ui.set_min_size(layout.detail_size);
+            ui.set_max_size(layout.detail_size);
+            right_ui(state, ui);
+        });
+    } else {
+        let total = Vec2::new(
+            layout.list_size.x + MODS_SPLIT_GAP + layout.detail_size.x,
+            layout.list_size.y,
+        );
+        ui.allocate_ui_with_layout(total, Layout::left_to_right(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.allocate_ui_with_layout(layout.list_size, Layout::top_down(Align::LEFT), |ui| {
+                ui.set_min_size(layout.list_size);
+                ui.set_max_size(layout.list_size);
+                left_ui(state, ui);
+            });
+            ui.separator();
+            ui.allocate_ui_with_layout(
+                layout.detail_size,
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_min_size(layout.detail_size);
+                    ui.set_max_size(layout.detail_size);
+                    right_ui(state, ui);
+                },
+            );
+        });
+    }
+}
+
+impl LauncherApp {
     fn ui_mods_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let t = ui_text(self.cfg.language);
         let has_dev_mods_dir = self.base_dir.join("dev_mods").is_dir();
@@ -2592,13 +2679,17 @@ impl LauncherApp {
         }
 
         ui.add_space(10.0);
+        let outer_avail = ui.available_size();
+        let inner_w = (outer_avail.x - 38.0).max(300.0);
+        let inner_h = (outer_avail.y - 38.0).max(240.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
             .stroke(Stroke::new(1.0, BORDER_STEEL))
             .corner_radius(CornerRadius::same(2))
             .inner_margin(egui::Margin::same(18))
             .show(ui, |ui| {
-                ui.set_width((ui.available_width() - 28.0).max(520.0));
+                ui.set_min_size(Vec2::new(inner_w, inner_h));
+                ui.set_max_size(Vec2::new(inner_w, inner_h));
                 ui.horizontal(|ui| {
                     draw_inline_icon(ui, 16.0, UiIcon::Pkg, SAND_BRIGHT);
                     ui.add_space(6.0);
@@ -2741,22 +2832,26 @@ impl LauncherApp {
             .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
             .collect();
 
-        let avail_w = ui.available_width();
-        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let layout = compute_split_pane_layout(ui.available_size());
         let mut toggle_idx: Option<usize> = None;
         let mut delete_entry: Option<String> = None;
 
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(left_w);
+        show_responsive_split(
+            ui,
+            layout,
+            self,
+            |app, ui| {
                 ui.label(RichText::new(t.mods_discovered).size(11.0).color(SAND_BASE));
                 ui.add_space(6.0);
+                let list_h = ui.available_height().max(110.0);
                 egui::ScrollArea::vertical()
                     .id_salt("mods_list_scroll")
-                    .max_height(335.0)
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (idx, m) in self.mods.iter().enumerate() {
-                            let selected = self.selected_mod_idx == Some(idx);
+                        let card_inner_w = (ui.available_width() - 28.0).max(150.0);
+                        for (idx, m) in app.mods.iter().enumerate() {
+                            let selected = app.selected_mod_idx == Some(idx);
                             let kind_tag = match m.kind {
                                 ModKind::FolderLua => "LUA",
                                 ModKind::FlatJson => "JSON",
@@ -2773,6 +2868,7 @@ impl LauncherApp {
                                 .corner_radius(CornerRadius::same(2))
                                 .inner_margin(egui::Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
+                                    ui.set_min_width(card_inner_w);
                                     ui.horizontal(|ui| {
                                         let mut checked = m.enabled;
                                         if ui.checkbox(&mut checked, "").changed() {
@@ -2799,8 +2895,8 @@ impl LauncherApp {
                                                 )
                                                 .clicked()
                                             {
-                                                self.selected_mod_idx = Some(idx);
-                                                self.confirm_delete_entry = None;
+                                                app.selected_mod_idx = Some(idx);
+                                                app.confirm_delete_entry = None;
                                             }
                                             ui.label(
                                                 RichText::new(format!("v{}  ·  {kind_tag}", m.version))
@@ -2818,164 +2914,179 @@ impl LauncherApp {
                             ui.add_space(4.0);
                         }
                     });
-            });
-
-            ui.separator();
-
-            ui.vertical(|ui| {
-                if let Some(sel_idx) = self.selected_mod_idx {
-                    if let Some(m) = self.mods.get(sel_idx) {
-                        let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
-                        ui.horizontal(|ui| {
-                            draw_mod_thumb(ui, sel_thumb, 52.0, m.enabled);
-                            ui.add_space(6.0);
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(format!("{}   •   v{}", m.name, m.version))
-                                        .size(13.0)
-                                        .strong()
-                                        .color(SAND_BRIGHT),
-                                );
+            },
+            |app, ui| {
+                let detail_h = ui.available_height().max(110.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("mods_installed_detail_scroll")
+                    .max_height(detail_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if let Some(sel_idx) = app.selected_mod_idx {
+                            if let Some(m) = app.mods.get(sel_idx) {
+                                let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
                                 ui.horizontal(|ui| {
-                                    for (tab, label) in [
-                                        (ModDetailTab::Overview, t.mod_tab_overview),
-                                        (ModDetailTab::Source, t.mod_tab_source),
-                                    ] {
-                                        let active = self.mod_detail_tab == tab;
-                                        if ui
-                                            .selectable_label(
-                                                active,
-                                                RichText::new(label).size(11.5).color(if active {
-                                                    SAND_BRIGHT
+                                    draw_mod_thumb(ui, sel_thumb, 52.0, m.enabled);
+                                    ui.add_space(6.0);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(format!("{}   •   v{}", m.name, m.version))
+                                                .size(13.0)
+                                                .strong()
+                                                .color(SAND_BRIGHT),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            for (tab, label) in [
+                                                (ModDetailTab::Overview, t.mod_tab_overview),
+                                                (ModDetailTab::Source, t.mod_tab_source),
+                                            ] {
+                                                let active = app.mod_detail_tab == tab;
+                                                if ui
+                                                    .selectable_label(
+                                                        active,
+                                                        RichText::new(label).size(11.5).color(if active {
+                                                            SAND_BRIGHT
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    app.mod_detail_tab = tab;
+                                                }
+                                            }
+                                            ui.add_space(10.0);
+                                            let is_confirming = app
+                                                .confirm_delete_entry
+                                                .as_deref()
+                                                == Some(m.entry_name.as_str());
+                                            let del_label = if is_confirming {
+                                                "Confirm Delete?"
+                                            } else {
+                                                t.btn_delete_mod
+                                            };
+                                            if ui
+                                                .button(
+                                                    RichText::new(del_label)
+                                                        .size(11.0)
+                                                        .color(if is_confirming {
+                                                            Color32::from_rgb(244, 179, 168)
+                                                        } else {
+                                                            RUST_WARN
+                                                        }),
+                                                )
+                                                .clicked()
+                                            {
+                                                if is_confirming {
+                                                    delete_entry = Some(m.entry_name.clone());
                                                 } else {
-                                                    TEXT_MUTED
-                                                }),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.mod_detail_tab = tab;
-                                        }
-                                    }
-                                    ui.add_space(10.0);
-                                    let is_confirming = self
-                                        .confirm_delete_entry
-                                        .as_deref()
-                                        == Some(m.entry_name.as_str());
-                                    let del_label = if is_confirming {
-                                        "Confirm Delete?"
-                                    } else {
-                                        t.btn_delete_mod
-                                    };
-                                    if ui
-                                        .button(
-                                            RichText::new(del_label)
-                                                .size(11.0)
-                                                .color(if is_confirming {
-                                                    Color32::from_rgb(244, 179, 168)
-                                                } else {
-                                                    RUST_WARN
-                                                }),
-                                        )
-                                        .clicked()
-                                    {
-                                        if is_confirming {
-                                            delete_entry = Some(m.entry_name.clone());
-                                        } else {
-                                            self.confirm_delete_entry = Some(m.entry_name.clone());
-                                        }
-                                    }
+                                                    app.confirm_delete_entry =
+                                                        Some(m.entry_name.clone());
+                                                }
+                                            }
+                                        });
+                                    });
                                 });
-                            });
-                        });
-                        ui.add_space(6.0);
-                        ui.separator();
-                        ui.add_space(6.0);
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.add_space(6.0);
 
-                        match self.mod_detail_tab {
-                            ModDetailTab::Overview => {
-                                egui::Grid::new("mod_meta_grid")
-                                    .num_columns(2)
-                                    .spacing([18.0, 6.0])
-                                    .show(ui, |ui| {
-                                        ui.label(RichText::new("ID").size(11.0).color(TEXT_DIM));
-                                        ui.label(
-                                            RichText::new(&m.id)
-                                                .monospace()
-                                                .size(11.5)
-                                                .color(TEXT_BONE),
-                                        );
-                                        ui.end_row();
+                                match app.mod_detail_tab {
+                                    ModDetailTab::Overview => {
+                                        egui::Grid::new("mod_meta_grid")
+                                            .num_columns(2)
+                                            .spacing([18.0, 6.0])
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    RichText::new("ID").size(11.0).color(TEXT_DIM),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&m.id)
+                                                        .monospace()
+                                                        .size(11.5)
+                                                        .color(TEXT_BONE),
+                                                );
+                                                ui.end_row();
 
-                                        ui.label(
-                                            RichText::new("Version").size(11.0).color(TEXT_DIM),
-                                        );
-                                        ui.label(
-                                            RichText::new(&m.version)
-                                                .size(11.5)
-                                                .color(TEXT_BONE),
-                                        );
-                                        ui.end_row();
+                                                ui.label(
+                                                    RichText::new("Version")
+                                                        .size(11.0)
+                                                        .color(TEXT_DIM),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&m.version)
+                                                        .size(11.5)
+                                                        .color(TEXT_BONE),
+                                                );
+                                                ui.end_row();
 
-                                        ui.label(
-                                            RichText::new("Author").size(11.0).color(TEXT_DIM),
-                                        );
-                                        ui.label(
-                                            RichText::new(&m.author)
-                                                .size(11.5)
-                                                .color(TEXT_BONE),
-                                        );
-                                        ui.end_row();
+                                                ui.label(
+                                                    RichText::new("Author")
+                                                        .size(11.0)
+                                                        .color(TEXT_DIM),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&m.author)
+                                                        .size(11.5)
+                                                        .color(TEXT_BONE),
+                                                );
+                                                ui.end_row();
 
+                                                ui.label(
+                                                    RichText::new("Status")
+                                                        .size(11.0)
+                                                        .color(TEXT_DIM),
+                                                );
+                                                ui.label(
+                                                    RichText::new(if m.enabled {
+                                                        "Enabled"
+                                                    } else {
+                                                        "Disabled"
+                                                    })
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(if m.enabled {
+                                                        OLIVE_READY
+                                                    } else {
+                                                        TEXT_MUTED
+                                                    }),
+                                                );
+                                                ui.end_row();
+                                            });
+                                        ui.add_space(10.0);
                                         ui.label(
-                                            RichText::new("Status").size(11.0).color(TEXT_DIM),
-                                        );
-                                        ui.label(
-                                            RichText::new(if m.enabled {
-                                                "Enabled"
+                                            RichText::new(if m.description.is_empty() {
+                                                "No description provided."
                                             } else {
-                                                "Disabled"
+                                                m.description.as_str()
                                             })
-                                            .size(11.5)
-                                            .strong()
-                                            .color(if m.enabled {
-                                                OLIVE_READY
-                                            } else {
-                                                TEXT_MUTED
-                                            }),
+                                            .size(12.0)
+                                            .color(TEXT_MUTED),
                                         );
-                                        ui.end_row();
-                                    });
-                                ui.add_space(10.0);
-                                ui.label(
-                                    RichText::new(if m.description.is_empty() {
-                                        "No description provided."
-                                    } else {
-                                        m.description.as_str()
-                                    })
-                                    .size(12.0)
-                                    .color(TEXT_MUTED),
-                                );
+                                    }
+                                    ModDetailTab::Source => {
+                                        let preview_h = ui.available_height().max(110.0);
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("mods_preview_scroll")
+                                            .max_height(preview_h)
+                                            .auto_shrink([false, false])
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    RichText::new(&m.preview)
+                                                        .monospace()
+                                                        .size(11.0)
+                                                        .color(TEXT_MUTED),
+                                                );
+                                            });
+                                    }
+                                }
                             }
-                            ModDetailTab::Source => {
-                                egui::ScrollArea::vertical()
-                                    .id_salt("mods_preview_scroll")
-                                    .max_height(280.0)
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(&m.preview)
-                                                .monospace()
-                                                .size(11.0)
-                                                .color(TEXT_MUTED),
-                                        );
-                                    });
-                            }
+                        } else {
+                            ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
                         }
-                    }
-                } else {
-                    ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
-                }
-            });
-        });
+                    });
+            },
+        );
 
         if let Some(idx) = toggle_idx {
             self.toggle_mod(idx);
@@ -2996,12 +3107,13 @@ impl LauncherApp {
 
     fn ui_mods_github(&mut self, ui: &mut egui::Ui) {
         let t = ui_text(self.cfg.language);
-        ui.horizontal(|ui| {
+        let search_w = (ui.available_width() * 0.35).clamp(160.0, 320.0);
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Search:").size(11.5).color(TEXT_MUTED));
             ui.add(
                 egui::TextEdit::singleline(&mut self.remote_search_query)
                     .hint_text(t.mods_github_search_hint)
-                    .desired_width(240.0),
+                    .desired_width(search_w),
             );
             if let Some(note) = &self.remote_mods_status {
                 ui.label(RichText::new(note).size(11.0).color(TEXT_DIM));
@@ -3057,21 +3169,25 @@ impl LauncherApp {
             .map(|(i, _)| i)
             .collect();
 
-        let avail_w = ui.available_width();
-        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let layout = compute_split_pane_layout(ui.available_size());
         let mut install_idx: Option<usize> = None;
         let mut toggle_installed_idx: Option<usize> = None;
 
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(left_w);
+        show_responsive_split(
+            ui,
+            layout,
+            self,
+            |app, ui| {
+                let list_h = ui.available_height().max(110.0);
                 egui::ScrollArea::vertical()
                     .id_salt("github_mods_list_scroll")
-                    .max_height(325.0)
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let card_inner_w = (ui.available_width() - 28.0).max(150.0);
                         for &idx in &filtered_indices {
-                            let m = &self.remote_mods[idx];
-                            let selected = self.selected_remote_mod_idx == Some(idx);
+                            let m = &app.remote_mods[idx];
+                            let selected = app.selected_remote_mod_idx == Some(idx);
                             let installed = installed_by_id.get(&m.id);
                             let has_update = installed
                                 .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
@@ -3079,7 +3195,7 @@ impl LauncherApp {
                             let thumb = m
                                 .icon_url
                                 .as_ref()
-                                .and_then(|u| self.mod_thumbs.get(u))
+                                .and_then(|u| app.mod_thumbs.get(u))
                                 .and_then(|o| o.as_ref());
 
                             let card_bg = if selected {
@@ -3095,6 +3211,7 @@ impl LauncherApp {
                                 .corner_radius(CornerRadius::same(2))
                                 .inner_margin(egui::Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
+                                    ui.set_min_width(card_inner_w);
                                     ui.horizontal(|ui| {
                                         draw_mod_thumb(ui, thumb, 36.0, installed.is_some());
                                         ui.vertical(|ui| {
@@ -3108,7 +3225,7 @@ impl LauncherApp {
                                                 )
                                                 .clicked()
                                             {
-                                                self.selected_remote_mod_idx = Some(idx);
+                                                app.selected_remote_mod_idx = Some(idx);
                                             }
                                             ui.horizontal(|ui| {
                                                 let kb = (m.total_bytes as f64 / 1024.0).max(0.1);
@@ -3145,137 +3262,152 @@ impl LauncherApp {
                             ui.add_space(4.0);
                         }
                     });
-            });
+            },
+            |app, ui| {
+                let detail_h = ui.available_height().max(110.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("github_mods_detail_scroll")
+                    .max_height(detail_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if let Some(sel_idx) = app.selected_remote_mod_idx {
+                            if let Some(m) = app.remote_mods.get(sel_idx) {
+                                let thumb = m
+                                    .icon_url
+                                    .as_ref()
+                                    .and_then(|u| app.mod_thumbs.get(u))
+                                    .and_then(|o| o.as_ref());
+                                let installed = installed_by_id.get(&m.id);
+                                let has_update = installed
+                                    .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
+                                    .unwrap_or(false);
 
-            ui.separator();
+                                ui.horizontal(|ui| {
+                                    draw_mod_thumb(ui, thumb, 64.0, installed.is_some());
+                                    ui.add_space(8.0);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(format!("{}   •   v{}", m.name, m.version))
+                                                .size(13.5)
+                                                .strong()
+                                                .color(SAND_BRIGHT),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!("{}  ·  ID: {}", m.author, m.id))
+                                                .size(11.0)
+                                                .color(TEXT_MUTED),
+                                        );
+                                        if let Some(gv) = &m.game_version {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Day R: {gv}  ·  {} files ({:.1} KB)",
+                                                    m.files.len(),
+                                                    m.total_bytes as f64 / 1024.0
+                                                ))
+                                                .size(10.5)
+                                                .color(TEXT_DIM),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} files ({:.1} KB)",
+                                                    m.files.len(),
+                                                    m.total_bytes as f64 / 1024.0
+                                                ))
+                                                .size(10.5)
+                                                .color(TEXT_DIM),
+                                            );
+                                        }
+                                    });
+                                });
 
-            ui.vertical(|ui| {
-                if let Some(sel_idx) = self.selected_remote_mod_idx {
-                    if let Some(m) = self.remote_mods.get(sel_idx) {
-                        let thumb = m
-                            .icon_url
-                            .as_ref()
-                            .and_then(|u| self.mod_thumbs.get(u))
-                            .and_then(|o| o.as_ref());
-                        let installed = installed_by_id.get(&m.id);
-                        let has_update = installed
-                            .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
-                            .unwrap_or(false);
+                                ui.add_space(8.0);
+                                ui.separator();
+                                ui.add_space(6.0);
 
-                        ui.horizontal(|ui| {
-                            draw_mod_thumb(ui, thumb, 64.0, installed.is_some());
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new(format!("{}   •   v{}", m.name, m.version))
-                                        .size(13.5)
-                                        .strong()
-                                        .color(SAND_BRIGHT),
+                                    RichText::new(if m.description.is_empty() {
+                                        "No description provided."
+                                    } else {
+                                        m.description.as_str()
+                                    })
+                                    .size(12.0)
+                                    .color(TEXT_BONE),
                                 );
-                                ui.label(
-                                    RichText::new(format!("{}  ·  ID: {}", m.author, m.id))
-                                        .size(11.0)
-                                        .color(TEXT_MUTED),
-                                );
-                                if let Some(gv) = &m.game_version {
+
+                                if !m.dependencies.is_empty() {
+                                    ui.add_space(8.0);
                                     ui.label(
-                                        RichText::new(format!("Day R: {gv}  ·  {} files ({:.1} KB)", m.files.len(), m.total_bytes as f64 / 1024.0))
-                                            .size(10.5)
-                                            .color(TEXT_DIM),
-                                    );
-                                } else {
-                                    ui.label(
-                                        RichText::new(format!("{} files ({:.1} KB)", m.files.len(), m.total_bytes as f64 / 1024.0))
-                                            .size(10.5)
-                                            .color(TEXT_DIM),
-                                    );
-                                }
-                            });
-                        });
-
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.add_space(6.0);
-
-                        ui.label(
-                            RichText::new(if m.description.is_empty() {
-                                "No description provided."
-                            } else {
-                                m.description.as_str()
-                            })
-                            .size(12.0)
-                            .color(TEXT_BONE),
-                        );
-
-                        if !m.dependencies.is_empty() {
-                            ui.add_space(8.0);
-                            ui.label(
-                                RichText::new(t.mods_deps_label)
-                                    .size(11.0)
-                                    .strong()
-                                    .color(SAND_BASE),
-                            );
-                            for dep in &m.dependencies {
-                                let dep_ok = installed_by_id.contains_key(&dep.id);
-                                let ver_note = dep
-                                    .min_version
-                                    .as_deref()
-                                    .map(|v| format!(" >= {v}"))
-                                    .unwrap_or_default();
-                                let status = if dep_ok {
-                                    "installed"
-                                } else {
-                                    "will auto-install"
-                                };
-                                ui.label(
-                                    RichText::new(format!("• {}{} ({status})", dep.id, ver_note))
-                                        .monospace()
-                                        .size(11.0)
-                                        .color(if dep_ok { OLIVE_READY } else { SAND_HOVER }),
-                                );
-                            }
-                        }
-
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            let btn_text = if has_update {
-                                format!("{} (v{})", t.btn_update_mod, m.version)
-                            } else if installed.is_some() {
-                                t.btn_reinstall_mod.to_string()
-                            } else {
-                                t.btn_install_mod.to_string()
-                            };
-                            if ui
-                                .add_enabled(
-                                    !self.busy,
-                                    egui::Button::new(
-                                        RichText::new(btn_text)
+                                        RichText::new(t.mods_deps_label)
+                                            .size(11.0)
                                             .strong()
-                                            .color(SAND_BRIGHT),
-                                    ),
-                                )
-                                .clicked()
-                            {
-                                install_idx = Some(sel_idx);
-                            }
-
-                            if let Some((_, is_enabled, local_idx)) = installed {
-                                let toggle_lbl = if *is_enabled { "Disable" } else { "Enable" };
-                                if ui.button(toggle_lbl).clicked() {
-                                    toggle_installed_idx = Some(*local_idx);
+                                            .color(SAND_BASE),
+                                    );
+                                    for dep in &m.dependencies {
+                                        let dep_ok = installed_by_id.contains_key(&dep.id);
+                                        let ver_note = dep
+                                            .min_version
+                                            .as_deref()
+                                            .map(|v| format!(" >= {v}"))
+                                            .unwrap_or_default();
+                                        let status = if dep_ok {
+                                            "installed"
+                                        } else {
+                                            "will auto-install"
+                                        };
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "• {}{} ({status})",
+                                                dep.id, ver_note
+                                            ))
+                                            .monospace()
+                                            .size(11.0)
+                                            .color(if dep_ok { OLIVE_READY } else { SAND_HOVER }),
+                                        );
+                                    }
                                 }
-                            }
 
-                            if ui.button(t.btn_open_github).clicked() {
-                                open_url_in_browser(&m.github_url);
+                                ui.add_space(12.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    let btn_text = if has_update {
+                                        format!("{} (v{})", t.btn_update_mod, m.version)
+                                    } else if installed.is_some() {
+                                        t.btn_reinstall_mod.to_string()
+                                    } else {
+                                        t.btn_install_mod.to_string()
+                                    };
+                                    if ui
+                                        .add_enabled(
+                                            !app.busy,
+                                            egui::Button::new(
+                                                RichText::new(btn_text)
+                                                    .strong()
+                                                    .color(SAND_BRIGHT),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        install_idx = Some(sel_idx);
+                                    }
+
+                                    if let Some((_, is_enabled, local_idx)) = installed {
+                                        let toggle_lbl = if *is_enabled { "Disable" } else { "Enable" };
+                                        if ui.button(toggle_lbl).clicked() {
+                                            toggle_installed_idx = Some(*local_idx);
+                                        }
+                                    }
+
+                                    if ui.button(t.btn_open_github).clicked() {
+                                        open_url_in_browser(&m.github_url);
+                                    }
+                                });
                             }
-                        });
-                    }
-                } else {
-                    ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
-                }
-            });
-        });
+                        } else {
+                            ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
+                        }
+                    });
+            },
+        );
 
         if let Some(idx) = install_idx {
             self.start_install_remote_mod(idx);
@@ -3302,19 +3434,23 @@ impl LauncherApp {
             .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
             .collect();
 
-        let avail_w = ui.available_width();
-        let left_w = (avail_w * 0.44).clamp(260.0, 390.0);
+        let layout = compute_split_pane_layout(ui.available_size());
         let mut load_idx: Option<usize> = None;
 
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(left_w);
+        show_responsive_split(
+            ui,
+            layout,
+            self,
+            |app, ui| {
+                let list_h = ui.available_height().max(110.0);
                 egui::ScrollArea::vertical()
                     .id_salt("dev_mods_list_scroll")
-                    .max_height(315.0)
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (idx, m) in self.dev_mods.iter().enumerate() {
-                            let selected = self.selected_dev_mod_idx == Some(idx);
+                        let card_inner_w = (ui.available_width() - 28.0).max(150.0);
+                        for (idx, m) in app.dev_mods.iter().enumerate() {
+                            let selected = app.selected_dev_mod_idx == Some(idx);
                             let card_bg = if selected {
                                 Color32::from_rgb(28, 32, 38)
                             } else {
@@ -3327,6 +3463,7 @@ impl LauncherApp {
                                 .corner_radius(CornerRadius::same(2))
                                 .inner_margin(egui::Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
+                                    ui.set_min_width(card_inner_w);
                                     ui.horizontal(|ui| {
                                         draw_mod_thumb(
                                             ui,
@@ -3345,7 +3482,7 @@ impl LauncherApp {
                                                 )
                                                 .clicked()
                                             {
-                                                self.selected_dev_mod_idx = Some(idx);
+                                                app.selected_dev_mod_idx = Some(idx);
                                             }
                                             ui.label(
                                                 RichText::new(format!("{}  ·  v{}", m.id, m.version))
@@ -3359,52 +3496,62 @@ impl LauncherApp {
                             ui.add_space(4.0);
                         }
                     });
-            });
-
-            ui.separator();
-
-            ui.vertical(|ui| {
-                if let Some(sel_idx) = self.selected_dev_mod_idx {
-                    if let Some(m) = self.dev_mods.get(sel_idx) {
-                        let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
-                        ui.horizontal(|ui| {
-                            draw_mod_thumb(ui, sel_thumb, 54.0, true);
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
+            },
+            |app, ui| {
+                let detail_h = ui.available_height().max(110.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("dev_mods_detail_scroll")
+                    .max_height(detail_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if let Some(sel_idx) = app.selected_dev_mod_idx {
+                            if let Some(m) = app.dev_mods.get(sel_idx) {
+                                let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
+                                ui.horizontal(|ui| {
+                                    draw_mod_thumb(ui, sel_thumb, 54.0, true);
+                                    ui.add_space(8.0);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(format!("{}   •   v{}", m.name, m.version))
+                                                .size(13.0)
+                                                .strong()
+                                                .color(SAND_BRIGHT),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!("ID: {}  ·  {}", m.id, m.author))
+                                                .size(11.0)
+                                                .color(TEXT_MUTED),
+                                        );
+                                    });
+                                });
+                                ui.add_space(8.0);
                                 ui.label(
-                                    RichText::new(format!("{}   •   v{}", m.name, m.version))
-                                        .size(13.0)
-                                        .strong()
-                                        .color(SAND_BRIGHT),
+                                    RichText::new(if m.description.is_empty() {
+                                        "No description provided."
+                                    } else {
+                                        m.description.as_str()
+                                    })
+                                    .size(12.0)
+                                    .color(TEXT_BONE),
                                 );
-                                ui.label(
-                                    RichText::new(format!("ID: {}  ·  {}", m.id, m.author))
-                                        .size(11.0)
-                                        .color(TEXT_MUTED),
-                                );
-                            });
-                        });
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(if m.description.is_empty() {
-                                "No description provided."
-                            } else {
-                                m.description.as_str()
-                            })
-                            .size(12.0)
-                            .color(TEXT_BONE),
-                        );
-                        ui.add_space(10.0);
-                        if ui
-                            .button(RichText::new(t.btn_load_dev_mod).strong().color(SAND_BRIGHT))
-                            .clicked()
-                        {
-                            load_idx = Some(sel_idx);
+                                ui.add_space(10.0);
+                                if ui
+                                    .button(
+                                        RichText::new(t.btn_load_dev_mod)
+                                            .strong()
+                                            .color(SAND_BRIGHT),
+                                    )
+                                    .clicked()
+                                {
+                                    load_idx = Some(sel_idx);
+                                }
+                            }
+                        } else {
+                            ui.label(RichText::new(t.mods_select_hint).color(TEXT_MUTED));
                         }
-                    }
-                }
-            });
-        });
+                    });
+            },
+        );
 
         if let Some(idx) = load_idx {
             self.load_dev_mod(idx);
@@ -3414,13 +3561,17 @@ impl LauncherApp {
     fn ui_saves_tab(&mut self, ui: &mut egui::Ui) {
         let t = ui_text(self.cfg.language);
         ui.add_space(10.0);
+        let outer_avail = ui.available_size();
+        let inner_w = (outer_avail.x - 38.0).max(300.0);
+        let inner_h = (outer_avail.y - 38.0).max(240.0);
         egui::Frame::new()
             .fill(BG_PANEL_GLASS)
             .stroke(Stroke::new(1.0, BORDER_STEEL))
             .corner_radius(CornerRadius::same(2))
             .inner_margin(egui::Margin::same(18))
             .show(ui, |ui| {
-                ui.set_width((ui.available_width() - 28.0).max(520.0));
+                ui.set_min_size(Vec2::new(inner_w, inner_h));
+                ui.set_max_size(Vec2::new(inner_w, inner_h));
                 ui.horizontal(|ui| {
                     draw_inline_icon(ui, 16.0, UiIcon::Folder, SAND_BRIGHT);
                     ui.add_space(6.0);
@@ -3507,9 +3658,11 @@ impl LauncherApp {
                 let mut pending_enable_mods: Option<Vec<String>> = None;
                 let snapshots = self.save_backups.clone();
 
+                let saves_h = ui.available_height().max(140.0);
                 egui::ScrollArea::vertical()
                     .id_salt("saves_vault_scroll")
-                    .max_height(335.0)
+                    .max_height(saves_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for entry in &snapshots {
                             let kb = (entry.total_bytes + 1023) / 1024;
@@ -4786,7 +4939,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_decorations(false)
         .with_inner_size([1100.0, 680.0])
-        .with_min_inner_size([960.0, 600.0]);
+        .with_min_inner_size([720.0, 520.0]);
     if let Some(icon) = load_window_icon(&base_dir) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
@@ -4825,5 +4978,41 @@ mod tests {
         assert_eq!(uv_tall.max.y, 1.0);
         assert!(uv_tall.width() < 1.0 && uv_tall.width() > 0.5);
         assert!(uv_tall.min.x >= 0.0 && uv_tall.max.x <= 1.0);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn split_pane_adapts_across_all_window_sizes() {
+        let narrow = compute_split_pane_layout(Vec2::new(600.0, 500.0));
+        assert!(narrow.stacked);
+        assert!(narrow.list_size.y >= 140.0);
+        assert!(narrow.detail_size.y >= 110.0);
+        assert!(narrow.list_size.y + narrow.detail_size.y + MODS_SPLIT_GAP <= 500.0 + 0.5);
+
+        let compact = compute_split_pane_layout(Vec2::new(760.0, 540.0));
+        assert!(!compact.stacked);
+        assert_eq!(compact.list_size.y, 540.0);
+        assert_eq!(compact.detail_size.y, 540.0);
+        assert!(compact.list_size.x >= 270.0 && compact.detail_size.x >= 260.0);
+
+        let default_win = compute_split_pane_layout(Vec2::new(1100.0, 680.0));
+        assert!(!default_win.stacked);
+        assert_eq!(default_win.list_size.y, 680.0);
+        assert!(default_win.list_size.x >= 270.0 && default_win.list_size.x <= 480.0);
+
+        let fhd = compute_split_pane_layout(Vec2::new(1860.0, 960.0));
+        assert!(!fhd.stacked);
+        assert_eq!(fhd.list_size.y, 960.0);
+        assert!(fhd.list_size.x <= 480.0);
+        assert!(fhd.detail_size.x > 1300.0);
+
+        let uhd = compute_split_pane_layout(Vec2::new(3600.0, 2000.0));
+        assert!(!uhd.stacked);
+        assert_eq!(uhd.list_size.y, 2000.0);
+        assert!(uhd.detail_size.x > 3000.0);
     }
 }
