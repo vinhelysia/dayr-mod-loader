@@ -1,10 +1,10 @@
 {
   "id": "nato_us_arsenal",
   "name": "NATO & US Firearms Arsenal",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
-  "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers with reloadable casings, authentic Tarkov firing/explosion/reload audio, and dual-ammo shotguns (instant switch between 12G Rifled Slugs and vanilla 12G Buckshot).",
+  "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers (with unified .50 BMG M21 ammo & tactical Bipod stance shared with AK-50), authentic Tarkov audio, and dual-ammo shotguns.",
   "entry": "init.lua",
   "icon": "assets/m4a1_carbine.png"
 }

@@ -1,10 +1,10 @@
 {
   "id": "ak50_m21",
   "name": "AK-50 and .50 BMG M21",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "VinhElysia",
-  "game_version": "1.920.1.2",
-  "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered 3D shell icon, and custom AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
+  "game_version": "1.920.1.2+",
+  "description": "Adds a rebalanced AK-50 .50 BMG anti-materiel rifle with a deployable folding bipod, shared .50 BMG M21 ammunition and reloadable brass casings (100% unified with NATO & US Firearms Arsenal's Barrett M82A1), tactical in-battle Bipod stance toggle (-35% offhand accuracy penalty when folded; full accuracy with locked movement when deployed), Workbench recipes, Caps Shop & Settlement Trader stock, world drops, and custom firing audio.",
   "icon": "assets/ak50_m21_rifle.png",
   "entry": "init.lua"
 }

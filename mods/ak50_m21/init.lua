@@ -1,275 +1,881 @@
-local ModAPI = ... or _G.ModAPI
+-- AK-50 & Shared .50 BMG M21 v1.5.0 (Rebalanced Anti-Materiel Rifle + Tactical Folding Bipod + Unified .50 BMG)
+-- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3/v4)
+-- Shares ammo_50_bmg_m21, shell_50_bmg_m21, ammo_50_bmg_m21_reload, and _G.__dayr50CalBipod seamlessly with nato_us_arsenal.
+local ModAPI = ...
+if not ModAPI then
+    ModAPI = _G.ModAPI
+end
 
+local unpack = table.unpack or unpack
+
+local MOD_ID = "ak50_m21"
 local RIFLE_ID = "ak50_m21_rifle"
 local AMMO_ID = "ammo_50_bmg_m21"
 local SHELL_ID = "shell_50_bmg_m21"
 local AMMO_RELOAD_ID = "ammo_50_bmg_m21_reload"
 local BATTLE_ICON = "ak50_m21_battle"
-local WORKBENCH_LEVEL = 3
+local AMMO_BENCH_LEVEL = 4
+local RIFLE_BENCH_LEVEL = 4
 local SHOT_SOUND_ID = "ak50_m21_shot"
 local SHOT_SOUND_PATH = "sound/android/weapon/" .. SHOT_SOUND_ID .. ".ogg"
 
-local rifleText = {
-    name = "AK-50",
-    description = "A semi-automatic anti-materiel rifle chambered for .50 BMG M21. Each shot can reach through walls and deals triple base damage to armor.",
-}
-local ammoText = {
-    name = ".50 BMG M21",
-    description = "A heavy .50 BMG cartridge for the AK-50.",
-}
-local shellText = {
-    name = ".50 BMG Shell",
-    description = "Spent .50 BMG brass casing. Can be reloaded at a workbench with lead, gunpowder, and a primer.",
-}
-local reloadText = {
-    name = ".50 BMG M21 (Reload)",
-    description = "Reload a spent .50 BMG brass casing into an M21 armor-piercing incendiary round.",
+-- Universal PC + Android Custom Asset Overlay (DocumentsDirectory first for Android, ResourceDirectory second for PC)
+local ASSET_MAP = {
+    ["image/items/" .. RIFLE_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. RIFLE_ID .. ".png",
+    ["image/items/" .. AMMO_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. AMMO_ID .. ".png",
+    ["image/items/" .. SHELL_ID .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. SHELL_ID .. ".png",
+    ["image/battle/weapon_icon/" .. BATTLE_ICON .. ".png"] = "mods/" .. MOD_ID .. "/assets/" .. BATTLE_ICON .. ".png",
+    [SHOT_SOUND_PATH] = "mods/" .. MOD_ID .. "/sounds/" .. SHOT_SOUND_ID .. ".ogg",
 }
 
--- Resolve only this mod's virtual icons and audio. Android sync uses DocumentsDirectory.
-local assets = {
-    ["image/items/" .. RIFLE_ID .. ".png"] = "mods/ak50_m21/assets/" .. RIFLE_ID .. ".png",
-    ["image/items/" .. AMMO_ID .. ".png"] = "mods/ak50_m21/assets/" .. AMMO_ID .. ".png",
-    ["image/items/" .. SHELL_ID .. ".png"] = "mods/ak50_m21/assets/" .. SHELL_ID .. ".png",
-    ["image/battle/weapon_icon/" .. BATTLE_ICON .. ".png"] = "mods/ak50_m21/assets/" .. BATTLE_ICON .. ".png",
-    [SHOT_SOUND_PATH] = "mods/ak50_m21/sounds/" .. SHOT_SOUND_ID .. ".ogg",
-}
+local function normalizeAssetPath(p)
+    if type(p) ~= "string" then
+        return nil
+    end
+    return (p:gsub("\\", "/"):gsub("^/+", ""))
+end
 
-local function installIconLookup()
-    if _G.dayrAk50M21IconsInstalled or not system or type(system.pathForFile) ~= "function" then
+local function installAssetOverlay()
+    if _G.dayrAk50M21IconsInstalled then
         return
     end
+    if type(system) ~= "table" or type(system.pathForFile) ~= "function" then
+        return
+    end
+    _G.dayrAk50M21IconsInstalled = true
 
-    local pathForFile = system.pathForFile
-    local directories = { system.DocumentsDirectory, system.ResourceDirectory }
+    local origPathForFile = system.pathForFile
 
-    local function resolve(filename)
-        if type(filename) ~= "string" then
-            return
+    local function isReadableFile(absPath)
+        if type(absPath) ~= "string" or absPath == "" then
+            return false
         end
-        local key = filename:gsub("\\", "/"):gsub("^/+", "")
-        local relative = assets[key]
-        if not relative then
-            return
+        local fh = io.open(absPath, "rb")
+        if fh then
+            fh:close()
+            return true
         end
-
-        for index = 1, 2 do
-            local directory = directories[index]
-            local absolute = directory and pathForFile(relative, directory)
-            local file = absolute and io.open(absolute, "rb")
-            if file then
-                file:close()
-                return relative, directory, absolute
-            end
-        end
+        return false
     end
 
-    local function wrapImageConstructor(constructor)
-        if type(constructor) ~= "function" then
-            return constructor
+    local function resolveAsset(virtualPath)
+        local norm = normalizeAssetPath(virtualPath)
+        local rel = norm and ASSET_MAP[norm]
+        if not rel then
+            return nil, nil, nil
         end
-
-        return function(...)
-            local args, count = { ... }, select("#", ...)
-            local filenameIndex = type(args[1]) == "string" and 1 or 2
-            local relative, directory = resolve(args[filenameIndex])
-            if not relative then
-                return constructor(...)
+        local dirs = {}
+        if system.DocumentsDirectory ~= nil then dirs[#dirs + 1] = system.DocumentsDirectory end
+        if system.ResourceDirectory ~= nil then dirs[#dirs + 1] = system.ResourceDirectory end
+        for _, dir in ipairs(dirs) do
+            local full = origPathForFile(rel, dir)
+            if isReadableFile(full) then
+                return rel, dir, full
             end
+        end
+        return nil, nil, nil
+    end
 
-            local directoryIndex = filenameIndex + 1
-            local supplied = args[directoryIndex]
-            local hasDirectory = count >= directoryIndex and (
-                supplied == nil
-                or type(supplied) == "userdata"
-                or supplied == system.ResourceDirectory
-                or supplied == system.DocumentsDirectory
-                or supplied == system.CachesDirectory
-                or supplied == system.TemporaryDirectory
-            )
-            if not hasDirectory then
-                for index = count, directoryIndex, -1 do
-                    args[index + 1] = args[index]
+    local function isDirToken(val)
+        return val ~= nil and (
+            val == system.ResourceDirectory
+            or val == system.DocumentsDirectory
+            or val == system.TemporaryDirectory
+            or val == system.CachesDirectory
+            or type(val) == "userdata"
+        )
+    end
+
+    local function rewriteDisplayArgs(origFn, ...)
+        local n = select("#", ...)
+        local callArgs = { ... }
+        local fnIdx = type(callArgs[1]) == "string" and 1 or (n >= 2 and type(callArgs[2]) == "string" and 2 or nil)
+        if fnIdx then
+            local rel, dir = resolveAsset(callArgs[fnIdx])
+            if rel then
+                callArgs[fnIdx] = rel
+                local dirIdx = fnIdx + 1
+                if isDirToken(callArgs[dirIdx]) then
+                    callArgs[dirIdx] = dir
+                else
+                    for i = n, dirIdx, -1 do
+                        callArgs[i + 1] = callArgs[i]
+                    end
+                    callArgs[dirIdx] = dir
+                    n = n + 1
                 end
-                count = count + 1
             end
-            args[filenameIndex] = relative
-            args[directoryIndex] = directory
-            return constructor(unpack(args, 1, count))
         end
+        return origFn(unpack(callArgs, 1, n))
     end
 
     system.pathForFile = function(filename, baseDir)
-        local _, _, absolute = resolve(filename)
-        return absolute or pathForFile(filename, baseDir)
+        if type(filename) == "string" then
+            local _, _, full = resolveAsset(filename)
+            if full then
+                return full
+            end
+        end
+        return origPathForFile(filename, baseDir)
     end
 
-    if display then
-        display.newImage = wrapImageConstructor(display.newImage)
-        display.newImageRect = wrapImageConstructor(display.newImageRect)
+    if type(display) == "table" then
+        if type(display.newImage) == "function" then
+            local origNewImage = display.newImage
+            display.newImage = function(...)
+                return rewriteDisplayArgs(origNewImage, ...)
+            end
+        end
+        if type(display.newImageRect) == "function" then
+            local origNewImageRect = display.newImageRect
+            display.newImageRect = function(...)
+                return rewriteDisplayArgs(origNewImageRect, ...)
+            end
+        end
     end
 
-    if graphics and type(graphics.newTexture) == "function" then
-        local newTexture = graphics.newTexture
+    if type(graphics) == "table" and type(graphics.newTexture) == "function" then
+        local origNewTexture = graphics.newTexture
         graphics.newTexture = function(options)
-            local relative, directory
-            if type(options) == "table" then
-                relative, directory = resolve(options.filename)
+            if type(options) == "table" and type(options.filename) == "string" then
+                local rel, dir = resolveAsset(options.filename)
+                if rel then
+                    local copy = {}
+                    for k, v in pairs(options) do
+                        copy[k] = v
+                    end
+                    copy.filename = rel
+                    copy.baseDir = dir
+                    return origNewTexture(copy)
+                end
             end
-            if not relative then
-                return newTexture(options)
-            end
-
-            local mapped = {}
-            for key, value in pairs(options) do
-                mapped[key] = value
-            end
-            mapped.filename = relative
-            mapped.baseDir = directory
-            return newTexture(mapped)
+            return origNewTexture(options)
         end
     end
 
     if type(audio) == "table" then
         if type(audio.loadSound) == "function" then
-            local loadSound = audio.loadSound
+            local origLoadSound = audio.loadSound
             audio.loadSound = function(filename, baseDir)
-                local relative, directory = resolve(filename)
-                if relative then
-                    return loadSound(relative, directory)
+                local rel, dir = resolveAsset(filename)
+                if rel then
+                    return origLoadSound(rel, dir)
                 end
-                return loadSound(filename, baseDir)
+                return origLoadSound(filename, baseDir)
             end
         end
         if type(audio.loadStream) == "function" then
-            local loadStream = audio.loadStream
+            local origLoadStream = audio.loadStream
             audio.loadStream = function(filename, baseDir)
-                local relative, directory = resolve(filename)
-                if relative then
-                    return loadStream(relative, directory)
+                local rel, dir = resolveAsset(filename)
+                if rel then
+                    return origLoadStream(rel, dir)
                 end
-                return loadStream(filename, baseDir)
+                return origLoadStream(filename, baseDir)
             end
         end
     end
-
-    _G.dayrAk50M21IconsInstalled = true
 end
 
-local function appendMissing(list, additions)
+if ModAPI and type(ModAPI.registerAssets) == "function" then
+    ModAPI.registerAssets(MOD_ID, ASSET_MAP)
+else
+    installAssetOverlay()
+end
+
+local function appendUniqueById(list, entries)
     if type(list) ~= "table" then
-        return list
+        return list, 0
     end
-    local known = {}
+    local exists = {}
     for _, item in ipairs(list) do
         if type(item) == "table" and item.id then
-            known[item.id] = true
+            exists[item.id] = true
         end
     end
-    for _, item in ipairs(additions) do
-        if not known[item.id] then
-            list[#list + 1] = item
-            known[item.id] = true
+    local added = 0
+    for _, entry in ipairs(entries) do
+        if not exists[entry.id] then
+            list[#list + 1] = entry
+            exists[entry.id] = true
+            added = added + 1
         end
     end
-    return list
+    return list, added
 end
 
-local function addEntries(moduleName, entries)
-    ModAPI.onModule(moduleName, function(list)
-        return appendMissing(list, entries)
+-- ============================================================================
+-- Shared Idempotent .50 BMG Tactical Bipod System (_G.__dayr50CalBipod)
+-- Identical across ak50_m21 and nato_us_arsenal:
+--   * Offhand (bipod folded): -35% hit chance (+0.35 missChance), normal movement.
+--   * Bipod deployed: normal hit chance (0 penalty), movement locked (speed = 0).
+--   * Firing on bipod locks folding until the unit's next round to prevent exploit.
+-- ============================================================================
+local function installShared50CalBipodSystem(api, weaponIds)
+    local sys = _G.__dayr50CalBipod
+    if type(sys) ~= "table" then
+        sys = {
+            version = 1,
+            weapons = {},
+            offhandMissPenalty = 0.35,
+            hooksInstalled = false,
+            keyListenerInstalled = false,
+        }
+        _G.__dayr50CalBipod = sys
+    end
+    for _, wId in ipairs(weaponIds) do
+        sys.weapons[wId] = true
+    end
+    if sys.hooksInstalled then
+        return sys
+    end
+    sys.hooksInstalled = true
+
+    local function isRuLang()
+        if type(_G.main) == "table" and type(_G.main.language) == "table" then
+            local lang = _G.main.language.lang or _G.main.language.currentLang or _G.main.language.id
+            if type(lang) == "string" and lang:lower():find("^ru") then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function resolveBipodWeaponId(wpn)
+        if type(wpn) ~= "table" then
+            return nil
+        end
+        if type(wpn.itemId) == "string" and sys.weapons[wpn.itemId] then
+            return wpn.itemId
+        end
+        if type(wpn.objId) == "string" and sys.weapons[wpn.objId] then
+            return wpn.objId
+        end
+        if type(wpn.id) == "string" and sys.weapons[wpn.id] then
+            return wpn.id
+        end
+        return nil
+    end
+
+    local function findUnitBipodWeapon(unit)
+        if type(unit) ~= "table" then
+            return nil, false
+        end
+        local currentWpn = type(unit.getWeapon) == "function" and unit:getWeapon() or unit.weaponCurrent
+        if resolveBipodWeaponId(currentWpn) then
+            return currentWpn, true
+        end
+        if type(unit.weaponList) == "table" then
+            for i = 1, #unit.weaponList do
+                local w = unit.weaponList[i]
+                if resolveBipodWeaponId(w) then
+                    return w, false
+                end
+            end
+        end
+        return nil, false
+    end
+
+    local function getActiveHeroUnit()
+        local b = type(_G.main) == "table" and _G.main.battle or nil
+        if type(b) ~= "table" then
+            return nil
+        end
+        local ctrl = type(b.getControlUnitObj) == "function" and b:getControlUnitObj() or nil
+        local cur = type(b.getCurrentUnitObj) == "function" and b:getCurrentUnitObj() or nil
+        return ctrl or cur, cur
+    end
+
+    local function loadHudFont(fontPath, fallbackBold)
+        if type(native) ~= "table" then
+            return nil
+        end
+        if type(native.newFont) == "function" then
+            local ok, f = pcall(native.newFont, fontPath)
+            if ok and f then
+                return f
+            end
+        end
+        return fallbackBold and native.systemFontBold or native.systemFont
+    end
+
+    local refreshBipodHud
+    local toggleBipodForActiveUnit
+
+    local function buildBipodHud(uiObj)
+        if type(display) ~= "table" or type(display.newGroup) ~= "function" then
+            return nil
+        end
+        local okG, grp = pcall(display.newGroup)
+        if not okG or not grp then
+            return nil
+        end
+        pcall(function() uiObj:insert(grp) end)
+
+        local sw = tonumber(_G.SW) or tonumber(display.contentWidth) or 1280
+        local sh = tonumber(_G.SH) or tonumber(display.contentHeight) or 720
+        local shk = tonumber(_G.SHK) or math.min(sw, sh)
+        local safeBottom = 0
+        if type(display.getSafeAreaInsets) == "function" then
+            local okS, _, _, bInset = pcall(display.getSafeAreaInsets)
+            if okS and type(bInset) == "number" and bInset > 0 then
+                safeBottom = bInset
+            end
+        end
+
+        local btnW = math.max(176, math.min(math.floor(shk * 0.34), math.floor(sw * 0.30)))
+        local btnH = math.max(44, math.floor(shk * 0.080))
+        grp.x = 0
+        grp.y = sh * 0.5 - btnH * 0.62 - safeBottom
+
+        local borderRect = display.newRoundedRect(grp, 0, 0, btnW + 4, btnH + 4, 8)
+        borderRect:setFillColor(0.86, 0.56, 0.18, 0.95)
+
+        local bodyRect = display.newRoundedRect(grp, 0, 0, btnW, btnH, 6)
+        bodyRect:setFillColor(0.13, 0.14, 0.16, 0.94)
+
+        local texPlate = nil
+        if type(display.newImageRect) == "function" and system and system.ResourceDirectory ~= nil then
+            local okTex, img = pcall(display.newImageRect, grp, "image/battle/bg_chance.png", system.ResourceDirectory, btnW - 4, btnH - 4)
+            if okTex and img then
+                texPlate = img
+                texPlate.alpha = 0.28
+            end
+        end
+
+        -- Left Bipod Stance Glyph (Folded vs Deployed A-Frame)
+        local iconCx = -btnW * 0.5 + btnH * 0.46
+        local badgeBg = display.newRoundedRect(grp, iconCx, 0, btnH * 0.68, btnH * 0.68, 5)
+        badgeBg:setFillColor(0.08, 0.09, 0.10, 0.88)
+
+        local barrelBar = display.newRect(grp, iconCx, -btnH * 0.14, btnH * 0.44, math.max(3, math.floor(btnH * 0.06)))
+        barrelBar:setFillColor(0.92, 0.88, 0.78, 0.96)
+
+        local foldedLeg = display.newRect(grp, iconCx + btnH * 0.04, btnH * 0.02, btnH * 0.34, math.max(3, math.floor(btnH * 0.055)))
+        foldedLeg:setFillColor(0.92, 0.62, 0.22, 0.96)
+
+        local legLeft = display.newRect(grp, iconCx - btnH * 0.08, btnH * 0.06, math.max(3, math.floor(btnH * 0.055)), btnH * 0.34)
+        legLeft.rotation = 20
+        legLeft:setFillColor(0.62, 0.90, 0.38, 0.98)
+
+        local legRight = display.newRect(grp, iconCx + btnH * 0.08, btnH * 0.06, math.max(3, math.floor(btnH * 0.055)), btnH * 0.34)
+        legRight.rotation = -20
+        legRight:setFillColor(0.62, 0.90, 0.38, 0.98)
+
+        local groundBar = display.newRect(grp, iconCx, btnH * 0.23, btnH * 0.42, math.max(2, math.floor(btnH * 0.045)))
+        groundBar:setFillColor(0.62, 0.90, 0.38, 0.90)
+
+        local titleFont = loadHudFont("russo_one.ttf", true)
+        local subFont = loadHudFont("freemono_bold.ttf", true)
+        local textX = iconCx + btnH * 0.40 + (btnW - (btnH * 0.86)) * 0.5 - 2
+        local titleSz = math.max(11, math.floor(btnH * 0.285))
+        local subSz = math.max(9, math.floor(btnH * 0.205))
+
+        local titleTxt = display.newText({
+            parent = grp,
+            text = "BIPOD: FOLDED",
+            x = textX,
+            y = -btnH * 0.16,
+            font = titleFont,
+            fontSize = titleSz,
+        })
+        titleTxt:setFillColor(0.98, 0.92, 0.78, 1)
+
+        local subTxt = display.newText({
+            parent = grp,
+            text = "-35% AIM • TAP TO BRACE",
+            x = textX,
+            y = btnH * 0.19,
+            font = subFont,
+            fontSize = subSz,
+        })
+        subTxt:setFillColor(0.94, 0.68, 0.30, 0.98)
+
+        local hitRect = display.newRect(grp, 0, 0, btnW + 8, btnH + 8)
+        hitRect.isVisible = false
+        hitRect.isHitTestable = true
+
+        if type(hitRect.addEventListener) == "function" then
+            hitRect:addEventListener("tap", function()
+                toggleBipodForActiveUnit()
+                return true
+            end)
+            hitRect:addEventListener("touch", function(ev)
+                if type(ev) == "table" and (ev.phase == "began" or ev.phase == "moved" or ev.phase == "ended") then
+                    return true
+                end
+                return false
+            end)
+        end
+
+        local hud = {
+            group = grp,
+            borderRect = borderRect,
+            bodyRect = bodyRect,
+            foldedLeg = foldedLeg,
+            legLeft = legLeft,
+            legRight = legRight,
+            groundBar = groundBar,
+            titleTxt = titleTxt,
+            subTxt = subTxt,
+        }
+        uiObj._bipod50Hud = hud
+        return hud
+    end
+
+    refreshBipodHud = function(uiObj)
+        local targetUi = uiObj
+        if type(targetUi) ~= "table" and type(_G.main) == "table" and type(_G.main.interface) == "table" and type(_G.main.interface.obj) == "table" then
+            targetUi = _G.main.interface.obj["battle_ui"]
+        end
+        if type(targetUi) ~= "table" or type(targetUi.insert) ~= "function" then
+            return
+        end
+
+        local unit, curUnit = getActiveHeroUnit()
+        local bipodWpn, isSelected = findUnitBipodWeapon(unit)
+        local isPlayerUnit = type(unit) == "table" and (unit.isControlPlayer == true or unit.isHero == true)
+        local shouldShow = isPlayerUnit and (bipodWpn ~= nil or (type(unit) == "table" and unit._bipod50Deployed == true))
+
+        local hud = targetUi._bipod50Hud
+        if not shouldShow then
+            if type(hud) == "table" and hud.group then
+                hud.group.isVisible = false
+            end
+            return
+        end
+
+        if type(hud) ~= "table" or not hud.group or type(hud.group.insert) ~= "function" then
+            hud = buildBipodHud(targetUi)
+        end
+        if type(hud) ~= "table" or not hud.group then
+            return
+        end
+
+        hud.group.isVisible = true
+        pcall(function() hud.group:toFront() end)
+
+        local ru = isRuLang()
+        local deployed = unit._bipod50Deployed == true
+        local lockedTurn = deployed and (unit._bipod50FiredThisRound == true)
+        local isHeroTurn = (curUnit == nil) or (curUnit == unit)
+
+        hud.foldedLeg.isVisible = not deployed
+        hud.legLeft.isVisible = deployed
+        hud.legRight.isVisible = deployed
+        hud.groundBar.isVisible = deployed
+
+        if deployed then
+            if lockedTurn then
+                hud.borderRect:setFillColor(0.86, 0.68, 0.24, 0.96)
+                hud.bodyRect:setFillColor(0.16, 0.19, 0.12, 0.95)
+                hud.titleTxt.text = ru and "СОШКИ: УПОР [БЛОК]" or "BIPOD: BRACED [LOCK]"
+                hud.titleTxt:setFillColor(0.96, 0.92, 0.72, 1)
+                hud.subTxt.text = ru and "НОРМ. ТОЧН. • ДО СЛЕД. ХОДА" or "100% AIM • NEXT TURN FOLD"
+                hud.subTxt:setFillColor(0.92, 0.80, 0.42, 0.98)
+            else
+                hud.borderRect:setFillColor(0.56, 0.86, 0.34, 0.98)
+                hud.bodyRect:setFillColor(0.12, 0.20, 0.12, 0.95)
+                hud.titleTxt.text = ru and "СОШКИ: РАЗЛОЖЕНЫ" or "BIPOD: DEPLOYED"
+                hud.titleTxt:setFillColor(0.88, 1.0, 0.78, 1)
+                hud.subTxt.text = ru and "НОРМ. ТОЧН. • БЕЗ ХОДЬБЫ" or "NORMAL AIM • NO MOVE [B]"
+                hud.subTxt:setFillColor(0.68, 0.94, 0.48, 0.98)
+            end
+            hud.group.alpha = isHeroTurn and 1.0 or 0.72
+        else
+            hud.borderRect:setFillColor(0.88, 0.54, 0.18, 0.95)
+            hud.bodyRect:setFillColor(0.14, 0.15, 0.17, 0.93)
+            hud.titleTxt.text = ru and "СОШКИ: СЛОЖЕНЫ" or "BIPOD: FOLDED"
+            hud.titleTxt:setFillColor(0.98, 0.92, 0.80, 1)
+            if isSelected then
+                hud.subTxt.text = ru and "-35% ТОЧН. • РАЗЛОЖИТЬ" or "-35% AIM • TAP TO BRACE [B]"
+            else
+                hud.subTxt.text = ru and "ВЗЯТЬ .50 И РАЗЛОЖИТЬ" or "EQUIP .50 & BRACE [B]"
+            end
+            hud.subTxt:setFillColor(0.96, 0.66, 0.28, 0.98)
+            hud.group.alpha = (isHeroTurn and (isSelected and 1.0 or 0.86)) or 0.68
+        end
+    end
+
+    toggleBipodForActiveUnit = function()
+        local b = type(_G.main) == "table" and _G.main.battle or nil
+        if type(b) ~= "table" then
+            return false
+        end
+        local unit, curUnit = getActiveHeroUnit()
+        if type(unit) ~= "table" or not (unit.isControlPlayer == true or unit.isHero == true) then
+            return false
+        end
+        if curUnit ~= nil and curUnit ~= unit then
+            return false
+        end
+
+        local bipodWpn, isSelected = findUnitBipodWeapon(unit)
+        if not bipodWpn and not unit._bipod50Deployed then
+            return false
+        end
+
+        if unit._bipod50Deployed and unit._bipod50FiredThisRound then
+            pcall(function()
+                if _G.main.sound and _G.main.sound.play then
+                    _G.main.sound:play("click")
+                end
+            end)
+            refreshBipodHud(nil)
+            return false
+        end
+
+        local nextDeployed = not (unit._bipod50Deployed == true)
+        unit._bipod50Deployed = nextDeployed
+
+        pcall(function()
+            if _G.main.sound and _G.main.sound.play then
+                _G.main.sound:play("click")
+            end
+        end)
+
+        if type(unit.updatePath) == "function" then
+            pcall(unit.updatePath, unit)
+        end
+
+        if nextDeployed then
+            if bipodWpn and (not isSelected or unit.isMove) and b.unit and type(b.unit.chooseWeapon) == "function" then
+                pcall(b.unit.chooseWeapon, b.unit, unit, bipodWpn)
+            end
+            if b.graphic and type(b.graphic.removeMoveCell) == "function" then
+                pcall(b.graphic.removeMoveCell, b.graphic)
+            end
+        else
+            if unit.isMove and b.graphic and type(b.graphic.selectMoveCell) == "function" then
+                pcall(b.graphic.selectMoveCell, b.graphic, { unit1 = unit })
+            end
+        end
+
+        if b.graphic then
+            pcall(function()
+                local unitChoose = type(b.get) == "function" and b:get("unitChoose") or nil
+                local cellChoose = type(b.get) == "function" and b:get("cellChoose") or nil
+                if unit.isAttack and (unitChoose or cellChoose) then
+                    if type(b.graphic.removeAction) == "function" then
+                        b.graphic:removeAction()
+                    end
+                    if type(b.graphic.selectAttack) == "function" then
+                        b.graphic:selectAttack({ unit1 = unit, unit2 = unitChoose, cell2 = cellChoose })
+                    end
+                end
+                if type(b.graphic.updateMapTerrainAll) == "function" then
+                    b.graphic:updateMapTerrainAll()
+                end
+            end)
+        end
+
+        if type(_G.main.interface) == "table" and type(_G.main.interface.update) == "function" then
+            pcall(_G.main.interface.update, _G.main.interface, "battle_ui")
+        else
+            refreshBipodHud(nil)
+        end
+        return true
+    end
+
+    sys.refreshHud = refreshBipodHud
+    sys.toggleBipod = toggleBipodForActiveUnit
+    sys.resolveWeaponId = resolveBipodWeaponId
+
+    -- 1. Accuracy & Movement Hooks (lib.battle.method.unit_method)
+    api.onModule("lib.battle.method.unit_method", function(unitMethod)
+        if type(unitMethod) ~= "table" or unitMethod.__bipod50Wrapped then
+            return unitMethod
+        end
+        unitMethod.__bipod50Wrapped = true
+
+        if type(unitMethod.getMissChance) == "function" then
+            local origGetMissChance = unitMethod.getMissChance
+            unitMethod.getMissChance = function(self, params)
+                local miss = origGetMissChance(self, params) or 0
+                local wpn = (type(params) == "table" and params.weapon1)
+                    or (type(self) == "table" and type(self.getWeapon) == "function" and self:getWeapon())
+                    or (type(self) == "table" and self.weaponCurrent)
+                    or nil
+                if resolveBipodWeaponId(wpn) then
+                    if not (type(self) == "table" and self._bipod50Deployed == true) then
+                        miss = miss + (sys.offhandMissPenalty or 0.35)
+                        if miss > 0.95 then miss = 0.95 end
+                        if miss < 0 then miss = 0 end
+                    end
+                end
+                return miss
+            end
+        end
+
+        if type(unitMethod.getSpeed) == "function" then
+            local origGetSpeed = unitMethod.getSpeed
+            unitMethod.getSpeed = function(self, ...)
+                if type(self) == "table" and self._bipod50Deployed == true then
+                    return 0
+                end
+                return origGetSpeed(self, ...)
+            end
+        end
+
+        if type(unitMethod.checkAccessMove) == "function" then
+            local origCheckAccessMove = unitMethod.checkAccessMove
+            unitMethod.checkAccessMove = function(self, ...)
+                if type(self) == "table" and self._bipod50Deployed == true then
+                    return false
+                end
+                return origCheckAccessMove(self, ...)
+            end
+        end
+
+        if type(unitMethod.getMoveWarning) == "function" then
+            local origGetMoveWarning = unitMethod.getMoveWarning
+            unitMethod.getMoveWarning = function(self, ...)
+                if type(self) == "table" and self._bipod50Deployed == true then
+                    return isRuLang()
+                        and "Сошки разложены: сложите сошки для движения"
+                        or "Bipod deployed: fold bipod to move"
+                end
+                return origGetMoveWarning(self, ...)
+            end
+        end
+
+        return unitMethod
     end)
+
+    -- 2. Round Start & Move Selection Guard (lib.battle.unit.unit_action)
+    api.onModule("lib.battle.unit.unit_action", function(unitActionMod)
+        local bUnit = type(_G.main) == "table" and type(_G.main.battle) == "table" and _G.main.battle.unit or unitActionMod
+        if type(bUnit) == "table" and not bUnit.__bipod50ActionWrapped then
+            bUnit.__bipod50ActionWrapped = true
+
+            if type(bUnit.beginRound) == "function" then
+                local origBeginRound = bUnit.beginRound
+                bUnit.beginRound = function(self, unit1, ...)
+                    if type(unit1) == "table" then
+                        if unit1.isFirstRound then
+                            unit1._bipod50Deployed = false
+                        end
+                        unit1._bipod50FiredThisRound = false
+                    end
+                    local res = origBeginRound(self, unit1, ...)
+                    refreshBipodHud(nil)
+                    return res
+                end
+            end
+
+            if type(bUnit.chooseMove) == "function" then
+                local origChooseMove = bUnit.chooseMove
+                bUnit.chooseMove = function(self, unit1, ...)
+                    if type(unit1) == "table" and unit1._bipod50Deployed == true then
+                        if _G.main and _G.main.battle and _G.main.battle.graphic and type(_G.main.battle.graphic.removeMoveCell) == "function" then
+                            pcall(_G.main.battle.graphic.removeMoveCell, _G.main.battle.graphic)
+                        end
+                        refreshBipodHud(nil)
+                        return
+                    end
+                    return origChooseMove(self, unit1, ...)
+                end
+            end
+        end
+        return unitActionMod
+    end)
+
+    -- 3. Post-Shot Same-Turn Lock (lib.battle.unit.unit_attack)
+    api.onModule("lib.battle.unit.unit_attack", function(unitAttackMod)
+        local bUnit = type(_G.main) == "table" and type(_G.main.battle) == "table" and _G.main.battle.unit or nil
+        if type(bUnit) == "table" and not bUnit.__bipod50AttackWrapped and type(bUnit.attack) == "function" then
+            bUnit.__bipod50AttackWrapped = true
+            local origAttack = bUnit.attack
+            bUnit.attack = function(self, params, ...)
+                local unit1 = type(params) == "table" and params.unit1 or nil
+                local wpn = (type(params) == "table" and params.weapon1)
+                    or (type(unit1) == "table" and type(unit1.getWeapon) == "function" and unit1:getWeapon())
+                    or nil
+                local prevUse = type(unit1) == "table" and (tonumber(unit1.countUseWeapon) or 0) or 0
+                local prevWpnRound = type(wpn) == "table" and (tonumber(wpn.countUseRound) or 0) or 0
+                local prevAp = type(unit1) == "table" and tonumber(unit1.ap) or nil
+
+                local r1, r2, r3, r4 = origAttack(self, params, ...)
+
+                if type(unit1) == "table" and unit1._bipod50Deployed == true and resolveBipodWeaponId(wpn) then
+                    local isPassive = type(params) == "table" and (params.isCounterAttack or params.isFreeAttack)
+                    if not isPassive then
+                        local curUse = tonumber(unit1.countUseWeapon) or 0
+                        local curWpnRound = type(wpn) == "table" and (tonumber(wpn.countUseRound) or 0) or 0
+                        local curAp = tonumber(unit1.ap)
+                        if curUse > prevUse or curWpnRound > prevWpnRound or (prevAp and curAp and curAp < prevAp) then
+                            unit1._bipod50FiredThisRound = true
+                            refreshBipodHud(nil)
+                        end
+                    end
+                end
+                return r1, r2, r3, r4
+            end
+        end
+        return unitAttackMod
+    end)
+
+    -- 4. Battle HUD Widget & Keyboard Shortcut [B] (lib.interface.battle.ui_battle)
+    api.onModule("lib.interface.battle.ui_battle", function(uiBattleMod)
+        local iface = type(_G.main) == "table" and _G.main.interface or nil
+        local def = type(iface) == "table" and type(iface.table) == "table" and iface.table["battle_ui"] or nil
+        if type(def) == "table" and not def.__bipod50UiWrapped then
+            def.__bipod50UiWrapped = true
+
+            local origCreate = def.create
+            def.create = function(uiObj, ...)
+                local res
+                if type(origCreate) == "function" then
+                    res = origCreate(uiObj, ...)
+                end
+                pcall(refreshBipodHud, uiObj)
+                return res
+            end
+
+            local origUpdate = def.update
+            def.update = function(uiObj, ...)
+                local res
+                if type(origUpdate) == "function" then
+                    res = origUpdate(uiObj, ...)
+                end
+                pcall(refreshBipodHud, uiObj)
+                return res
+            end
+
+            local origClose = def.close
+            def.close = function(uiObj, ...)
+                if type(uiObj) == "table" and type(uiObj._bipod50Hud) == "table" then
+                    pcall(function()
+                        if uiObj._bipod50Hud.group and uiObj._bipod50Hud.group.removeSelf then
+                            uiObj._bipod50Hud.group:removeSelf()
+                        end
+                    end)
+                    uiObj._bipod50Hud = nil
+                end
+                if type(origClose) == "function" then
+                    return origClose(uiObj, ...)
+                end
+            end
+        end
+
+        if not sys.keyListenerInstalled and type(Runtime) == "table" and type(Runtime.addEventListener) == "function" then
+            sys.keyListenerInstalled = true
+            pcall(function()
+                Runtime:addEventListener("key", function(ev)
+                    if type(ev) == "table" and ev.phase == "down" and ev.keyName == "b" then
+                        local liveUi = _G.main and _G.main.interface and _G.main.interface.obj and _G.main.interface.obj["battle_ui"]
+                        if type(liveUi) == "table" and liveUi.isOpen ~= false then
+                            toggleBipodForActiveUnit()
+                        end
+                    end
+                    return false
+                end)
+            end)
+        end
+
+        return uiBattleMod
+    end)
+
+    return sys
 end
 
-installIconLookup()
+installShared50CalBipodSystem(ModAPI, { RIFLE_ID })
 
-addEntries("lib.items.obj_list.ammo", {
+-- ============================================================================
+-- Unified .50 BMG M21 Ammunition, Shell & Rebalanced AK-50 Definitions
+-- ============================================================================
+local AMMO_ENTRIES = {
     {
         id = AMMO_ID,
         template = "ammo",
-        name = ammoText.name,
-        description = ammoText.description,
         imageFile = AMMO_ID,
         rank = 5,
         weight = 110,
         costAfterDeath = 10,
-        addTags = { "ammo_tag" },
+        addTags = { "ammo_tag", "ammo_loot_tag" },
+        events = {
+            craft = {
+                need = { { AMMO_ID, 1, true }, { "tools_tag", 1 } },
+                give = { { "gunpowder", 4 }, { "capsule", 1 } },
+            },
+        },
     },
-})
+}
 
-addEntries("lib.items.obj_list.component", {
+local COMPONENT_ENTRIES = {
     {
         id = SHELL_ID,
         template = "shell",
-        name = shellText.name,
-        description = shellText.description,
         imageFile = SHELL_ID,
         weight = 55,
     },
-})
+}
 
-addEntries("lib.items.obj_list.weapon", {
+local WEAPON_ENTRIES = {
     {
         id = RIFLE_ID,
         template = "firearm_template",
-        name = rifleText.name,
-        description = rifleText.description,
         imageFile = RIFLE_ID,
         rank = 5,
-        weight = 10500,
-        durabilityMax = 80,
-        level = { "weapon", 85 },
+        weight = 12200,
+        durabilityMax = 70,
+        level = { "weapon", 92 },
         ammo = { AMMO_ID, 1 },
         addTags = { "heavy_weapon", "not_package", "rifle_tag" },
         events = {
             usedInBattle = {
-                depreciation = 1,
+                depreciation = 2,
                 give = {
                     { SHELL_ID, { 0, 1 } },
                 },
             },
         },
     },
-})
+}
 
-addEntries("lib.battle.obj_list.weapon_human_list", {
+local BATTLE_WEAPON_ENTRIES = {
     {
         id = RIFLE_ID,
-        ap = 2,
-        damage = { 500, 620 },
+        ap = 3,
+        damage = { 420, 530 },
+        chanceCrit = 0.20,
+        damageCrit = { 630, 800 },
         isIgnoreWall = true,
         isArmorPiercing = true,
-        damageArmorMult = 1, -- Add 1 to the native 2x armor-piercing multiplier.
+        damageArmorMult = 0.55,
         range = 6,
         destroyDurability = 3,
         iconFile = BATTLE_ICON,
         traumaGroupId = "firearm",
         tagList = { "range_tag", "firearm_tag", "rifle_tag" },
+        effectList = { { id = "bleeding", chance = 0.40 } },
         animTable = {
             onAttack = { id = "projectile_attack", shotNum = 1, type = "rifle", soundId = SHOT_SOUND_ID },
         },
     },
-})
+}
 
-addEntries("lib.audio.obj_list.sound_list", {
+local SOUND_ENTRIES = {
     {
         id = SHOT_SOUND_ID,
         pathFile = SHOT_SOUND_PATH,
     },
-})
+}
 
-addEntries("lib.recipe.obj_list.recipe_list", {
+local RECIPE_ENTRIES = {
     {
         id = AMMO_ID,
         tagList = { "weapon", "workbench_tag" },
         craft = {
-            exp = 15,
+            exp = 16,
             sound = "craft",
-            spendTime = 15,
+            spendTime = 16,
             give = { { AMMO_ID, 6, 0 } },
             need = {
-                { "scrap_metal", 8, true },
-                { "weapons_parts", 1, true },
+                { "lead", 16, true },
+                { "steel", 2, true },
+                { "gunpowder", 24, true },
+                { "capsule", 6, true },
                 { "tools_tag", 1 },
             },
         },
@@ -295,45 +901,36 @@ addEntries("lib.recipe.obj_list.recipe_list", {
         id = RIFLE_ID,
         tagList = { "weapon", "workbench_tag" },
         craft = {
-            exp = 1050,
+            exp = 1550,
             sound = "carbuild",
-            spendTime = 90,
+            spendTime = 100,
             give = { { RIFLE_ID, 1, 0 } },
             need = {
+                { "titan", 4, true },
                 { "steel", 6, true },
-                { "titan", 3, true },
-                { "screw", 6, true },
-                { "weapons_parts", 6, true },
+                { "coil", 4, true },
+                { "screw", 8, true },
+                { "weapons_parts", 7, true },
                 { "tools_tag", 1 },
             },
         },
     },
-})
+}
 
-ModAPI.onModule("lib.camp.obj_list.camp_bench_list", function(list)
-    if type(list) == "table" then
-        for _, bench in ipairs(list) do
-            if type(bench) == "table" and bench.id == "workbench" then
-                appendMissing(bench.recipeList, {
-                    { id = AMMO_ID, benchLevel = WORKBENCH_LEVEL },
-                    { id = AMMO_RELOAD_ID, benchLevel = WORKBENCH_LEVEL },
-                    { id = RIFLE_ID, benchLevel = WORKBENCH_LEVEL },
-                })
-                break
-            end
-        end
-    end
-    return list
-end)
+local WORKBENCH_UNLOCKS = {
+    { id = AMMO_ID, benchLevel = AMMO_BENCH_LEVEL },
+    { id = AMMO_RELOAD_ID, benchLevel = AMMO_BENCH_LEVEL },
+    { id = RIFLE_ID, benchLevel = RIFLE_BENCH_LEVEL },
+}
 
-addEntries("lib.base_npc.obj_list.product_repair_list", {
-    { id = RIFLE_ID, itemWorth = 12000 },
-})
+local REPAIR_ENTRIES = {
+    { id = RIFLE_ID, itemWorth = 14500 },
+}
 
-addEntries("lib.shop.obj_list.shop_list", {
-    { id = RIFLE_ID, item = { RIFLE_ID, 1 }, textId = { RIFLE_ID, "description" }, needCaps = 1000 },
-    { id = AMMO_ID, item = { AMMO_ID, 20 }, textId = { AMMO_ID, "description" }, needCaps = 60 },
-})
+local SHOP_ENTRIES = {
+    { id = RIFLE_ID, item = { RIFLE_ID, 1 }, textId = { RIFLE_ID, "description" }, needCaps = 1250 },
+    { id = AMMO_ID, item = { AMMO_ID, 10 }, textId = { AMMO_ID, "description" }, needCaps = 55 },
+}
 
 local SHOP_CARD_TEMPLATES = {
     [RIFLE_ID] = { cardId = "ui_shop_medium_card" },
@@ -341,11 +938,112 @@ local SHOP_CARD_TEMPLATES = {
 }
 
 local SHOP_WEIGHTS = {
-    [RIFLE_ID] = 90,
+    [RIFLE_ID] = 94,
     [AMMO_ID] = 26,
 }
 
 local SHOP_BATTLE_IDS = { RIFLE_ID, AMMO_ID }
+
+local TRADER_BUY_ENTRIES = {
+    { id = AMMO_ID, quantity = 60, traderBuyMult = 3 },
+    { id = RIFLE_ID, quantity = 1, itemWorth = 9800, reputationLevel = 1, traderBuyMult = 2 },
+}
+
+local TRADER_PRODUCT_IDS = { AMMO_ID, RIFLE_ID }
+
+-- Bilingual Localization (100% unified .50 BMG strings with nato_us_arsenal)
+local ITEMS_LOC = {
+    {
+        id = AMMO_ID,
+        en_name = ".50 BMG M21",
+        en_desc = "Heavy 12.7x99mm (.50 BMG) armor-piercing anti-materiel cartridge shared between the Barrett M82A1 and AK-50.",
+        ru_name = ".50 BMG M21",
+        ru_desc = "Крупнокалиберный бронебойный патрон 12,7x99 мм (.50 BMG), общий для винтовок Barrett M82A1 и AK-50.",
+    },
+    {
+        id = SHELL_ID,
+        en_name = ".50 BMG Shell",
+        en_desc = "Spent .50 BMG brass casing. Can be reloaded at a workbench.",
+        ru_name = "Гильза .50 BMG",
+        ru_desc = "Стреляная гильза .50 BMG для переснаряжения.",
+    },
+    {
+        id = AMMO_RELOAD_ID,
+        en_name = ".50 BMG M21 (Reload)",
+        en_desc = "Reload a spent .50 BMG brass casing.",
+        ru_name = ".50 BMG M21 (переснаряжение)",
+        ru_desc = "Переснаряжение гильзы .50 BMG.",
+    },
+    {
+        id = RIFLE_ID,
+        en_name = "AK-50",
+        en_desc = "Experimental Kalashnikov .50 BMG anti-materiel rifle with folding front bipod (shares .50 BMG M21 ammo with the Barrett M82A1). Punches through walls for 3 AP. Firing offhand incurs -35% hit chance; deploy the bipod in battle for full accuracy (locks movement while deployed).",
+        ru_name = "AK-50",
+        ru_desc = "Крупнокалиберная винтовка Калашникова под патрон .50 BMG M21 с сошками (общий боеприпас с Barrett M82A1). Пробивает стены за 3 ОД. Стрельба с рук снижает точность на 35%; разложите сошки в бою для штатной точности (блокирует передвижение).",
+    },
+}
+
+local STR_EN = {}
+local STR_RU = {}
+for _, item in ipairs(ITEMS_LOC) do
+    STR_EN[#STR_EN + 1] = { item.id .. ".name", item.en_name }
+    STR_EN[#STR_EN + 1] = { item.id .. ".description", item.en_desc }
+    STR_RU[#STR_RU + 1] = { item.id .. ".name", item.ru_name }
+    STR_RU[#STR_RU + 1] = { item.id .. ".description", item.ru_desc }
+end
+
+-- Module Hooks
+ModAPI.onModule("lib.items.obj_list.ammo", function(list)
+    local out = appendUniqueById(list, AMMO_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.items.obj_list.component", function(list)
+    local out = appendUniqueById(list, COMPONENT_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.items.obj_list.weapon", function(list)
+    local out = appendUniqueById(list, WEAPON_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.battle.obj_list.weapon_human_list", function(list)
+    local out = appendUniqueById(list, BATTLE_WEAPON_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.audio.obj_list.sound_list", function(list)
+    local out = appendUniqueById(list, SOUND_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.recipe.obj_list.recipe_list", function(list)
+    local out = appendUniqueById(list, RECIPE_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.camp.obj_list.camp_bench_list", function(list)
+    if type(list) == "table" then
+        for _, bench in ipairs(list) do
+            if type(bench) == "table" and bench.id == "workbench" and type(bench.recipeList) == "table" then
+                appendUniqueById(bench.recipeList, WORKBENCH_UNLOCKS)
+                break
+            end
+        end
+    end
+    return list
+end)
+
+ModAPI.onModule("lib.base_npc.obj_list.product_repair_list", function(list)
+    local out = appendUniqueById(list, REPAIR_ENTRIES)
+    return out
+end)
+
+ModAPI.onModule("lib.shop.obj_list.shop_list", function(list)
+    local out = appendUniqueById(list, SHOP_ENTRIES)
+    return out
+end)
 
 ModAPI.onModule("lib.config.shop_config", function(cfg)
     if type(cfg) ~= "table" then
@@ -394,12 +1092,10 @@ ModAPI.onModule("lib.config.shop_config", function(cfg)
     return cfg
 end)
 
-addEntries("lib.base_npc.obj_list.product_buy_list", {
-    { id = AMMO_ID, quantity = 100, traderBuyMult = 3 },
-    { id = RIFLE_ID, quantity = 1, itemWorth = 7500, reputationLevel = 1, traderBuyMult = 2 },
-})
-
-local TRADER_PRODUCT_IDS = { AMMO_ID, RIFLE_ID }
+ModAPI.onModule("lib.base_npc.obj_list.product_buy_list", function(list)
+    local out = appendUniqueById(list, TRADER_BUY_ENTRIES)
+    return out
+end)
 
 ModAPI.onModule("lib.base_npc.obj_list.trader_list", function(list)
     if type(list) ~= "table" then
@@ -428,45 +1124,121 @@ ModAPI.onModule("lib.base_npc.obj_list.trader_list", function(list)
     return list
 end)
 
-local stringsById = {
-    [RIFLE_ID] = rifleText,
-    [AMMO_ID] = ammoText,
-    [SHELL_ID] = shellText,
-    [AMMO_RELOAD_ID] = reloadText,
-}
-
-local function addEnglishStrings(list)
-    if type(list) == "table" then
-        local present = {}
-        for _, pair in ipairs(list) do
-            if type(pair) == "table" and type(pair[1]) == "string" then
-                present[pair[1]] = true
+ModAPI.onModule("lib.loot.obj_list.miniloc_loot_list", function(list)
+    if type(list) ~= "table" then
+        return list
+    end
+    for _, entry in ipairs(list) do
+        if type(entry) == "table" and type(entry.itemList) == "table" then
+            local hasAk, hasMosin = false, false
+            local seen = {}
+            for _, slot in ipairs(entry.itemList) do
+                if type(slot) == "table" then
+                    for _, drop in ipairs(slot) do
+                        if type(drop) == "table" and drop.id then
+                            seen[drop.id] = true
+                            if drop.id == "ak74_ammo" then hasAk = true
+                            elseif drop.id == "mosin_ammo" then hasMosin = true
+                            end
+                        end
+                    end
+                end
+            end
+            if hasAk and hasMosin and not seen[AMMO_ID] then
+                entry.itemList[#entry.itemList + 1] = { { id = AMMO_ID, chance = 0.16, quantity = { 2, 5 } } }
             end
         end
-        for id, info in pairs(stringsById) do
-            for field, value in pairs(info) do
-                local key = id .. "." .. field
-                if not present[key] then
-                    list[#list + 1] = { key, value }
+    end
+    return list
+end)
+
+ModAPI.onModule("lib.lootbox.obj_list.lootbox_list", function(list)
+    if type(list) ~= "table" then
+        return list
+    end
+    for _, entry in ipairs(list) do
+        if type(entry) == "table" and type(entry.itemList) == "table" then
+            local hasAk, hasMosin = false, false
+            local seen = {}
+            local usesMassSchema = false
+            for _, drop in ipairs(entry.itemList) do
+                if type(drop) == "table" then
+                    if drop.mass ~= nil or type(drop.quantity) == "number" then
+                        usesMassSchema = true
+                    end
+                    if drop.id then
+                        seen[drop.id] = true
+                        if drop.id == "ak74_ammo" then hasAk = true
+                        elseif drop.id == "mosin_ammo" then hasMosin = true
+                        end
+                    end
+                end
+            end
+            if hasAk and hasMosin and not seen[AMMO_ID] then
+                if usesMassSchema then
+                    entry.itemList[#entry.itemList + 1] = { id = AMMO_ID, quantity = 6, chanceText = 0.04, mass = 40 }
+                else
+                    entry.itemList[#entry.itemList + 1] = { id = AMMO_ID, chance = 0.14, quantity = { 2, 5 } }
                 end
             end
         end
     end
     return list
+end)
+
+local function applyLocalizationPairs(tbl, pairsList)
+    if type(tbl) ~= "table" then
+        return tbl
+    end
+    local seen = {}
+    for _, item in ipairs(tbl) do
+        if type(item) == "table" and type(item[1]) == "string" then
+            seen[item[1]] = true
+        end
+    end
+    for _, pair in ipairs(pairsList) do
+        if not seen[pair[1]] then
+            tbl[#tbl + 1] = { pair[1], pair[2] }
+            seen[pair[1]] = true
+        end
+    end
+    return tbl
 end
 
-ModAPI.onModule("lib.localization.en", addEnglishStrings)
-ModAPI.onModule("lib.localization.en_v2", addEnglishStrings)
+local LANG_MODULES = {
+    "en", "en_v2",
+    "br", "br_v2", "ch", "ch_v2", "ch_tr", "ch_tr_v2",
+    "de", "de_v2", "es", "es_v2", "fr", "fr_v2",
+    "id", "id_v2", "it", "it_v2", "ja", "ja_v2",
+    "ko", "ko_v2",
+}
+
+if ModAPI and type(ModAPI.addLocalization) == "function" then
+    ModAPI.addLocalization({ en = STR_EN, ru_v2 = STR_RU })
+else
+    for _, code in ipairs(LANG_MODULES) do
+        ModAPI.onModule("lib.localization." .. code, function(tbl)
+            return applyLocalizationPairs(tbl, STR_EN)
+        end)
+    end
+
+    ModAPI.onModule("lib.localization.ru_v2", function(tbl)
+        return applyLocalizationPairs(tbl, STR_RU)
+    end)
+end
+
 ModAPI.onGameBoot(function()
     if type(_G.strings) == "table" then
-        for id, info in pairs(stringsById) do
-            local existing = _G.strings[id]
-            local item = type(existing) == "table" and existing or {}
-            item.name = item.name or info.name
-            item.description = item.description or info.description
-            _G.strings[id] = item
+        for _, item in ipairs(ITEMS_LOC) do
+            local cur = _G.strings[item.id]
+            if type(cur) == "table" then
+                cur.name = cur.name or item.en_name
+                cur.description = cur.description or item.en_desc
+            elseif cur == nil then
+                _G.strings[item.id] = { name = item.en_name, description = item.en_desc }
+            end
         end
     end
 end)
 
-ModAPI.log("ak50_m21: loaded rifle, M21 ammo, workbench recipes, Caps Shop & Settlement Trader stock, original icons, and AK-50 firing sound")
+ModAPI.log(MOD_ID .. ": loaded rebalanced AK-50 with tactical bipod stance & unified .50 BMG M21")

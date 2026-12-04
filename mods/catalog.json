@@ -6,43 +6,43 @@
     {
       "id": "ak50_m21",
       "name": "AK-50 and .50 BMG M21",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "author": "VinhElysia",
-      "description": "Adds a craftable AK-50, dedicated .50 BMG M21 ammunition, and spent .50 BMG brass shell casings with reload recipes, available in the Caps Shop and Settlement Traders, with original inventory and battle icons, Blender-rendered 3D shell icon, and custom AK-50 firing sound. The AK-50 shoots through walls and deals triple base damage to armor.",
+      "description": "Adds a rebalanced AK-50 .50 BMG anti-materiel rifle with a deployable folding bipod, shared .50 BMG M21 ammunition and reloadable brass casings (100% unified with NATO & US Firearms Arsenal's Barrett M82A1), tactical in-battle Bipod stance toggle (-35% offhand accuracy penalty when folded; full accuracy with locked movement when deployed), Workbench recipes, Caps Shop & Settlement Trader stock, world drops, and custom firing audio.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 120087,
+      "total_bytes": 142441,
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
           "repo_path": "mods/ak50_m21/assets/ak50_m21_battle.png",
-          "size": 4083
+          "size": 2435
         },
         {
           "path": "assets/ak50_m21_rifle.png",
           "repo_path": "mods/ak50_m21/assets/ak50_m21_rifle.png",
-          "size": 16237
+          "size": 18909
         },
         {
           "path": "assets/ammo_50_bmg_m21.png",
           "repo_path": "mods/ak50_m21/assets/ammo_50_bmg_m21.png",
-          "size": 24421
+          "size": 15352
         },
         {
           "path": "assets/shell_50_bmg_m21.png",
           "repo_path": "mods/ak50_m21/assets/shell_50_bmg_m21.png",
-          "size": 18874
+          "size": 17816
         },
         {
           "path": "init.lua",
           "repo_path": "mods/ak50_m21/init.lua",
-          "size": 15008
+          "size": 46370
         },
         {
           "path": "mod.json",
           "repo_path": "mods/ak50_m21/mod.json",
-          "size": 561
+          "size": 656
         },
         {
           "path": "sounds/ak50_m21_shot.ogg",
@@ -50,7 +50,7 @@
           "size": 40903
         }
       ],
-      "game_version": "1.920.1.2",
+      "game_version": "1.920.1.2+",
       "icon": "assets/ak50_m21_rifle.png"
     },
     {
@@ -1288,18 +1288,18 @@
     {
       "id": "nato_us_arsenal",
       "name": "NATO & US Firearms Arsenal",
-      "version": "3.1.0",
+      "version": "3.2.0",
       "author": "VinhElysia",
-      "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers with reloadable casings, authentic Tarkov firing/explosion/reload audio, and dual-ammo shotguns (instant switch between 12G Rifled Slugs and vanilla 12G Buckshot).",
+      "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers (with unified .50 BMG M21 ammo & tactical Bipod stance shared with AK-50), authentic Tarkov audio, and dual-ammo shotguns.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2173181,
+      "total_bytes": 2197643,
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/nato_us_arsenal/README.md",
-          "size": 2399
+          "size": 2666
         },
         {
           "path": "assets/ammo_12g_nato.png",
@@ -1614,12 +1614,12 @@
         {
           "path": "init.lua",
           "repo_path": "mods/nato_us_arsenal/init.lua",
-          "size": 93113
+          "size": 117349
         },
         {
           "path": "mod.json",
           "repo_path": "mods/nato_us_arsenal/mod.json",
-          "size": 780
+          "size": 739
         },
         {
           "path": "sounds/barrett_m82a1_shot.ogg",
