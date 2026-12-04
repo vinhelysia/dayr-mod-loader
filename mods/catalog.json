@@ -1374,6 +1374,41 @@
       ],
       "game_version": "1.920.1.2+",
       "icon": "assets/ror_batya_badge.png"
+    },
+    {
+      "id": "smart_navigator",
+      "name": "Smart Navigator (Auto Water & Shore Detour)",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Cross-platform navigation QoL for Windows PC and Android: automatically routes land vehicles, walkers, and boats around impassable water or land via the shortest passable bridge or shoreline, with live route lines on the world map. Zero save impact.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 54285,
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/smart_navigator/README.md",
+          "size": 1475
+        },
+        {
+          "path": "icon.png",
+          "repo_path": "mods/smart_navigator/icon.png",
+          "size": 1664
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/smart_navigator/init.lua",
+          "size": 50645
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/smart_navigator/mod.json",
+          "size": 501
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "icon.png"
     }
   ]
 }
