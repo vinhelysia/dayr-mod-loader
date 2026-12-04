@@ -229,6 +229,8 @@ pub fn spawn_native_game(exe: &Path, runtime_dir: &Path) -> Result<Child> {
     if !exe.is_file() {
         bail!("native game executable `{}` not found", exe.display());
     }
+    let _ = crate::installer::enable_pe_large_address_aware(exe);
+    let _ = crate::installer::bundle_optional_native_plugin_win32(runtime_dir);
     let abs_exe = strip_verbatim_prefix(fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf()));
     let abs_dir =
         strip_verbatim_prefix(fs::canonicalize(runtime_dir).unwrap_or_else(|_| runtime_dir.to_path_buf()));

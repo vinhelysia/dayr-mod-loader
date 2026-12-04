@@ -46,6 +46,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -2039,10 +2040,11 @@ public final class MainActivity extends Activity {
         runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
             byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
+            Map<String, byte[]> nativeLibs = loadBundledNativePluginLibs();
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromApkList(
-                    baseApk, splits, modBytes, mainBytes, infiniteCaps, unlockPremium, workDir, outApk, mat, this::setInstallProgress);
+                    baseApk, splits, modBytes, mainBytes, infiniteCaps, unlockPremium, nativeLibs, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 
@@ -2077,10 +2079,11 @@ public final class MainActivity extends Activity {
             }
             byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
+            Map<String, byte[]> nativeLibs = loadBundledNativePluginLibs();
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromXapkOrApkFile(
-                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, infiniteCaps, unlockPremium, workDir, outApk, mat, this::setInstallProgress);
+                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, infiniteCaps, unlockPremium, nativeLibs, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 
@@ -2144,6 +2147,20 @@ public final class MainActivity extends Activity {
                 new File(ksDir, "device_key.pk8"),
                 new File(ksDir, "device_cert.der"),
                 new File(ksDir, "device_spki.der"));
+    }
+
+    private Map<String, byte[]> loadBundledNativePluginLibs() {
+        Map<String, byte[]> libs = new LinkedHashMap<>();
+        for (String abi : new String[]{"arm64-v8a", "armeabi-v7a"}) {
+            try {
+                byte[] so = readAssetBytes("modloader_bin/" + abi + "/libplugin.dayr_native.so");
+                if (so.length > 0) {
+                    libs.put(abi, so);
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        return libs;
     }
 
     private byte[] readAssetBytes(String assetPath) throws IOException {

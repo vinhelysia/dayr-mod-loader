@@ -1,4 +1,4 @@
--- Smart Navigator (smart_navigator v1.0.0)
+-- Smart Navigator (smart_navigator v1.1.0)
 -- Cross-platform shortest-detour world map pathfinding for Day R Survival 1.920.1.2+
 -- Works on Windows PC & Android (Single-Tap and Double-Tap modes) across all vehicles.
 -- Clean-room Lua 5.1 module. Zero custom items; 100% save-safe.
@@ -22,6 +22,8 @@ local math_sqrt = math.sqrt
 local string_byte = string.byte
 local string_char = string.char
 local string_gmatch = string.gmatch
+local string_rep = string.rep
+local string_sub = string.sub
 local table_concat = table.concat
 local unpack_fn = unpack or table.unpack
 
@@ -70,6 +72,11 @@ end
 -- ============================================================================
 -- 1. Compact Biome Tile Cache (512 byte-strings of length 512 per macro-tile)
 -- ============================================================================
+local okNativePlugin, nativeAccel = pcall(require, "plugin.dayr_native")
+if not (okNativePlugin and type(nativeAccel) == "table" and type(nativeAccel.decode_biome_rows) == "function") then
+    nativeAccel = nil
+end
+
 local tileCache = {}
 local tileLruOrder = {}
 
@@ -121,6 +128,15 @@ local function decodeTileBaseRows(tid)
     local raw = readBiomeJsonText(tid)
     if not raw then
         return nil
+    end
+
+    if nativeAccel then
+        local okRows, fastRows = pcall(nativeAccel.decode_biome_rows, raw)
+        if okRows and type(fastRows) == "table" and #fastRows == TILE_SIZE then
+            tileCache[tid] = fastRows
+            touchTileLru(tid)
+            return fastRows
+        end
     end
 
     local rows = {}
@@ -332,20 +348,29 @@ end
 
 local function makeSearchBiomeSampler(customSampler)
     if type(customSampler) == "function" then
-        return customSampler
+        local function extractCustomSubgrid(minX, minY, boxW, boxH)
+            if boxW * boxH > 262144 or boxW > 2048 then
+                return nil
+            end
+            local rows = {}
+            local rowBuf = {}
+            for ry = 0, boxH - 1 do
+                local gy = minY + ry
+                for rx = 1, boxW do
+                    local b = customSampler(minX + rx - 1, gy)
+                    rowBuf[rx] = (type(b) == "number" and b >= 0 and b <= 255) and b or 0
+                end
+                rows[ry + 1] = string_char(unpack_fn(rowBuf, 1, boxW))
+            end
+            return table_concat(rows)
+        end
+        return customSampler, extractCustomSubgrid
     end
 
     local loadedTiles = {}
     local loadedOverlays = {}
 
-    return function(gx, gy)
-        if gx < 0 or gx >= WORLD_CELL_W or gy < 0 or gy >= WORLD_CELL_H then
-            return BIOME_WATER
-        end
-        local tx = math_floor(gx * INV_TILE_SIZE) + 1
-        local ty = math_floor(gy * INV_TILE_SIZE) + 1
-        local tid = (ty - 1) * TILE_COLS + tx
-
+    local function ensureTileLoaded(tid)
         local baseRows = loadedTiles[tid]
         if baseRows == nil then
             baseRows = decodeTileBaseRows(tid) or false
@@ -354,6 +379,18 @@ local function makeSearchBiomeSampler(customSampler)
                 loadedOverlays[tid] = buildTileLocationOverlay(tid, baseRows) or false
             end
         end
+        return baseRows
+    end
+
+    local function sampleWorldBiome(gx, gy)
+        if gx < 0 or gx >= WORLD_CELL_W or gy < 0 or gy >= WORLD_CELL_H then
+            return BIOME_WATER
+        end
+        local tx = math_floor(gx * INV_TILE_SIZE) + 1
+        local ty = math_floor(gy * INV_TILE_SIZE) + 1
+        local tid = (ty - 1) * TILE_COLS + tx
+
+        local baseRows = ensureTileLoaded(tid)
         if not baseRows then
             return 0
         end
@@ -369,6 +406,49 @@ local function makeSearchBiomeSampler(customSampler)
         end
         return string_byte(baseRows[cy], cx)
     end
+
+    local function extractWorldSubgrid(minX, minY, boxW, boxH)
+        local maxX = minX + boxW - 1
+        local maxY = minY + boxH - 1
+        local txStart = math_floor(minX * INV_TILE_SIZE) + 1
+        local txEnd = math_floor(maxX * INV_TILE_SIZE) + 1
+        local chunks = {}
+        local nChunks = 0
+
+        for gy = minY, maxY do
+            local ty = math_floor(gy * INV_TILE_SIZE) + 1
+            local cy = (gy % TILE_SIZE) + 1
+            local rowTileBase = (ty - 1) * TILE_COLS
+            for tx = txStart, txEnd do
+                local tileMinGX = (tx - 1) * TILE_SIZE
+                local tileMaxGX = tileMinGX + TILE_SIZE - 1
+                local segMinGX = (minX > tileMinGX) and minX or tileMinGX
+                local segMaxGX = (maxX < tileMaxGX) and maxX or tileMaxGX
+                local c1 = (segMinGX - tileMinGX) + 1
+                local c2 = (segMaxGX - tileMinGX) + 1
+                local tid = rowTileBase + tx
+                local baseRows = ensureTileLoaded(tid)
+                nChunks = nChunks + 1
+                if not baseRows then
+                    chunks[nChunks] = string_rep("\0", c2 - c1 + 1)
+                else
+                    local ov = loadedOverlays[tid]
+                    local ovRow = ov and ov[cy]
+                    if ovRow then
+                        chunks[nChunks] = string_char(unpack_fn(ovRow, c1, c2))
+                    elseif c1 == 1 and c2 == TILE_SIZE then
+                        chunks[nChunks] = baseRows[cy]
+                    else
+                        chunks[nChunks] = string_sub(baseRows[cy], c1, c2)
+                    end
+                end
+            end
+        end
+
+        return table_concat(chunks)
+    end
+
+    return sampleWorldBiome, extractWorldSubgrid
 end
 
 -- ============================================================================
@@ -583,16 +663,109 @@ local function canCoarseStep(x0, y0, dx, dy, stride, sampleBiome, passable)
     return true
 end
 
-local function runGridAStar(sx, sy, gx, gy, stride, maxNodes, sampleBiome, passable)
+local function encodePassableBytes(passable)
+    local chars = {}
+    for b, ok in pairs(passable) do
+        if ok and type(b) == "number" and b >= 0 and b <= 255 and b == math_floor(b) then
+            chars[#chars + 1] = b
+        end
+    end
+    if #chars == 0 then
+        return ""
+    end
+    return string_char(unpack_fn(chars, 1, #chars))
+end
+
+local function tryNativeCorridorAStar(sx, sy, gx, gy, stride, maxNodes, sampleBiome, extractSubgrid, passable)
+    if not (nativeAccel and type(nativeAccel.astar_subgrid) == "function" and type(extractSubgrid) == "function") then
+        return nil
+    end
+    if not passable[sampleBiome(gx, gy)] then
+        return nil
+    end
+
+    local pad = (stride == 1) and 256 or (128 * stride)
+    local minX = clamp(math_min(sx, gx) - pad, 0, WORLD_CELL_W - 1)
+    local maxX = clamp(math_max(sx, gx) + pad, 0, WORLD_CELL_W - 1)
+    local minY = clamp(math_min(sy, gy) - pad, 0, WORLD_CELL_H - 1)
+    local maxY = clamp(math_max(sy, gy) + pad, 0, WORLD_CELL_H - 1)
+
+    if stride > 1 then
+        minX = minX - (minX % stride)
+        minY = minY - (minY % stride)
+    end
+
+    local boxW = maxX - minX + 1
+    local boxH = maxY - minY + 1
+    if boxW <= 0 or boxH <= 0 or (boxW * boxH) > 1310720 then
+        return nil
+    end
+
+    local gridBytes = extractSubgrid(minX, minY, boxW, boxH)
+    if type(gridBytes) ~= "string" or #gridBytes < (boxW * boxH) then
+        return nil
+    end
+
+    local passBytes = encodePassableBytes(passable)
+    local okCall, flatPath, reached = pcall(
+        nativeAccel.astar_subgrid,
+        gridBytes,
+        boxW,
+        boxH,
+        passBytes,
+        sx - minX,
+        sy - minY,
+        gx - minX,
+        gy - minY,
+        stride,
+        maxNodes
+    )
+    if not okCall or type(flatPath) ~= "table" or #flatPath < 2 then
+        return nil
+    end
+
+    local coversFullWorld = (minX == 0 and maxX == WORLD_CELL_W - 1 and minY == 0 and maxY == WORLD_CELL_H - 1)
+    if not reached and not coversFullWorld then
+        -- Detour may wrap outside the padded corridor; let unbounded grid search verify
+        return nil
+    end
+
+    local nPts = math_floor(#flatPath * 0.5)
+    if nPts <= 1 and not reached then
+        return nil
+    end
+
+    local cellPath = {}
+    for i = 1, nPts do
+        local base = (i - 1) * 2
+        cellPath[i] = {
+            gx = minX + flatPath[base + 1],
+            gy = minY + flatPath[base + 2],
+        }
+    end
+    if reached and (cellPath[#cellPath].gx ~= gx or cellPath[#cellPath].gy ~= gy) then
+        cellPath[#cellPath + 1] = { gx = gx, gy = gy }
+    end
+    return cellPath, reached, nPts
+end
+
+local function runGridAStar(sx, sy, gx, gy, stride, maxNodes, sampleBiome, passable, extractSubgrid)
     if stride > 1 then
         sx = sx - (sx % stride)
         sy = sy - (sy % stride)
         -- Snap snapped coarse start if needed
         if not passable[sampleBiome(sx, sy)] then
             local nsx, nsy = findNearestPassableCell(sx, sy, stride * 2, sampleBiome, passable)
-            if not nsx then return nil, false end
+            if not nsx then return nil, false, 0 end
             sx, sy = nsx, nsy
         end
+    end
+
+    local nPath, nReached, nPts = tryNativeCorridorAStar(
+        sx, sy, gx, gy, stride, maxNodes, sampleBiome, extractSubgrid, passable
+    )
+    if nPath then
+        return nPath, nReached, nPts
     end
 
     local startKey = sy * WORLD_CELL_W + sx
@@ -868,7 +1041,7 @@ local function computeShortestDetour(startWX, startWY, goalWX, goalWY, opts)
         return { { x = goalWX, y = goalWY } }, "direct_short"
     end
 
-    local sampleBiome = makeSearchBiomeSampler(opts.sampleBiome)
+    local sampleBiome, extractSubgrid = makeSearchBiomeSampler(opts.sampleBiome)
     local passable = profile.passable
 
     if profile.allPassable and isSegmentClearWorld(startWX, startWY, goalWX, goalWY, sampleBiome, passable) then
@@ -896,12 +1069,16 @@ local function computeShortestDetour(startWX, startWY, goalWX, goalWY, opts)
     end
 
     -- Tier 1: Exact 1-cell resolution (catches narrow 1..3 cell river bridges accurately)
-    local cellPath, reachedExact, expanded = runGridAStar(sx, sy, ngx, ngy, 1, MAX_EXACT_NODES, sampleBiome, passable)
+    local cellPath, reachedExact, expanded = runGridAStar(
+        sx, sy, ngx, ngy, 1, MAX_EXACT_NODES, sampleBiome, passable, extractSubgrid
+    )
 
     -- Tier 2: Coarse 3-cell fallback for continent-spanning sea detours
     local cellDist = distXY(sx, sy, ngx, ngy)
     if (not reachedExact) and expanded >= MAX_EXACT_NODES and cellDist > 220 then
-        local cPath, cExact = runGridAStar(sx, sy, ngx, ngy, COARSE_STRIDE, MAX_COARSE_NODES, sampleBiome, passable)
+        local cPath, cExact = runGridAStar(
+            sx, sy, ngx, ngy, COARSE_STRIDE, MAX_COARSE_NODES, sampleBiome, passable, extractSubgrid
+        )
         if cPath and (cExact or (not cellPath) or #cPath > 2) then
             cellPath = cPath
             reachedExact = cExact
@@ -1372,7 +1549,7 @@ end
 
 -- Public API for diagnostics, other mods, and live autotest verification
 local SmartNavigator = {
-    version = "1.0.0",
+    version = "1.1.0",
     computeShortestDetour = computeShortestDetour,
     worldToCell = worldToCell,
     cellToWorld = cellToWorld,
@@ -1395,6 +1572,7 @@ local SmartNavigator = {
             waypointCount = navState.waypoints and #navState.waypoints or 0,
             mode = navState.mode,
             finalDest = navState.finalDest,
+            nativePlugin = (nativeAccel ~= nil),
         }
     end,
 }
@@ -1404,5 +1582,5 @@ if ModAPI and type(ModAPI.registerModule) == "function" then
     pcall(ModAPI.registerModule, "smart_navigator.api", SmartNavigator)
 end
 
-logInfo("initialized v1.0.0 (cross-platform shortest-detour pathfinding for all vehicles)")
+logInfo("initialized v1.1.0 (cross-platform shortest-detour pathfinding" .. (nativeAccel and ", Rust native accel ON)" or " for all vehicles)"))
 return SmartNavigator

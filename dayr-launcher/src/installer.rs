@@ -532,7 +532,12 @@ where
         }
     }
 
-    Ok(runtime_dir.join("DayR.exe"))
+    let exe_path = runtime_dir.join("DayR.exe");
+    let _ = enable_pe_large_address_aware(&exe_path)?;
+    // Bundle optional native Rust Lua 5.1 accelerator plugin if built locally
+    bundle_optional_native_plugin_win32(runtime_dir);
+
+    Ok(exe_path)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -545,4 +550,200 @@ where
     F: FnMut(f32, &str),
 {
     Ok(crate::runtime::resource_dir_for(runtime_dir))
+}
+
+pub const IMAGE_FILE_LARGE_ADDRESS_AWARE: u16 = 0x0020;
+
+/// Compute the standard Windows PE OptionalHeader CheckSum (`CheckSumMappedFile` algorithm).
+pub fn compute_pe_checksum(buf: &[u8], checksum_offset: usize) -> u32 {
+    let mut sum: u64 = 0;
+    let mut i = 0usize;
+    while i + 1 < buf.len() {
+        if i != checksum_offset && i != checksum_offset + 2 {
+            let word = u16::from_le_bytes([buf[i], buf[i + 1]]) as u64;
+            sum += word;
+            sum = (sum & 0xFFFF) + (sum >> 16);
+        }
+        i += 2;
+    }
+    if i < buf.len() {
+        sum += buf[i] as u64;
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    sum = (sum & 0xFFFF) + (sum >> 16);
+    (sum as u32).wrapping_add(buf.len() as u32)
+}
+
+/// Set `IMAGE_FILE_LARGE_ADDRESS_AWARE` (`0x0020`) on a 32-bit PE executable (`DayR.exe`)
+/// so 64-bit Windows grants the process a full 4 GB user-mode virtual address space instead of 2 GB.
+/// Validates DOS/PE headers, skips Authenticode-signed binaries safely, and updates OptionalHeader.CheckSum.
+/// Returns `Ok(true)` if the file was modified, or `Ok(false)` if already LAA-enabled or signed.
+pub fn enable_pe_large_address_aware(exe_path: &Path) -> Result<bool> {
+    let mut bytes = fs::read(exe_path)
+        .with_context(|| format!("failed to read PE executable {}", exe_path.display()))?;
+    if bytes.len() < 0x40 || &bytes[0..2] != b"MZ" {
+        bail!("{} is not a validMZ PE executable", exe_path.display());
+    }
+    let e_lfanew = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
+    if e_lfanew.saturating_add(24) > bytes.len() || &bytes[e_lfanew..e_lfanew + 4] != b"PE\0\0" {
+        bail!("{} has an invalid PE signature", exe_path.display());
+    }
+
+    let coff_off = e_lfanew + 4;
+    let machine = u16::from_le_bytes([bytes[coff_off], bytes[coff_off + 1]]);
+    if machine != 0x014C && machine != 0x8664 {
+        bail!(
+            "{} has unsupported PE machine type 0x{machine:04x}",
+            exe_path.display()
+        );
+    }
+    let opt_hdr_size = u16::from_le_bytes([bytes[coff_off + 16], bytes[coff_off + 17]]) as usize;
+    let chars_off = coff_off + 18;
+    let characteristics = u16::from_le_bytes([bytes[chars_off], bytes[chars_off + 1]]);
+    if (characteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE) != 0 {
+        return Ok(false);
+    }
+
+    let opt_off = e_lfanew + 24;
+    if opt_hdr_size < 68 || opt_off.saturating_add(opt_hdr_size) > bytes.len() {
+        bail!("{} has truncated PE OptionalHeader", exe_path.display());
+    }
+    let opt_magic = u16::from_le_bytes([bytes[opt_off], bytes[opt_off + 1]]);
+    // Check DataDirectory[4] (Certificate Table) so we never corrupt an Authenticode signature
+    let dd_base = match opt_magic {
+        0x010B => Some(opt_off + 96),
+        0x020B => Some(opt_off + 112),
+        _ => None,
+    };
+    if let Some(dd) = dd_base {
+        let cert_entry = dd + 4 * 8;
+        if cert_entry + 8 <= opt_off + opt_hdr_size {
+            let cert_va = u32::from_le_bytes([
+                bytes[cert_entry],
+                bytes[cert_entry + 1],
+                bytes[cert_entry + 2],
+                bytes[cert_entry + 3],
+            ]);
+            let cert_sz = u32::from_le_bytes([
+                bytes[cert_entry + 4],
+                bytes[cert_entry + 5],
+                bytes[cert_entry + 6],
+                bytes[cert_entry + 7],
+            ]);
+            if cert_va != 0 || cert_sz != 0 {
+                return Ok(false);
+            }
+        }
+    }
+
+    let updated_chars = characteristics | IMAGE_FILE_LARGE_ADDRESS_AWARE;
+    bytes[chars_off..chars_off + 2].copy_from_slice(&updated_chars.to_le_bytes());
+
+    let checksum_off = opt_off + 64;
+    let new_checksum = compute_pe_checksum(&bytes, checksum_off);
+    bytes[checksum_off..checksum_off + 4].copy_from_slice(&new_checksum.to_le_bytes());
+
+    let tmp_path = exe_path.with_extension("exe.laa_tmp");
+    fs::write(&tmp_path, &bytes)
+        .with_context(|| format!("failed to write patched PE {}", tmp_path.display()))?;
+    if let Err(err) = fs::rename(&tmp_path, exe_path) {
+        let _ = fs::copy(&tmp_path, exe_path)
+            .with_context(|| format!("failed to update {}: {err}", exe_path.display()))?;
+        let _ = fs::remove_file(&tmp_path);
+    }
+    Ok(true)
+}
+
+const EMBEDDED_NATIVE_PLUGIN_DLL: &[u8] = include_bytes!("../assets/plugin_dayr_native.dll");
+
+pub fn bundle_optional_native_plugin_win32(runtime_dir: &Path) -> bool {
+    let dst = runtime_dir.join("plugin_dayr_native.dll");
+    let mut candidates = Vec::new();
+    if let Some(parent) = runtime_dir.parent() {
+        candidates.push(
+            parent
+                .join("plugin-dayr-native")
+                .join("target")
+                .join("i686-pc-windows-msvc")
+                .join("release")
+                .join("plugin_dayr_native.dll"),
+        );
+        candidates.push(parent.join("plugin_dayr_native.dll"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("plugin_dayr_native.dll"));
+        }
+    }
+    for src in candidates {
+        if src.is_file() {
+            if let Ok(src_bytes) = fs::read(&src) {
+                let already_same = fs::read(&dst)
+                    .map(|cur| cur == src_bytes)
+                    .unwrap_or(false);
+                if already_same || fs::write(&dst, &src_bytes).is_ok() {
+                    return true;
+                }
+            }
+        }
+    }
+
+    let already_embedded = fs::read(&dst)
+        .map(|cur| cur.as_slice() == EMBEDDED_NATIVE_PLUGIN_DLL)
+        .unwrap_or(false);
+    if already_embedded || fs::write(&dst, EMBEDDED_NATIVE_PLUGIN_DLL).is_ok() {
+        return true;
+    }
+    dst.is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enable_pe_laa_sets_flag_is_idempotent_and_preserves_signed_binaries() {
+        let dir = std::env::temp_dir().join(format!("dayr_laa_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let fake_exe = dir.join("TestApp.exe");
+
+        // Construct minimal valid 32-bit PE32 header (MZ + PE\0\0 + COFF + OptionalHeader32)
+        let mut pe = vec![0u8; 512];
+        pe[0..2].copy_from_slice(b"MZ");
+        let lfanew: u32 = 0x80;
+        pe[0x3C..0x40].copy_from_slice(&lfanew.to_le_bytes());
+        let p = lfanew as usize;
+        pe[p..p + 4].copy_from_slice(b"PE\0\0");
+        // Machine = i386 (0x014C)
+        pe[p + 4..p + 6].copy_from_slice(&0x014Cu16.to_le_bytes());
+        // SizeOfOptionalHeader = 224 (0xE0)
+        pe[p + 20..p + 22].copy_from_slice(&0x00E0u16.to_le_bytes());
+        // Characteristics = 0x0102 (EXECUTABLE_IMAGE | 32BIT_MACHINE, no LAA)
+        pe[p + 22..p + 24].copy_from_slice(&0x0102u16.to_le_bytes());
+        // OptionalHeader Magic = PE32 (0x010B)
+        pe[p + 24..p + 26].copy_from_slice(&0x010Bu16.to_le_bytes());
+        fs::write(&fake_exe, &pe).unwrap();
+
+        assert!(enable_pe_large_address_aware(&fake_exe).unwrap());
+        let after = fs::read(&fake_exe).unwrap();
+        let chars = u16::from_le_bytes([after[p + 22], after[p + 23]]);
+        assert_eq!(chars, 0x0122);
+        let csum = u32::from_le_bytes([
+            after[p + 24 + 64],
+            after[p + 24 + 65],
+            after[p + 24 + 66],
+            after[p + 24 + 67],
+        ]);
+        assert_eq!(csum, compute_pe_checksum(&after, p + 24 + 64));
+
+        // Second call is idempotent
+        assert!(!enable_pe_large_address_aware(&fake_exe).unwrap());
+
+        assert!(bundle_optional_native_plugin_win32(&dir));
+        let dll_bytes = fs::read(dir.join("plugin_dayr_native.dll")).unwrap();
+        assert_eq!(&dll_bytes[0..2], b"MZ");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

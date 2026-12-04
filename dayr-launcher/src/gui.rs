@@ -3627,13 +3627,6 @@ impl LauncherApp {
             return;
         }
 
-        let icon_paths: Vec<Option<PathBuf>> =
-            self.mods.iter().map(|m| m.icon_path.clone()).collect();
-        let thumbs: Vec<Option<TextureHandle>> = icon_paths
-            .iter()
-            .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
-            .collect();
-
         let layout = compute_split_pane_layout(ui.available_size());
         let mut list_toggle_idx: Option<usize> = None;
         let mut detail_toggle_idx: Option<usize> = None;
@@ -3647,13 +3640,19 @@ impl LauncherApp {
                 ui.label(RichText::new(t.mods_discovered).size(12.5).strong().color(SAND_BASE));
                 ui.add_space(8.0);
                 let list_h = ui.available_height().max(120.0);
+                let total_rows = app.mods.len();
                 egui::ScrollArea::vertical()
                     .id_salt("mods_list_scroll")
                     .max_height(list_h)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show_rows(ui, 72.0, total_rows, |ui, row_range| {
                         let card_w = (ui.available_width() - 12.0).max(180.0);
-                        for (idx, m) in app.mods.iter().enumerate() {
+                        for idx in row_range {
+                            let icon_path = app.mods[idx].icon_path.clone();
+                            let row_thumb = icon_path
+                                .as_deref()
+                                .and_then(|p| app.get_or_load_local_thumb(ctx, p));
+                            let m = &app.mods[idx];
                             let selected = app.selected_mod_idx == Some(idx);
                             let kind_tag = match m.kind {
                                 ModKind::FolderLua => "LUA",
@@ -3678,7 +3677,7 @@ impl LauncherApp {
                             let action = render_mod_list_card(
                                 ui,
                                 card_w,
-                                thumbs.get(idx).and_then(|o| o.as_ref()),
+                                row_thumb.as_ref(),
                                 &m.name,
                                 &meta_line,
                                 Some(badge),
@@ -3708,8 +3707,12 @@ impl LauncherApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if let Some(sel_idx) = app.selected_mod_idx {
+                            let sel_icon_path = app.mods.get(sel_idx).and_then(|m| m.icon_path.clone());
+                            let sel_thumb_owned = sel_icon_path
+                                .as_deref()
+                                .and_then(|p| app.get_or_load_local_thumb(ctx, p));
                             if let Some(m) = app.mods.get(sel_idx) {
-                                let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
+                                let sel_thumb = sel_thumb_owned.as_ref();
                                 egui::Frame::new()
                                     .fill(Color32::from_rgb(16, 19, 24))
                                     .stroke(Stroke::new(1.0, BORDER_STEEL))
@@ -4292,13 +4295,6 @@ impl LauncherApp {
             return;
         }
 
-        let icon_paths: Vec<Option<PathBuf>> =
-            self.dev_mods.iter().map(|m| m.icon_path.clone()).collect();
-        let thumbs: Vec<Option<TextureHandle>> = icon_paths
-            .iter()
-            .map(|opt| opt.as_deref().and_then(|p| self.get_or_load_local_thumb(ctx, p)))
-            .collect();
-
         let layout = compute_split_pane_layout(ui.available_size());
         let mut load_idx: Option<usize> = None;
 
@@ -4308,19 +4304,25 @@ impl LauncherApp {
             self,
             |app, ui| {
                 let list_h = ui.available_height().max(120.0);
+                let total_rows = app.dev_mods.len();
                 egui::ScrollArea::vertical()
                     .id_salt("dev_mods_list_scroll")
                     .max_height(list_h)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show_rows(ui, 72.0, total_rows, |ui, row_range| {
                         let card_w = (ui.available_width() - 12.0).max(180.0);
-                        for (idx, m) in app.dev_mods.iter().enumerate() {
+                        for idx in row_range {
+                            let icon_path = app.dev_mods[idx].icon_path.clone();
+                            let row_thumb = icon_path
+                                .as_deref()
+                                .and_then(|p| app.get_or_load_local_thumb(ctx, p));
+                            let m = &app.dev_mods[idx];
                             let selected = app.selected_dev_mod_idx == Some(idx);
                             let meta_line = format!("{}  ·  v{}", m.id, m.version);
                             if render_mod_list_card(
                                 ui,
                                 card_w,
-                                thumbs.get(idx).and_then(|o| o.as_ref()),
+                                row_thumb.as_ref(),
                                 &m.name,
                                 &meta_line,
                                 None,
@@ -4343,8 +4345,12 @@ impl LauncherApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if let Some(sel_idx) = app.selected_dev_mod_idx {
+                            let sel_icon_path = app.dev_mods.get(sel_idx).and_then(|m| m.icon_path.clone());
+                            let sel_thumb_owned = sel_icon_path
+                                .as_deref()
+                                .and_then(|p| app.get_or_load_local_thumb(ctx, p));
                             if let Some(m) = app.dev_mods.get(sel_idx) {
-                                let sel_thumb = thumbs.get(sel_idx).and_then(|o| o.as_ref());
+                                let sel_thumb = sel_thumb_owned.as_ref();
                                 egui::Frame::new()
                                     .fill(Color32::from_rgb(16, 19, 24))
                                     .stroke(Stroke::new(1.0, BORDER_STEEL))

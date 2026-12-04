@@ -1,0 +1,16 @@
+[package]
+name = "plugin_dayr_native"
+version = "1.0.0"
+edition = "2021"
+description = "Native Solar2D Lua 5.1 accelerator plugin (RLE biome decoder & octile A* pathfinder) for Day R Survival (Win32 i686 + Android NDK)"
+
+[lib]
+name = "plugin_dayr_native"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

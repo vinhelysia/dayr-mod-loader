@@ -10,6 +10,8 @@
 *.exe
 *.dll
 *.so
+!dayr-launcher/assets/**
+!android-mod-manager/app/src/main/assets/modloader_bin/**
 *.log
 *.zip
 

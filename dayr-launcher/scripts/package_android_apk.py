@@ -118,15 +118,18 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
         "com.android.vending.splits",
         "com.android.vending.derived.apk.id",
     }
+    strip_provider_names = {
+        "com.google.android.gms.games.provider.PlayGamesInitProvider",
+    }
 
     while pos + 8 <= len(axml):
         ctype, hsz, csz = struct.unpack_from("<HHI", axml, pos)
         chunk = axml[pos : pos + csz]
 
         if skip_next_end_metadata:
-            assert ctype == 0x0103, f"Expected END_ELEMENT after stripped meta-data, got 0x{ctype:04x}"
+            assert ctype == 0x0103, f"Expected END_ELEMENT after stripped element, got 0x{ctype:04x}"
             _, tag_idx = struct.unpack_from("<II", chunk, 16)
-            assert strings[tag_idx] == "meta-data"
+            assert strings[tag_idx] in ("meta-data", "provider")
             skip_next_end_metadata = False
             pos += csz
             continue
@@ -165,13 +168,16 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
                 struct.pack_into("<I", new_chunk, 4, len(new_chunk))
                 struct.pack_into("<H", new_chunk, 28, kept_cnt)
                 out.extend(new_chunk)
-            elif tag == "meta-data":
+            elif tag in ("meta-data", "provider"):
                 drop = False
+                target_names = strip_metadata_names if tag == "meta-data" else strip_provider_names
                 for i in range(attr_cnt):
                     ao = 16 + attr_start + i * attr_sz
                     _, aname_idx, _, _, _, atype, adata = struct.unpack_from("<IIIHBBI", chunk, ao)
-                    if strings[aname_idx] == "name" and atype == 3 and strings[adata] in strip_metadata_names:
-                        drop = True
+                    if strings[aname_idx] == "name" and atype == 3 and strings[adata] in target_names:
+                        next_off = pos + csz
+                        if next_off + 8 <= len(axml) and struct.unpack_from("<H", axml, next_off)[0] == 0x0103:
+                            drop = True
                         break
                 if drop:
                     skip_next_end_metadata = True
@@ -464,14 +470,35 @@ def detect_pairip_in_apk(zf: zipfile.ZipFile) -> str | None:
     return None
 
 
+def collect_native_plugin_libs(native_libs_dir: Path | None) -> dict[str, bytes]:
+    roots: list[Path] = []
+    if native_libs_dir is not None:
+        roots.append(native_libs_dir)
+    default_root = Path(__file__).resolve().parent.parent / "assets" / "android_native"
+    roots.append(default_root)
+    for root in roots:
+        if not root.is_dir():
+            continue
+        out: dict[str, bytes] = {}
+        for abi in ("arm64-v8a", "armeabi-v7a"):
+            so_file = root / abi / "libplugin.dayr_native.so"
+            if so_file.is_file():
+                out[abi] = so_file.read_bytes()
+        if out:
+            return out
+    return {}
+
+
 def build_unsigned_apk(
     source_path: Path,
     patched_car: bytes,
     mods_dir: Path | None,
     out_unsigned_apk: Path,
+    native_libs_dir: Path | None = None,
 ) -> int:
     mod_entries = collect_mod_entries(mods_dir)
     mod_names = {arc for arc, _ in mod_entries}
+    native_plugins = collect_native_plugin_libs(native_libs_dir)
     seen_names: set[str] = set()
 
     with zipfile.ZipFile(source_path, "r") as zsrc:
@@ -576,6 +603,17 @@ def build_unsigned_apk(
                             zi = zipfile.ZipInfo(arc_name, date_time=(2026, 1, 1, 0, 0, 0))
                             zi.compress_type = zipfile.ZIP_STORED
                             zout.writestr(zi, raw_bytes, compress_type=zipfile.ZIP_STORED)
+
+                        for abi, so_bytes in native_plugins.items():
+                            arc_so = f"lib/{abi}/libplugin.dayr_native.so"
+                            if (
+                                f"lib/{abi}/libcorona.so" in seen_names
+                                or f"lib/{abi}/liblua.so" in seen_names
+                            ) and arc_so not in seen_names:
+                                seen_names.add(arc_so)
+                                zi = zipfile.ZipInfo(arc_so, date_time=(2026, 1, 1, 0, 0, 0))
+                                zi.compress_type = zipfile.ZIP_STORED
+                                zout.writestr(zi, so_bytes, compress_type=zipfile.ZIP_STORED)
             finally:
                 for sz in split_zips:
                     sz.close()
@@ -593,6 +631,7 @@ def build_unsigned_apk(
                 for info in zsrc.infolist():
                     if info.is_dir() or is_sig_entry(info.filename) or info.filename in mod_names:
                         continue
+                    seen_names.add(info.filename)
                     data = patched_car if info.filename == "assets/resource.car" else zsrc.read(info.filename)
                     zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
                     zi.compress_type = info.compress_type
@@ -603,9 +642,21 @@ def build_unsigned_apk(
                         zout.writestr(zi, data, compress_type=zipfile.ZIP_STORED)
 
                 for arc_name, raw_bytes in mod_entries:
+                    seen_names.add(arc_name)
                     zi = zipfile.ZipInfo(arc_name, date_time=(2026, 1, 1, 0, 0, 0))
                     zi.compress_type = zipfile.ZIP_STORED
                     zout.writestr(zi, raw_bytes, compress_type=zipfile.ZIP_STORED)
+
+                for abi, so_bytes in native_plugins.items():
+                    arc_so = f"lib/{abi}/libplugin.dayr_native.so"
+                    if (
+                        f"lib/{abi}/libcorona.so" in seen_names
+                        or f"lib/{abi}/liblua.so" in seen_names
+                    ) and arc_so not in seen_names:
+                        seen_names.add(arc_so)
+                        zi = zipfile.ZipInfo(arc_so, date_time=(2026, 1, 1, 0, 0, 0))
+                        zi.compress_type = zipfile.ZIP_STORED
+                        zout.writestr(zi, so_bytes, compress_type=zipfile.ZIP_STORED)
 
     return len(mod_entries)
 
@@ -843,6 +894,7 @@ def main() -> None:
     parser.add_argument("--source", required=True, help="Official .xapk or .apk path")
     parser.add_argument("--car", required=True, help="Patched resource.car path")
     parser.add_argument("--mods-dir", default="", help="Optional mods directory")
+    parser.add_argument("--native-libs-dir", default="", help="Optional directory containing <abi>/libplugin.dayr_native.so")
     parser.add_argument("--keystore", required=True, help="Persistent PKCS#12 keystore path")
     parser.add_argument("--jarsigner", default="", help="Optional jarsigner executable path")
     parser.add_argument("--out", required=True, help="Output signed .apk path")
@@ -851,6 +903,7 @@ def main() -> None:
     source = Path(args.source)
     car_bytes = Path(args.car).read_bytes()
     mods_dir = Path(args.mods_dir) if args.mods_dir else None
+    native_libs_dir = Path(args.native_libs_dir) if args.native_libs_dir else None
     keystore = Path(args.keystore)
     out_apk = Path(args.out)
 
@@ -860,7 +913,7 @@ def main() -> None:
     tmp_dir = Path(tempfile.mkdtemp(prefix="dayr_android_"))
     try:
         tmp_apk = tmp_dir / "unsigned.apk"
-        bundled_mods = build_unsigned_apk(source, car_bytes, mods_dir, tmp_apk)
+        bundled_mods = build_unsigned_apk(source, car_bytes, mods_dir, tmp_apk, native_libs_dir)
         run_jarsigner(jarsigner_exe, keystore, tmp_apk)
         aligned = zipalign_apk(tmp_apk.read_bytes())
         signed_v2 = sign_apk_v2(aligned, key, cert_der)

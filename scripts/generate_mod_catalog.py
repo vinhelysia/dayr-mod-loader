@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -99,9 +100,27 @@ def build_catalog(mods_dir: Path) -> Dict[str, Any]:
     if not mods_dir.is_dir():
         return {"schema": 1, "repo": f"{REPO_OWNER}/{REPO_NAME}", "branch": REPO_BRANCH, "mods": []}
 
+    tracked_mod_roots: Optional[set[str]] = None
+    repo_root = mods_dir.parent
+    if (repo_root / ".git").exists():
+        res = subprocess.run(
+            ["git", "ls-files", "mods"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            tracked_mod_roots = set()
+            for ln in res.stdout.splitlines():
+                parts = ln.strip().replace("\\", "/").split("/")
+                if len(parts) >= 2 and parts[0] == "mods":
+                    tracked_mod_roots.add(parts[1])
+
     for child in sorted(mods_dir.iterdir(), key=lambda p: p.name):
         fname = child.name
         if fname in ("catalog.json", "mod_index.json", "README.md") or fname in SKIP_NAMES:
+            continue
+        if tracked_mod_roots is not None and fname not in tracked_mod_roots:
             continue
         if fname.endswith(".disabled") or fname.endswith(".zip"):
             continue

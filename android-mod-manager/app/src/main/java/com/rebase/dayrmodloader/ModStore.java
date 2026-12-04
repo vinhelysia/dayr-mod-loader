@@ -367,7 +367,7 @@ public final class ModStore {
             for (File f : assets) {
                 if (!f.isFile()) continue;
                 String lower = f.getName().toLowerCase(java.util.Locale.ROOT);
-                if (lower.endsWith(".png") && !lower.contains("battle")) {
+                if (lower.endsWith(".png") && !lower.contains("_battle")) {
                     return f.getAbsolutePath();
                 }
             }
@@ -427,9 +427,14 @@ public final class ModStore {
                     item.put("file", m.storageName);
                     modsArray.put(item);
 
+                    File jsonFile = new File(modsRoot, m.storageName);
                     JSONObject fItem = new JSONObject();
                     fItem.put("path", m.storageName);
                     fItem.put("url", "/file/" + m.storageName);
+                    if (jsonFile.isFile()) {
+                        fItem.put("size", jsonFile.length());
+                        fItem.put("mtime", jsonFile.lastModified());
+                    }
                     filesArray.put(fItem);
                 }
             }
@@ -461,6 +466,9 @@ public final class ModStore {
         }
         Arrays.sort(list, Comparator.comparing(File::getName));
         for (File f : list) {
+            if (f.getName().startsWith(".")) {
+                continue;
+            }
             String rel = relPrefix + "/" + f.getName();
             if (f.isDirectory()) {
                 collectRelativeFiles(f, rel, filesArray);
@@ -468,6 +476,8 @@ public final class ModStore {
                 JSONObject obj = new JSONObject();
                 obj.put("path", rel);
                 obj.put("url", "/file/" + rel);
+                obj.put("size", f.length());
+                obj.put("mtime", f.lastModified());
                 filesArray.put(obj);
             }
         }

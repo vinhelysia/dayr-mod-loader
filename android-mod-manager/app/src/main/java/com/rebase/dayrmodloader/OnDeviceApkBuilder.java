@@ -102,6 +102,22 @@ public final class OnDeviceApkBuilder {
             ApkSignerV2.SigningMaterial signingMaterial,
             ProgressCallback cb
     ) throws Exception {
+        return buildFromApkList(baseApk, splitApks, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, null, workDir, outSignedApk, signingMaterial, cb);
+    }
+
+    public static BuildReport buildFromApkList(
+            File baseApk,
+            List<File> splitApks,
+            byte[] modloaderLu,
+            byte[] mainNoGpgsLu,
+            boolean infiniteCaps,
+            boolean unlockPremium,
+            Map<String, byte[]> extraNativeLibs,
+            File workDir,
+            File outSignedApk,
+            ApkSignerV2.SigningMaterial signingMaterial,
+            ProgressCallback cb
+    ) throws Exception {
         if (!workDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
@@ -169,6 +185,21 @@ public final class OnDeviceApkBuilder {
                         writeApkEntriesFiltered(zSplits.get(idx), seen, zOut, workDir, null, null, null);
                     }
 
+                    if (extraNativeLibs != null) {
+                        for (Map.Entry<String, byte[]> ne : extraNativeLibs.entrySet()) {
+                            String abi = ne.getKey();
+                            byte[] soBytes = ne.getValue();
+                            if (abi == null || soBytes == null || soBytes.length == 0) continue;
+                            String targetEntry = "lib/" + abi + "/libplugin.dayr_native.so";
+                            boolean hasCoronaAbi = seen.contains("lib/" + abi + "/libcorona.so")
+                                    || seen.contains("lib/" + abi + "/liblua.so");
+                            if (hasCoronaAbi && !seen.contains(targetEntry)) {
+                                seen.add(targetEntry);
+                                zOut.writeEntryBytes(targetEntry, soBytes, true);
+                            }
+                        }
+                    }
+
                     zOut.writeEntryBytes("assets/mods/mod_index.json", emptyModIndex, true);
                 } finally {
                     for (ZipFile zs : zSplits) {
@@ -234,6 +265,22 @@ public final class OnDeviceApkBuilder {
             ApkSignerV2.SigningMaterial signingMaterial,
             ProgressCallback cb
     ) throws Exception {
+        return buildFromXapkOrApkFile(sourceFile, preferredAbis, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, null, workDir, outSignedApk, signingMaterial, cb);
+    }
+
+    public static BuildReport buildFromXapkOrApkFile(
+            File sourceFile,
+            String[] preferredAbis,
+            byte[] modloaderLu,
+            byte[] mainNoGpgsLu,
+            boolean infiniteCaps,
+            boolean unlockPremium,
+            Map<String, byte[]> extraNativeLibs,
+            File workDir,
+            File outSignedApk,
+            ApkSignerV2.SigningMaterial signingMaterial,
+            ProgressCallback cb
+    ) throws Exception {
         if (!workDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
@@ -252,7 +299,7 @@ public final class OnDeviceApkBuilder {
                     }
                 }
                 if (baseEntryName == null) {
-                    return buildFromApkList(sourceFile, Collections.emptyList(), modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, workDir, outSignedApk, signingMaterial, cb);
+                    return buildFromApkList(sourceFile, Collections.emptyList(), modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, extraNativeLibs, workDir, outSignedApk, signingMaterial, cb);
                 }
 
                 // Extract base APK + matching splits from XAPK cleanly
@@ -285,7 +332,7 @@ public final class OnDeviceApkBuilder {
                 if (baseApk == null) {
                     throw new IOException(baseEntryName + " missing inside XAPK");
                 }
-                return buildFromApkList(baseApk, splits, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, workDir, outSignedApk, signingMaterial, cb);
+                return buildFromApkList(baseApk, splits, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, extraNativeLibs, workDir, outSignedApk, signingMaterial, cb);
             }
         } finally {
             deleteRecursively(stage);
@@ -550,6 +597,9 @@ public final class OnDeviceApkBuilder {
                 "com.android.vending.splits",
                 "com.android.vending.derived.apk.id"
         ));
+        Set<String> stripProviderNames = new HashSet<>(Collections.singletonList(
+                "com.google.android.gms.games.provider.PlayGamesInitProvider"
+        ));
 
         while (pos + 8 <= axml.length) {
             int ctype = bb.getShort(pos) & 0xFFFF;
@@ -575,16 +625,20 @@ public final class OnDeviceApkBuilder {
                 int attrCnt = bb.getShort(pos + 28) & 0xFFFF;
                 String tag = origStrings.get(nameIdx);
 
-                if ("meta-data".equals(tag)) {
+                if ("meta-data".equals(tag) || "provider".equals(tag)) {
                     boolean drop = false;
+                    Set<String> targetSet = "meta-data".equals(tag) ? stripMetaNames : stripProviderNames;
                     for (int i = 0; i < attrCnt; i++) {
                         int ao = pos + 16 + attrStart + i * attrSz;
                         int anameIdx = bb.getInt(ao + 4);
                         int atype = (bb.get(ao + 15) & 0xFF);
                         int adata = bb.getInt(ao + 16);
                         if ("name".equals(origStrings.get(anameIdx)) && atype == 3 && adata >= 0 && adata < origStrings.size()
-                                && stripMetaNames.contains(origStrings.get(adata))) {
-                            drop = true;
+                                && targetSet.contains(origStrings.get(adata))) {
+                            int nextOff = pos + csz;
+                            if (nextOff + 8 <= axml.length && (bb.getShort(nextOff) & 0xFFFF) == 0x0103) {
+                                drop = true;
+                            }
                             break;
                         }
                     }

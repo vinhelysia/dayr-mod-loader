@@ -13,6 +13,10 @@ use crate::patches::{apply_patches, PatchConfig, PatchTarget};
 use crate::updater::{detect_version_from_car, GameVersionInfo};
 
 const PACKAGE_ANDROID_APK_PY: &str = include_str!("../scripts/package_android_apk.py");
+const ANDROID_NATIVE_ARM64_SO: &[u8] =
+    include_bytes!("../assets/android_native/arm64-v8a/libplugin.dayr_native.so");
+const ANDROID_NATIVE_ARMV7_SO: &[u8] =
+    include_bytes!("../assets/android_native/armeabi-v7a/libplugin.dayr_native.so");
 
 pub struct AndroidBuildReport {
     pub output_apk: PathBuf,
@@ -216,9 +220,19 @@ where
     let patched_car = car.serialize()?;
     let tmp_car = env::temp_dir().join(format!("dayr_android_car_{stamp}.car"));
     let tmp_py = env::temp_dir().join(format!("dayr_pkg_android_{stamp}.py"));
+    let tmp_native_dir = env::temp_dir().join(format!("dayr_android_native_{stamp}"));
 
     fs::write(&tmp_car, &patched_car)?;
     fs::write(&tmp_py, PACKAGE_ANDROID_APK_PY.as_bytes())?;
+    let _ = fs::remove_dir_all(&tmp_native_dir);
+    for (abi, so_bytes) in [
+        ("arm64-v8a", ANDROID_NATIVE_ARM64_SO),
+        ("armeabi-v7a", ANDROID_NATIVE_ARMV7_SO),
+    ] {
+        let abi_dir = tmp_native_dir.join(abi);
+        fs::create_dir_all(&abi_dir)?;
+        fs::write(abi_dir.join("libplugin.dayr_native.so"), so_bytes)?;
+    }
 
     let py = find_python().context(
         "Python interpreter not found on PATH (required for Android APK merge/align/v2-sign)",
@@ -231,6 +245,8 @@ where
         .arg(source)
         .arg("--car")
         .arg(&tmp_car)
+        .arg("--native-libs-dir")
+        .arg(&tmp_native_dir)
         .arg("--keystore")
         .arg(keystore)
         .arg("--out")
@@ -242,6 +258,7 @@ where
     let out = cmd.output();
     let _ = fs::remove_file(&tmp_car);
     let _ = fs::remove_file(&tmp_py);
+    let _ = fs::remove_dir_all(&tmp_native_dir);
     if let Some(stage) = empty_mods_stage {
         let _ = fs::remove_dir_all(&stage);
     }

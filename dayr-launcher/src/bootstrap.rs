@@ -473,7 +473,15 @@ local ModAPI = {
     _lastSyncHost = nil,
     _lastSyncPort = 47891,
     _assetMap = {},
+    _assetResolveCache = {},
     _assetOverlayInstalled = false,
+    _bytecodeCacheHits = 0,
+    _logBuffer = {},
+    _logPath = nil,
+    _logFlushScheduled = false,
+    _logHooksInstalled = false,
+    _lastBatchByMod = {},
+    _lastLocBatch = {},
     _lootCallbacks = {},
     _lootHookRegistered = false,
     _searchCompleteCallbacks = {},
@@ -494,24 +502,81 @@ local ModAPI = {
     _sandboxUiRegistered = false,
 }
 
-local function writeModLog(line)
-    local stamped = "[ModLoader] " .. tostring(line)
-    print(stamped)
-    ModAPI._diagLines[#ModAPI._diagLines + 1] = stamped
-    if #ModAPI._diagLines > 60 then
-        table.remove(ModAPI._diagLines, 1)
+local function resolveModLogPath()
+    if ModAPI._logPath ~= nil then
+        return ModAPI._logPath ~= false and ModAPI._logPath or nil
     end
     local f = io.open("dayr_modloader.log", "a")
-    if not f and system and system.pathForFile and system.DocumentsDirectory then
+    if f then
+        f:close()
+        ModAPI._logPath = "dayr_modloader.log"
+        return ModAPI._logPath
+    end
+    if system and system.pathForFile and system.DocumentsDirectory then
         local p = system.pathForFile("dayr_modloader.log", system.DocumentsDirectory)
         if p then
-            f = io.open(p, "a")
+            local df = io.open(p, "a")
+            if df then
+                df:close()
+                ModAPI._logPath = p
+                return p
+            end
         end
     end
-    if f then
-        f:write(stamped .. "\n")
-        f:flush()
-        f:close()
+    ModAPI._logPath = false
+    return nil
+end
+
+function ModAPI._flushLogs()
+    local buf = ModAPI._logBuffer
+    if not buf or #buf == 0 then
+        return
+    end
+    local p = resolveModLogPath()
+    if p then
+        local f = io.open(p, "a")
+        if f then
+            f:write(table.concat(buf, "\n") .. "\n")
+            f:flush()
+            f:close()
+        end
+    end
+    for i = #buf, 1, -1 do
+        buf[i] = nil
+    end
+end
+
+local function writeModLog(line, immediate)
+    local stamped = "[ModLoader] " .. tostring(line)
+    print(stamped)
+    local diag = ModAPI._diagLines
+    diag[#diag + 1] = stamped
+    if #diag > 60 then
+        table.remove(diag, 1)
+    end
+    local buf = ModAPI._logBuffer
+    buf[#buf + 1] = stamped
+    if not ModAPI._logHooksInstalled and Runtime and Runtime.addEventListener then
+        ModAPI._logHooksInstalled = true
+        Runtime:addEventListener("system", function(ev)
+            local t = ev and ev.type
+            if t == "applicationSuspend" or t == "applicationExit" then
+                ModAPI._flushLogs()
+            end
+        end)
+        Runtime:addEventListener("unhandledError", function()
+            ModAPI._flushLogs()
+            return false
+        end)
+    end
+    if immediate or #buf >= 48 then
+        ModAPI._flushLogs()
+    elseif not ModAPI._logFlushScheduled and timer and type(timer.performWithDelay) == "function" then
+        ModAPI._logFlushScheduled = true
+        timer.performWithDelay(500, function()
+            ModAPI._logFlushScheduled = false
+            ModAPI._flushLogs()
+        end)
     end
 end
 
@@ -555,237 +620,410 @@ local function deepMerge(dst, patch)
     end
 end
 
-function ModAPI.onModule(modName, fn)
-    if type(modName) ~= "string" or type(fn) ~= "function" then
-        return
-    end
-    local hooks = ModAPI._moduleHooks[modName]
-    if not hooks then
-        hooks = {}
-        ModAPI._moduleHooks[modName] = hooks
-    end
-    hooks[#hooks + 1] = fn
-end
+do
+    local objIdCache = setmetatable({}, { __mode = "k" })
+    local locIndexCache = setmetatable({}, { __mode = "k" })
 
-function ModAPI.appendList(modName, entries)
-    if type(entries) ~= "table" or #entries == 0 then
-        return
+    local function registerRawHook(modName, fn)
+        local hooks = ModAPI._moduleHooks[modName]
+        if not hooks then
+            hooks = {}
+            ModAPI._moduleHooks[modName] = hooks
+        end
+        hooks[#hooks + 1] = fn
     end
-    ModAPI.onModule(modName, function(tbl)
-        if type(tbl) ~= "table" then
-            return tbl
-        end
-        for _, item in ipairs(entries) do
-            tbl[#tbl + 1] = item
-        end
-        return tbl
-    end)
-end
 
-function ModAPI.appendUniqueById(modName, entries)
-    if type(modName) ~= "string" or type(entries) ~= "table" then
-        return
-    end
-    local listToAdd = entries
-    if entries.id ~= nil and entries[1] == nil then
-        listToAdd = { entries }
-    end
-    if #listToAdd == 0 then
-        return
-    end
-    ModAPI.onModule(modName, function(tbl)
-        if type(tbl) ~= "table" then
-            return tbl
+    function ModAPI.onModule(modName, fn)
+        if type(modName) ~= "string" or type(fn) ~= "function" then
+            return
         end
-        local exists = {}
-        for _, item in ipairs(tbl) do
-            if type(item) == "table" and item.id ~= nil then
-                exists[item.id] = true
-            end
-        end
-        for _, entry in ipairs(listToAdd) do
-            if type(entry) == "table" then
-                if entry.id == nil or not exists[entry.id] then
-                    tbl[#tbl + 1] = entry
-                    if entry.id ~= nil then
-                        exists[entry.id] = true
+        ModAPI._lastBatchByMod[modName] = nil
+        ModAPI._lastLocBatch[modName] = nil
+        registerRawHook(modName, fn)
+    end
+
+    local function getOrUpdateObjIdMap(tbl)
+        local cached = objIdCache[tbl]
+        local n = #tbl
+        if not cached then
+            local byId = {}
+            for i = 1, n do
+                local item = tbl[i]
+                if type(item) == "table" and item.id ~= nil then
+                    local list = byId[item.id]
+                    if list then
+                        list[#list + 1] = item
+                    else
+                        byId[item.id] = { item }
                     end
                 end
             end
-        end
-        return tbl
-    end)
-end
-
-function ModAPI.patchById(modName, targetId, patchTbl)
-    if type(targetId) ~= "string" or type(patchTbl) ~= "table" then
-        return
-    end
-    ModAPI.onModule(modName, function(tbl)
-        if type(tbl) ~= "table" then
-            return tbl
-        end
-        for _, entry in ipairs(tbl) do
-            if type(entry) == "table" and entry.id == targetId then
-                deepMerge(entry, patchTbl)
-            end
-        end
-        return tbl
-    end)
-end
-
--- ============================================================================
--- Localization (v3: supports Day R array-of-pairs AND hash maps + _G.strings)
--- ============================================================================
-local STANDARD_LOCALE_FALLBACKS = {
-    "en", "br", "ch", "ch_tr", "de", "es", "fr", "id", "it", "ja", "ko",
-}
-
-local function normalizeStringPairs(mapOrPairs)
-    local out = {}
-    if type(mapOrPairs) ~= "table" then
-        return out
-    end
-    if #mapOrPairs > 0 and type(mapOrPairs[1]) == "table" then
-        for _, pair in ipairs(mapOrPairs) do
-            if type(pair) == "table" and type(pair[1]) == "string" then
-                out[#out + 1] = { pair[1], tostring(pair[2] or "") }
-            end
-        end
-    else
-        local keys = {}
-        for k, _ in pairs(mapOrPairs) do
-            if type(k) == "string" then
-                keys[#keys + 1] = k
-            end
-        end
-        table.sort(keys)
-        for _, k in ipairs(keys) do
-            out[#out + 1] = { k, tostring(mapOrPairs[k] or "") }
-        end
-    end
-    return out
-end
-
-local function applyLocalizationTable(tbl, pairsList)
-    if type(tbl) ~= "table" then
-        return tbl
-    end
-    local firstKey = next(tbl)
-    if #tbl > 0 or firstKey == nil then
-        local indexByKey = {}
-        for i, item in ipairs(tbl) do
-            if type(item) == "table" and type(item[1]) == "string" then
-                indexByKey[item[1]] = i
-            end
-        end
-        for _, pair in ipairs(pairsList) do
-            local idx = indexByKey[pair[1]]
-            if idx then
-                tbl[idx][2] = pair[2]
-            else
-                tbl[#tbl + 1] = { pair[1], pair[2] }
-                indexByKey[pair[1]] = #tbl
-            end
-        end
-    else
-        for _, pair in ipairs(pairsList) do
-            tbl[pair[1]] = pair[2]
-        end
-    end
-    return tbl
-end
-
-local function recordBootStrings(pairsList)
-    for _, pair in ipairs(pairsList) do
-        local fullKey = pair[1]
-        local val = pair[2]
-        local dot = string.find(fullKey, ".", 1, true)
-        if dot and dot > 1 and dot < #fullKey then
-            local id = string.sub(fullKey, 1, dot - 1)
-            local field = string.sub(fullKey, dot + 1)
-            ModAPI._bootStrings[id] = ModAPI._bootStrings[id] or {}
-            if ModAPI._bootStrings[id][field] == nil then
-                ModAPI._bootStrings[id][field] = val
-            end
-        end
-    end
-end
-
-local function applyBootStringsToGlobal()
-    if type(_G.strings) ~= "table" then
-        return
-    end
-    for id, fields in pairs(ModAPI._bootStrings) do
-        local existing = _G.strings[id]
-        if type(existing) == "table" then
-            for field, val in pairs(fields) do
-                if existing[field] == nil then
-                    existing[field] = val
+            cached = { byId = byId, scannedLen = n }
+            objIdCache[tbl] = cached
+        elseif n > cached.scannedLen then
+            local byId = cached.byId
+            for i = cached.scannedLen + 1, n do
+                local item = tbl[i]
+                if type(item) == "table" and item.id ~= nil then
+                    local list = byId[item.id]
+                    if list then
+                        list[#list + 1] = item
+                    else
+                        byId[item.id] = { item }
+                    end
                 end
             end
-        elseif existing == nil then
-            local copy = {}
-            for field, val in pairs(fields) do
-                copy[field] = val
-            end
-            _G.strings[id] = copy
+            cached.scannedLen = n
         end
-    end
-end
-
-function ModAPI.addStrings(lang, mapOrPairs)
-    local pairsList = normalizeStringPairs(mapOrPairs)
-    if #pairsList == 0 then
-        return
-    end
-    local code = tostring(lang or "en")
-    if code == "en" or code == "en_v2" then
-        recordBootStrings(pairsList)
+        return cached
     end
 
-    local targets = {}
-    if code == "ru" then
-        targets = { "lib.localization.ru_v2", "lib.localization.ru" }
-    elseif string.sub(code, -3) == "_v2" then
-        targets = { "lib.localization." .. code }
-    else
-        targets = { "lib.localization." .. code, "lib.localization." .. code .. "_v2" }
-    end
-
-    for _, target in ipairs(targets) do
-        ModAPI.onModule(target, function(tbl)
-            applyLocalizationTable(tbl, pairsList)
-            if type(_G.strings) == "table" then
-                applyBootStringsToGlobal()
+    local function ensureModuleBatch(modName)
+        local batch = ModAPI._lastBatchByMod[modName]
+        if batch then
+            return batch
+        end
+        batch = { ops = {} }
+        ModAPI._lastBatchByMod[modName] = batch
+        registerRawHook(modName, function(tbl)
+            if type(tbl) ~= "table" then
+                return tbl
+            end
+            local cached = nil
+            local ops = batch.ops
+            for i = 1, #ops do
+                local op = ops[i]
+                local kind = op[1]
+                if kind == 1 then
+                    -- appendList
+                    local entries = op[2]
+                    for j = 1, #entries do
+                        local item = entries[j]
+                        local newIdx = #tbl + 1
+                        tbl[newIdx] = item
+                        if cached and type(item) == "table" and item.id ~= nil then
+                            local list = cached.byId[item.id]
+                            if list then
+                                list[#list + 1] = item
+                            else
+                                cached.byId[item.id] = { item }
+                            end
+                            cached.scannedLen = newIdx
+                        end
+                    end
+                elseif kind == 2 then
+                    -- appendUniqueById
+                    if not cached then
+                        cached = getOrUpdateObjIdMap(tbl)
+                    elseif #tbl > cached.scannedLen then
+                        cached = getOrUpdateObjIdMap(tbl)
+                    end
+                    local byId = cached.byId
+                    local entries = op[2]
+                    for j = 1, #entries do
+                        local entry = entries[j]
+                        if type(entry) == "table" then
+                            local eid = entry.id
+                            if eid == nil then
+                                local newIdx = #tbl + 1
+                                tbl[newIdx] = entry
+                                cached.scannedLen = newIdx
+                            elseif not byId[eid] then
+                                local newIdx = #tbl + 1
+                                tbl[newIdx] = entry
+                                byId[eid] = { entry }
+                                cached.scannedLen = newIdx
+                            end
+                        end
+                    end
+                elseif kind == 3 then
+                    -- patchById
+                    if not cached then
+                        cached = getOrUpdateObjIdMap(tbl)
+                    elseif #tbl > cached.scannedLen then
+                        cached = getOrUpdateObjIdMap(tbl)
+                    end
+                    local matches = cached.byId[op[2]]
+                    if matches then
+                        local patchTbl = op[3]
+                        for j = 1, #matches do
+                            deepMerge(matches[j], patchTbl)
+                        end
+                    end
+                end
             end
             return tbl
         end)
+        return batch
     end
-end
 
-function ModAPI.addLocalization(langMapOrList, fallbackPairs)
-    if type(langMapOrList) ~= "table" then
-        return
-    end
-    if langMapOrList[1] ~= nil then
-        for _, code in ipairs(langMapOrList) do
-            ModAPI.addStrings(code, fallbackPairs)
+    function ModAPI.appendList(modName, entries)
+        if type(modName) ~= "string" or type(entries) ~= "table" or #entries == 0 then
+            return
         end
-        return
+        local batch = ensureModuleBatch(modName)
+        batch.ops[#batch.ops + 1] = { 1, entries }
     end
-    for code, tbl in pairs(langMapOrList) do
-        ModAPI.addStrings(code, tbl)
+
+    function ModAPI.appendUniqueById(modName, entries)
+        if type(modName) ~= "string" or type(entries) ~= "table" then
+            return
+        end
+        local listToAdd = entries
+        if entries.id ~= nil and entries[1] == nil then
+            listToAdd = { entries }
+        end
+        if #listToAdd == 0 then
+            return
+        end
+        local batch = ensureModuleBatch(modName)
+        batch.ops[#batch.ops + 1] = { 2, listToAdd }
     end
-    local enFallback = langMapOrList.en or langMapOrList.en_v2
-    if enFallback ~= nil then
-        for _, code in ipairs(STANDARD_LOCALE_FALLBACKS) do
-            if langMapOrList[code] == nil and langMapOrList[code .. "_v2"] == nil then
-                ModAPI.addStrings(code, enFallback)
+
+    function ModAPI.patchById(modName, targetId, patchTbl)
+        if type(modName) ~= "string" or type(targetId) ~= "string" or type(patchTbl) ~= "table" then
+            return
+        end
+        local batch = ensureModuleBatch(modName)
+        batch.ops[#batch.ops + 1] = { 3, targetId, patchTbl }
+    end
+
+    -- ============================================================================
+    -- Localization (v4 coalesced single-pass index + _G.strings)
+    -- ============================================================================
+    local STANDARD_LOCALE_FALLBACKS = {
+        "en", "br", "ch", "ch_tr", "de", "es", "fr", "id", "it", "ja", "ko",
+    }
+
+    local function normalizeStringPairs(mapOrPairs)
+        local out = {}
+        if type(mapOrPairs) ~= "table" then
+            return out
+        end
+        if #mapOrPairs > 0 and type(mapOrPairs[1]) == "table" then
+            for i = 1, #mapOrPairs do
+                local pair = mapOrPairs[i]
+                if type(pair) == "table" and type(pair[1]) == "string" then
+                    out[#out + 1] = { pair[1], tostring(pair[2] or "") }
+                end
+            end
+        else
+            local keys = {}
+            for k, _ in pairs(mapOrPairs) do
+                if type(k) == "string" then
+                    keys[#keys + 1] = k
+                end
+            end
+            table.sort(keys)
+            for i = 1, #keys do
+                local k = keys[i]
+                out[#out + 1] = { k, tostring(mapOrPairs[k] or "") }
             end
         end
-        if langMapOrList.ru == nil and langMapOrList.ru_v2 == nil then
-            ModAPI.addStrings("ru_v2", enFallback)
+        return out
+    end
+
+    local function applyLocalizationTable(tbl, pairsList)
+        if type(tbl) ~= "table" or #pairsList == 0 then
+            return tbl
+        end
+        local n = #tbl
+        local firstKey = (n == 0) and next(tbl) or nil
+        if n > 0 or firstKey == nil then
+            local cached = locIndexCache[tbl]
+            local indexByKey
+            if not cached then
+                indexByKey = {}
+                for i = 1, n do
+                    local item = tbl[i]
+                    if type(item) == "table" and type(item[1]) == "string" then
+                        indexByKey[item[1]] = i
+                    end
+                end
+                cached = { index = indexByKey, scannedLen = n }
+                locIndexCache[tbl] = cached
+            else
+                indexByKey = cached.index
+                if n > cached.scannedLen then
+                    for i = cached.scannedLen + 1, n do
+                        local item = tbl[i]
+                        if type(item) == "table" and type(item[1]) == "string" then
+                            indexByKey[item[1]] = i
+                        end
+                    end
+                    cached.scannedLen = n
+                end
+            end
+            for i = 1, #pairsList do
+                local pair = pairsList[i]
+                local k = pair[1]
+                local idx = indexByKey[k]
+                if idx then
+                    tbl[idx][2] = pair[2]
+                else
+                    local newIdx = #tbl + 1
+                    tbl[newIdx] = { k, pair[2] }
+                    indexByKey[k] = newIdx
+                    cached.scannedLen = newIdx
+                end
+            end
+        else
+            for i = 1, #pairsList do
+                local pair = pairsList[i]
+                tbl[pair[1]] = pair[2]
+            end
+        end
+        return tbl
+    end
+
+    local function applyPairsToGlobalStrings(pairsList)
+        local gs = _G.strings
+        if type(gs) ~= "table" then
+            return
+        end
+        for i = 1, #pairsList do
+            local pair = pairsList[i]
+            local fullKey = pair[1]
+            local dot = string.find(fullKey, ".", 1, true)
+            if dot and dot > 1 and dot < #fullKey then
+                local id = string.sub(fullKey, 1, dot - 1)
+                local field = string.sub(fullKey, dot + 1)
+                local existing = gs[id]
+                if type(existing) == "table" then
+                    if existing[field] == nil then
+                        existing[field] = pair[2]
+                    end
+                elseif existing == nil then
+                    gs[id] = { [field] = pair[2] }
+                end
+            end
+        end
+    end
+
+    local function recordBootStrings(pairsList)
+        for i = 1, #pairsList do
+            local pair = pairsList[i]
+            local fullKey = pair[1]
+            local val = pair[2]
+            local dot = string.find(fullKey, ".", 1, true)
+            if dot and dot > 1 and dot < #fullKey then
+                local id = string.sub(fullKey, 1, dot - 1)
+                local field = string.sub(fullKey, dot + 1)
+                local entry = ModAPI._bootStrings[id]
+                if not entry then
+                    entry = {}
+                    ModAPI._bootStrings[id] = entry
+                end
+                if entry[field] == nil then
+                    entry[field] = val
+                end
+            end
+        end
+        if type(_G.strings) == "table" then
+            applyPairsToGlobalStrings(pairsList)
+        end
+    end
+
+    function ModAPI._applyBootStringsToGlobal()
+        local gs = _G.strings
+        if type(gs) ~= "table" then
+            return
+        end
+        for id, fields in pairs(ModAPI._bootStrings) do
+            local existing = gs[id]
+            if type(existing) == "table" then
+                for field, val in pairs(fields) do
+                    if existing[field] == nil then
+                        existing[field] = val
+                    end
+                end
+            elseif existing == nil then
+                local copy = {}
+                for field, val in pairs(fields) do
+                    copy[field] = val
+                end
+                gs[id] = copy
+            end
+        end
+    end
+
+    local function enqueueLocalePairs(target, pairsList)
+        local batch = ModAPI._lastLocBatch[target]
+        if not batch then
+            batch = {}
+            ModAPI._lastLocBatch[target] = batch
+            registerRawHook(target, function(tbl)
+                applyLocalizationTable(tbl, batch)
+                if type(_G.strings) == "table" then
+                    applyPairsToGlobalStrings(batch)
+                end
+                return tbl
+            end)
+        end
+        local offset = #batch
+        for i = 1, #pairsList do
+            batch[offset + i] = pairsList[i]
+        end
+    end
+
+    local function addNormalizedStrings(code, pairsList)
+        if #pairsList == 0 then
+            return
+        end
+        if code == "en" or code == "en_v2" then
+            recordBootStrings(pairsList)
+        end
+        if code == "ru" then
+            enqueueLocalePairs("lib.localization.ru_v2", pairsList)
+            enqueueLocalePairs("lib.localization.ru", pairsList)
+        elseif string.sub(code, -3) == "_v2" then
+            enqueueLocalePairs("lib.localization." .. code, pairsList)
+        else
+            enqueueLocalePairs("lib.localization." .. code, pairsList)
+            enqueueLocalePairs("lib.localization." .. code .. "_v2", pairsList)
+        end
+    end
+
+    function ModAPI.addStrings(lang, mapOrPairs)
+        local pairsList = normalizeStringPairs(mapOrPairs)
+        if #pairsList == 0 then
+            return
+        end
+        addNormalizedStrings(tostring(lang or "en"), pairsList)
+    end
+
+    function ModAPI.addLocalization(langMapOrList, fallbackPairs)
+        if type(langMapOrList) ~= "table" then
+            return
+        end
+        if langMapOrList[1] ~= nil then
+            local normPairs = normalizeStringPairs(fallbackPairs)
+            if #normPairs == 0 then
+                return
+            end
+            for i = 1, #langMapOrList do
+                addNormalizedStrings(tostring(langMapOrList[i] or "en"), normPairs)
+            end
+            return
+        end
+        local normalizedByCode = {}
+        for code, tbl in pairs(langMapOrList) do
+            local codeStr = tostring(code)
+            local norm = normalizeStringPairs(tbl)
+            normalizedByCode[codeStr] = norm
+            addNormalizedStrings(codeStr, norm)
+        end
+        local enNorm = normalizedByCode.en or normalizedByCode.en_v2
+        if enNorm and #enNorm > 0 then
+            for i = 1, #STANDARD_LOCALE_FALLBACKS do
+                local code = STANDARD_LOCALE_FALLBACKS[i]
+                if langMapOrList[code] == nil and langMapOrList[code .. "_v2"] == nil then
+                    addNormalizedStrings(code, enNorm)
+                end
+            end
+            if langMapOrList.ru == nil and langMapOrList.ru_v2 == nil then
+                addNormalizedStrings("ru_v2", enNorm)
+            end
         end
     end
 end
@@ -954,20 +1192,39 @@ local function installSharedAssetOverlay()
     end
 
     local function resolveAsset(virtualPath)
+        if type(virtualPath) ~= "string" then
+            return nil, nil, nil
+        end
+        local cache = ModAPI._assetResolveCache
+        local cached = cache[virtualPath]
+        if cached == false then
+            return nil, nil, nil
+        elseif cached ~= nil then
+            return cached[1], cached[2], cached[3]
+        end
         local norm = normalizeVirtualPath(virtualPath)
         local rel = norm and ModAPI._assetMap[norm]
         if not rel then
+            cache[virtualPath] = false
             return nil, nil, nil
         end
-        local dirs = {}
-        if system.DocumentsDirectory ~= nil then dirs[#dirs + 1] = system.DocumentsDirectory end
-        if system.ResourceDirectory ~= nil then dirs[#dirs + 1] = system.ResourceDirectory end
-        for _, dir in ipairs(dirs) do
-            local full = origPathForFile(rel, dir)
+        local d1 = system.DocumentsDirectory
+        if d1 ~= nil then
+            local full = origPathForFile(rel, d1)
             if isReadableFile(full) then
-                return rel, dir, full
+                cache[virtualPath] = { rel, d1, full }
+                return rel, d1, full
             end
         end
+        local d2 = system.ResourceDirectory
+        if d2 ~= nil then
+            local full = origPathForFile(rel, d2)
+            if isReadableFile(full) then
+                cache[virtualPath] = { rel, d2, full }
+                return rel, d2, full
+            end
+        end
+        cache[virtualPath] = false
         return nil, nil, nil
     end
 
@@ -981,32 +1238,27 @@ local function installSharedAssetOverlay()
         )
     end
 
-    local function rewriteDisplayArgs(origFn, ...)
-        local n = select("#", ...)
-        local args = { ... }
-        local fnIdx = nil
-        if type(args[1]) == "string" then
-            fnIdx = 1
-        elseif n >= 2 and type(args[2]) == "string" then
-            fnIdx = 2
-        end
-        if fnIdx then
-            local rel, dir = resolveAsset(args[fnIdx])
-            if rel then
-                args[fnIdx] = rel
-                local dirIdx = fnIdx + 1
-                if isDirToken(args[dirIdx]) then
-                    args[dirIdx] = dir
-                else
-                    for i = n, dirIdx, -1 do
-                        args[i + 1] = args[i]
-                    end
-                    args[dirIdx] = dir
-                    n = n + 1
-                end
+    local function rewriteDisplayArgs(origFn, a1, a2, a3, a4, a5, ...)
+        if type(a1) == "string" then
+            local rel, dir = resolveAsset(a1)
+            if not rel then
+                return origFn(a1, a2, a3, a4, a5, ...)
             end
+            if isDirToken(a2) then
+                return origFn(rel, dir, a3, a4, a5, ...)
+            end
+            return origFn(rel, dir, a2, a3, a4, a5, ...)
+        elseif type(a2) == "string" then
+            local rel, dir = resolveAsset(a2)
+            if not rel then
+                return origFn(a1, a2, a3, a4, a5, ...)
+            end
+            if isDirToken(a3) then
+                return origFn(a1, rel, dir, a4, a5, ...)
+            end
+            return origFn(a1, rel, dir, a3, a4, a5, ...)
         end
-        return origFn(unpack(args, 1, n))
+        return origFn(a1, a2, a3, a4, a5, ...)
     end
 
     system.pathForFile = function(filename, baseDir)
@@ -1087,7 +1339,10 @@ function ModAPI.registerAsset(virtualPath, relPath)
     if not norm or not rel then
         return
     end
-    ModAPI._assetMap[norm] = rel
+    if ModAPI._assetMap[norm] ~= rel then
+        ModAPI._assetMap[norm] = rel
+        ModAPI._assetResolveCache = {}
+    end
     installSharedAssetOverlay()
 end
 
@@ -1393,36 +1648,44 @@ do
         opts = type(opts) == "table" and opts or {}
         nextSeq = nextSeq + 1
         local id = (type(opts.id) == "string" and opts.id ~= "") and opts.id or ("ev_" .. tostring(nextSeq))
-        local list = listenersByEvent[eventName]
-        if not list then
-            list = {}
-            listenersByEvent[eventName] = list
+        local oldList = listenersByEvent[eventName]
+        local newList = {}
+        if oldList then
+            for i = 1, #oldList do
+                newList[i] = oldList[i]
+            end
         end
-        list[#list + 1] = {
+        newList[#newList + 1] = {
             id = id,
             fn = fn,
             priority = tonumber(opts.priority) or 0,
             seq = nextSeq,
         }
-        table.sort(list, function(a, b)
+        table.sort(newList, function(a, b)
             if a.priority ~= b.priority then
                 return a.priority > b.priority
             end
             return a.seq < b.seq
         end)
+        listenersByEvent[eventName] = newList
         return id
     end
 
     function events.off(eventName, idOrFn)
-        local list = listenersByEvent[eventName]
-        if not list then return 0 end
+        local oldList = listenersByEvent[eventName]
+        if not oldList or #oldList == 0 then return 0 end
+        local newList = {}
         local removed = 0
-        for i = #list, 1, -1 do
-            local entry = list[i]
+        for i = 1, #oldList do
+            local entry = oldList[i]
             if entry.id == idOrFn or entry.fn == idOrFn then
-                table.remove(list, i)
                 removed = removed + 1
+            else
+                newList[#newList + 1] = entry
             end
+        end
+        if removed > 0 then
+            listenersByEvent[eventName] = newList
         end
         return removed
     end
@@ -1438,15 +1701,11 @@ do
         if not list or #list == 0 then
             return ctx
         end
-        local snap = {}
         for i = 1, #list do
-            snap[i] = list[i]
-        end
-        for i = 1, #snap do
-            local entry = snap[i]
+            local entry = list[i]
             local ok, err = pcall(entry.fn, ctx)
             if not ok then
-                writeModLog("event `" .. tostring(eventName) .. "` error: " .. tostring(err))
+                writeModLog("event `" .. tostring(eventName) .. "` error: " .. tostring(err), true)
             end
             if ctx.stopPropagation == true then
                 break
@@ -1504,21 +1763,20 @@ do
                                 inst.__modapi_fac_hooked[facName] = true
                                 local origFac = inst[facName]
                                 inst[facName] = function(...)
-                                    local res = packArgs(origFac(...))
-                                    local created = res[1]
+                                    local created, r2, r3, r4 = origFac(...)
                                     if type(created) == "table" then
                                         local curMap = ModAPI._classWrappers[classId]
                                         if curMap then
                                             for mName, wList in pairs(curMap) do
                                                 if INSTANCE_METHODS[mName] then
-                                                    for _, wFn in ipairs(wList) do
-                                                        wrapFnPreserve(created, mName, wFn)
+                                                    for i = 1, #wList do
+                                                        wrapFnPreserve(created, mName, wList[i])
                                                     end
                                                 end
                                             end
                                         end
                                     end
-                                    return unpack(res, 1, res.n)
+                                    return created, r2, r3, r4
                                 end
                             end
                         end
@@ -1550,8 +1808,11 @@ do
     end
 
     function ModAPI._refreshAllClassWrappers()
-        for classId, inst in pairs(ModAPI._classes) do
-            applyClassWrappersToInstance(classId, inst)
+        for classId, _ in pairs(ModAPI._classWrappers) do
+            local inst = ModAPI._classes[classId]
+            if inst ~= nil then
+                applyClassWrappersToInstance(classId, inst)
+            end
         end
     end
 
@@ -1568,9 +1829,7 @@ do
                 clsTbl.__modapi_cls_wrapped = true
                 local origNew = clsTbl.new
                 clsTbl.new = function(selfCls, a, b, ...)
-                    local args = packArgs(a, b, ...)
-                    local res = packArgs(origNew(selfCls, unpack(args, 1, args.n)))
-                    local inst = res[1]
+                    local inst, r2, r3, r4 = origNew(selfCls, a, b, ...)
                     local classId = nil
                     if type(a) == "string" and a ~= "" then
                         classId = a
@@ -1582,7 +1841,7 @@ do
                     if classId and type(inst) == "table" then
                         registerClassInstance(classId, inst)
                     end
-                    return unpack(res, 1, res.n)
+                    return inst, r2, r3, r4
                 end
                 return clsTbl
             end)
@@ -2017,61 +2276,89 @@ do
 
         for _, tickName in ipairs({ "tick10", "tick50", "tick100", "tick250", "tick500" }) do
             local evName = "game:" .. tickName
+            local isTick50 = (tickName == "tick50")
             ModAPI.wrapMethod("lib.game", tickName, function(orig, selfObj, ...)
-                local res = packArgs(orig(selfObj, ...))
-                if tickName == "tick50" and next(ModAPI._hudWidgets) ~= nil then
+                local needHud = isTick50 and (next(ModAPI._hudWidgets) ~= nil)
+                local needEv = events.hasListeners(evName)
+                if not needHud and not needEv then
+                    return orig(selfObj, ...)
+                end
+                local r1, r2, r3, r4 = orig(selfObj, ...)
+                if needHud then
                     ModAPI._updateHudWidgets()
                 end
-                if events.hasListeners(evName) then
+                if needEv then
                     events.emit(evName, { game = selfObj })
                 end
-                return unpack(res, 1, res.n)
+                return r1, r2, r3, r4
             end)
         end
 
         ModAPI.wrapMethod("lib.game", "savePlayerFile", function(orig, selfObj, ...)
-            local ctx = events.emit("game:save:pre", { game = selfObj, cancel = false })
-            if ctx.cancel == true then
-                return false
+            if events.hasListeners("game:save:pre") then
+                local ctx = events.emit("game:save:pre", { game = selfObj, cancel = false })
+                if ctx.cancel == true then
+                    return false
+                end
             end
             ModAPI._flushAllSaveData()
-            local res = packArgs(orig(selfObj, ...))
-            events.emit("game:save:post", { game = selfObj, result = res[1] })
-            return unpack(res, 1, res.n)
+            ModAPI._flushLogs()
+            local r1, r2, r3, r4 = orig(selfObj, ...)
+            if events.hasListeners("game:save:post") then
+                events.emit("game:save:post", { game = selfObj, result = r1 })
+            end
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapMethod("lib.game", "loadPlayerFile", function(orig, selfObj, ...)
-            local res = packArgs(orig(selfObj, ...))
+            local r1, r2, r3, r4 = orig(selfObj, ...)
             ModAPI._reloadAllSaveData()
-            events.emit("game:load:post", { game = selfObj, result = res[1] })
-            return unpack(res, 1, res.n)
+            if events.hasListeners("game:load:post") then
+                events.emit("game:load:post", { game = selfObj, result = r1 })
+            end
+            return r1, r2, r3, r4
         end)
 
         -- lib.character hooks
         ModAPI.wrapMethod("lib.character", "changeStat", function(orig, selfObj, statId, delta, ...)
-            local ctx = events.emit("character:changeStat:pre", {
-                character = selfObj,
-                stat = statId,
-                value = delta,
-                cancel = false,
-            })
-            if ctx.cancel == true then
-                return false
+            local hasPre = events.hasListeners("character:changeStat:pre")
+            local hasPost = events.hasListeners("character:changeStat:post")
+            if not hasPre and not hasPost then
+                return orig(selfObj, statId, delta, ...)
             end
-            local res = packArgs(orig(selfObj, ctx.stat, ctx.value, ...))
+            local sId, val = statId, delta
+            if hasPre then
+                local ctx = events.emit("character:changeStat:pre", {
+                    character = selfObj,
+                    stat = statId,
+                    value = delta,
+                    cancel = false,
+                })
+                if ctx.cancel == true then
+                    return false
+                end
+                sId, val = ctx.stat, ctx.value
+            end
+            if not hasPost then
+                return orig(selfObj, sId, val, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, sId, val, ...)
             events.emit("character:changeStat:post", {
                 character = selfObj,
-                stat = ctx.stat,
-                value = ctx.value,
-                result = res[1],
+                stat = sId,
+                value = val,
+                result = r1,
             })
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapMethod("lib.character", "tickStats", function(orig, selfObj, dt, ...)
-            local res = packArgs(orig(selfObj, dt, ...))
+            if next(ModAPI._customStats) == nil then
+                return orig(selfObj, dt, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, dt, ...)
             local secs = tonumber(dt)
-            if secs and secs > 0 and next(ModAPI._customStats) ~= nil then
+            if secs and secs > 0 then
                 local hrs = secs / 3600
                 for statId, def in pairs(ModAPI._customStats) do
                     if def.perHour ~= 0 then
@@ -2079,65 +2366,88 @@ do
                     end
                 end
             end
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapMethod("lib.character", "enterToArea", function(orig, selfObj, area, ...)
-            local res = packArgs(orig(selfObj, area, ...))
+            if not events.hasListeners("character:enterArea") then
+                return orig(selfObj, area, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, area, ...)
             events.emit("character:enterArea", { character = selfObj, area = area })
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapMethod("lib.character", "exitFromArea", function(orig, selfObj, area, ...)
-            local res = packArgs(orig(selfObj, area, ...))
+            if not events.hasListeners("character:exitArea") then
+                return orig(selfObj, area, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, area, ...)
             events.emit("character:exitArea", { character = selfObj, area = area })
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapMethod("lib.character", "newDay", function(orig, selfObj, ...)
-            local res = packArgs(orig(selfObj, ...))
+            if not events.hasListeners("character:newDay") then
+                return orig(selfObj, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, ...)
             events.emit("character:newDay", { character = selfObj })
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
-        -- lib.calculate formula override bridges
+        -- lib.calculate formula override bridges (zero-alloc tail-call fast path)
         for _, fnName in ipairs({ "get", "getUnitValue" }) do
+            local keyIsFirst = (fnName == "get")
             ModAPI.wrapMethod("lib.calculate", fnName, function(orig, selfObj, arg1, arg2, ...)
-                local res = packArgs(orig(selfObj, arg1, arg2, ...))
-                local key = (fnName == "get") and arg1 or arg2
-                if type(key) == "string" then
-                    local val = res[1]
-                    local matched = false
-                    for _, list in ipairs({ ModAPI._formulaOverrides[key], ModAPI._formulaOverrides["*"] }) do
-                        if list then
-                            for _, fn in ipairs(list) do
-                                local ok, ov = pcall(fn, val, key, selfObj, arg1, arg2, ...)
-                                if ok and ov ~= nil then
-                                    val = ov
-                                    matched = true
-                                elseif not ok then
-                                    writeModLog("overrideFormula `" .. key .. "` error: " .. tostring(ov))
-                                end
-                            end
+                local key = keyIsFirst and arg1 or arg2
+                if type(key) ~= "string" then
+                    return orig(selfObj, arg1, arg2, ...)
+                end
+                local keyList = ModAPI._formulaOverrides[key]
+                local starList = ModAPI._formulaOverrides["*"]
+                if not keyList and not starList then
+                    return orig(selfObj, arg1, arg2, ...)
+                end
+                local val, r2, r3, r4 = orig(selfObj, arg1, arg2, ...)
+                if keyList then
+                    for i = 1, #keyList do
+                        local ok, ov = pcall(keyList[i], val, key, selfObj, arg1, arg2, ...)
+                        if ok and ov ~= nil then
+                            val = ov
+                        elseif not ok then
+                            writeModLog("overrideFormula `" .. key .. "` error: " .. tostring(ov), true)
                         end
                     end
-                    if matched then
-                        res[1] = val
-                        if res.n < 1 then res.n = 1 end
+                end
+                if starList then
+                    for i = 1, #starList do
+                        local ok, ov = pcall(starList[i], val, key, selfObj, arg1, arg2, ...)
+                        if ok and ov ~= nil then
+                            val = ov
+                        elseif not ok then
+                            writeModLog("overrideFormula `" .. key .. "` error: " .. tostring(ov), true)
+                        end
                     end
                 end
-                return unpack(res, 1, res.n)
+                return val, r2, r3, r4
             end)
         end
 
         -- lib.battle.battle_logic & battle class bridges
         ModAPI.wrapMethod("lib.battle.battle_logic", "initAll", function(orig, selfObj, ...)
-            local res = packArgs(orig(selfObj, ...))
+            if not events.hasListeners("battle:init") then
+                return orig(selfObj, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, ...)
             events.emit("battle:init", { battle = selfObj })
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapClassMethod("battle_effect", "checkAdd", function(orig, selfObj, unitObj, eff, ...)
+            if not events.hasListeners("battle:effect:add:pre") then
+                return orig(selfObj, unitObj, eff, ...)
+            end
             local ctx = events.emit("battle:effect:add:pre", {
                 manager = selfObj,
                 unit = unitObj,
@@ -2151,8 +2461,13 @@ do
         end)
 
         ModAPI.wrapClassMethod("battle_effect", "beginRound", function(orig, selfObj, unitObj, ...)
-            local res = packArgs(orig(selfObj, unitObj, ...))
-            if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
+            local hasEff = next(ModAPI._customBattleEffects) ~= nil
+            local hasEv = events.hasListeners("battle:round:begin")
+            if not hasEff and not hasEv then
+                return orig(selfObj, unitObj, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, unitObj, ...)
+            if hasEff and type(unitObj) == "table" and type(unitObj.effectList) == "table" then
                 for _, eff in ipairs(unitObj.effectList) do
                     local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
                     if handler and handler.onBeginRound then
@@ -2160,15 +2475,20 @@ do
                     end
                 end
             end
-            if events.hasListeners("battle:round:begin") then
+            if hasEv then
                 events.emit("battle:round:begin", { manager = selfObj, unit = unitObj })
             end
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapClassMethod("battle_effect", "endingRound", function(orig, selfObj, unitObj, ...)
-            local res = packArgs(orig(selfObj, unitObj, ...))
-            if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
+            local hasEff = next(ModAPI._customBattleEffects) ~= nil
+            local hasEv = events.hasListeners("battle:round:end")
+            if not hasEff and not hasEv then
+                return orig(selfObj, unitObj, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, unitObj, ...)
+            if hasEff and type(unitObj) == "table" and type(unitObj.effectList) == "table" then
                 for _, eff in ipairs(unitObj.effectList) do
                     local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
                     if handler and handler.onEndRound then
@@ -2176,14 +2496,17 @@ do
                     end
                 end
             end
-            if events.hasListeners("battle:round:end") then
+            if hasEv then
                 events.emit("battle:round:end", { manager = selfObj, unit = unitObj })
             end
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         ModAPI.wrapClassMethod("battle_effect", "onMoveEnd", function(orig, selfObj, unitObj, ...)
-            local res = packArgs(orig(selfObj, unitObj, ...))
+            if next(ModAPI._customBattleEffects) == nil then
+                return orig(selfObj, unitObj, ...)
+            end
+            local r1, r2, r3, r4 = orig(selfObj, unitObj, ...)
             if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
                 for _, eff in ipairs(unitObj.effectList) do
                     local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
@@ -2192,7 +2515,7 @@ do
                     end
                 end
             end
-            return unpack(res, 1, res.n)
+            return r1, r2, r3, r4
         end)
 
         for _, spec in ipairs({
@@ -2202,12 +2525,13 @@ do
         }) do
             local mName, evName = spec[1], spec[2]
             ModAPI.wrapClassMethod("battle_weapon", mName, function(orig, selfObj, ...)
-                local args = packArgs(...)
-                local res = packArgs(orig(selfObj, ...))
-                if events.hasListeners(evName) then
-                    events.emit(evName, { weapon = selfObj, args = args })
+                if not events.hasListeners(evName) then
+                    return orig(selfObj, ...)
                 end
-                return unpack(res, 1, res.n)
+                local args = packArgs(...)
+                local r1, r2, r3, r4 = orig(selfObj, ...)
+                events.emit(evName, { weapon = selfObj, args = args })
+                return r1, r2, r3, r4
             end)
         end
 
@@ -2235,14 +2559,14 @@ function ModAPI._applyHooks(modName, res)
     if hooks then
         ModAPI._hooksFired[modName] = (ModAPI._hooksFired[modName] or 0) + 1
         writeModLog("hook fired: " .. tostring(modName) .. " (" .. tostring(#hooks) .. " hook(s))")
-        for _, fn in ipairs(hooks) do
-            local ok, out = pcall(fn, current, modName)
+        for i = 1, #hooks do
+            local ok, out = pcall(hooks[i], current, modName)
             if ok then
                 if out ~= nil then
                     current = out
                 end
             else
-                writeModLog("hook error in `" .. tostring(modName) .. "`: " .. tostring(out))
+                writeModLog("hook error in `" .. tostring(modName) .. "`: " .. tostring(out), true)
             end
         end
     end
@@ -2317,9 +2641,9 @@ function ModAPI._fireGameBoot()
     if type(CURRENT_VERSION) == "string" then
         ModAPI.gameVersion = CURRENT_VERSION
     end
-    applyBootStringsToGlobal()
+    ModAPI._applyBootStringsToGlobal()
     if ModAPI.platform == "android" and #ModAPI.loadedMods > 0 and _G.DAYR_OFFLINE_NO_GPGS ~= true then
-        writeModLog("WARNING: Mods active without Offline No-GPGS patch - risk of account ban!")
+        writeModLog("WARNING: Mods active without Offline No-GPGS patch - risk of account ban!", true)
         if native and native.showAlert then
             pcall(
                 native.showAlert,
@@ -2332,12 +2656,13 @@ function ModAPI._fireGameBoot()
     for _, fn in ipairs(ModAPI._bootCallbacks) do
         local ok, err = pcall(fn)
         if not ok then
-            writeModLog("onGameBoot error: " .. tostring(err))
+            writeModLog("onGameBoot error: " .. tostring(err), true)
         end
     end
     if type(ModAPI._updateHudWidgets) == "function" then
         pcall(ModAPI._updateHudWidgets)
     end
+    ModAPI._flushLogs()
     pcall(ModAPI._sendDiagReport, "boot")
 end
 
@@ -2424,8 +2749,11 @@ local function readFileBytes(relOrAbs, baseDir)
     return raw, path
 end
 
-local function loadLuaScript(relOrAbs, baseDir, modMeta)
-    local code, resolvedPath = readFileBytes(relOrAbs, baseDir)
+local function loadLuaScript(relOrAbs, baseDir, modMeta, preloadedCode, preloadedPath)
+    local code, resolvedPath = preloadedCode, preloadedPath
+    if not code then
+        code, resolvedPath = readFileBytes(relOrAbs, baseDir)
+    end
     if not code then
         return false, "file not found: " .. tostring(relOrAbs)
     end
@@ -2771,40 +3099,131 @@ function ModAPI._syncFromAndroidManager(opts)
     end
 
     ensureDirTree(targetModsDir, lfs)
-    clearDirContentsOnly(targetModsDir, lfs)
 
-    local written = 0
-    for _, item in ipairs(manifest.files) do
-        if type(item) == "table" and type(item.path) == "string" and item.path ~= "" then
-            local rel = string.gsub(item.path, "\\", "/")
-            if string.sub(rel, 1, 1) ~= "/" and not string.find(rel, "..", 1, true) and not string.find(rel, ":", 1, true) then
-                local url = type(item.url) == "string" and item.url or ("/file/" .. rel)
-                local fCode, fBody = httpRequest("GET", url, nil, 2.5)
-                if fCode == 200 and fBody ~= nil then
-                    local destPath = targetModsDir .. "/" .. rel
-                    local parentDir = string.match(destPath, "^(.*)/[^/]+$")
-                    if parentDir then
-                        ensureDirTree(parentDir, lfs)
-                    end
-                    local outFile, openErr = io.open(destPath, "wb")
-                    if outFile then
-                        outFile:write(fBody)
-                        outFile:flush()
-                        outFile:close()
-                        written = written + 1
-                    else
-                        writeModLog("failed to write `" .. destPath .. "`: " .. tostring(openErr))
-                    end
-                else
-                    writeModLog("failed to fetch mod file `" .. rel .. "` (HTTP " .. tostring(fCode) .. ")")
+    local syncMetaPath = targetModsDir .. "/.dayr_sync_meta.json"
+    local prevMeta = {}
+    do
+        local mf = io.open(syncMetaPath, "rb")
+        if mf then
+            local mraw = mf:read("*a")
+            mf:close()
+            if type(mraw) == "string" and mraw ~= "" then
+                local okM, decM = pcall(json.decode, mraw)
+                if okM and type(decM) == "table" and type(decM.files) == "table" then
+                    prevMeta = decM.files
                 end
             end
         end
     end
 
+    local keepRel = { [".dayr_sync_meta.json"] = true }
+    local newMeta = {}
+    local written = 0
+    local reused = 0
+
+    for _, item in ipairs(manifest.files) do
+        if type(item) == "table" and type(item.path) == "string" and item.path ~= "" then
+            local rel = string.gsub(item.path, "\\", "/")
+            if string.sub(rel, 1, 1) ~= "/" and not string.find(rel, "..", 1, true) and not string.find(rel, ":", 1, true) then
+                keepRel[rel] = true
+                local destPath = targetModsDir .. "/" .. rel
+                local expSize = tonumber(item.size)
+                local expMtime = tonumber(item.mtime)
+                local prev = prevMeta[rel]
+                local canReuse = false
+                if rel ~= "mod_index.json" and expSize ~= nil and expMtime ~= nil and type(prev) == "table"
+                   and prev.size == expSize and prev.mtime == expMtime and lfs then
+                    local attr = lfs.attributes(destPath)
+                    if attr and attr.mode == "file" and attr.size == expSize then
+                        canReuse = true
+                    end
+                end
+
+                if canReuse then
+                    newMeta[rel] = prev
+                    reused = reused + 1
+                else
+                    local url = type(item.url) == "string" and item.url or ("/file/" .. rel)
+                    local fCode, fBody = httpRequest("GET", url, nil, 2.5)
+                    if fCode == 200 and fBody ~= nil then
+                        local parentDir = string.match(destPath, "^(.*)/[^/]+$")
+                        if parentDir then
+                            ensureDirTree(parentDir, lfs)
+                        end
+                        local outFile, openErr = io.open(destPath, "wb")
+                        if outFile then
+                            outFile:write(fBody)
+                            outFile:flush()
+                            outFile:close()
+                            written = written + 1
+                            newMeta[rel] = { size = expSize or #fBody, mtime = expMtime or 0 }
+                        else
+                            writeModLog("failed to write `" .. destPath .. "`: " .. tostring(openErr), true)
+                        end
+                    else
+                        writeModLog("failed to fetch mod file `" .. rel .. "` (HTTP " .. tostring(fCode) .. ")", true)
+                    end
+                end
+            end
+        end
+    end
+
+    local removed = 0
+    if lfs and isSafeModsSubdir(targetModsDir) then
+        local function pruneStale(absDir, relPrefix)
+            local okIt, iter, dirObj = pcall(lfs.dir, absDir)
+            if not okIt or not iter then
+                return true
+            end
+            local names = {}
+            for entry in iter, dirObj do
+                if entry ~= "." and entry ~= ".." then
+                    names[#names + 1] = entry
+                end
+            end
+            local empty = true
+            for i = 1, #names do
+                local name = names[i]
+                local childAbs = absDir .. "/" .. name
+                local childRel = (relPrefix ~= "" and (relPrefix .. "/" .. name)) or name
+                local attr = lfs.attributes(childAbs)
+                if attr and attr.mode == "directory" then
+                    if pruneStale(childAbs, childRel) then
+                        pcall(lfs.rmdir, childAbs)
+                    else
+                        empty = false
+                    end
+                else
+                    if not keepRel[childRel] then
+                        pcall(os.remove, childAbs)
+                        removed = removed + 1
+                    else
+                        empty = false
+                    end
+                end
+            end
+            return empty
+        end
+        pruneStale(targetModsDir, "")
+    end
+
+    local okEncMeta, metaJson = pcall(json.encode, { schema = 1, files = newMeta })
+    if okEncMeta and type(metaJson) == "string" then
+        local mf = io.open(syncMetaPath, "wb")
+        if mf then
+            mf:write(metaJson)
+            mf:flush()
+            mf:close()
+        end
+    end
+
+    if written > 0 or removed > 0 then
+        ModAPI._assetResolveCache = {}
+    end
+
     pcall(httpRequest, "GET", "/ack", nil, 0.5)
     ModAPI._syncedFromManager = true
-    writeModLog("synced " .. tostring(written) .. " files from Android Mod Manager into Documents/mods")
+    writeModLog(string.format("synced Android mods (fetched=%d, reused=%d, pruned=%d)", written, reused, removed))
     return true
 end
 
@@ -2913,11 +3332,12 @@ do
             local decoded = decode(raw, metaPath)
             if kind == "json" and not decoded then return end
             local meta = decoded or { name = id }
-            local script, explicit
+            local script, explicit, entryName
             if kind == "folder" then
                 local declared = type(meta.entry) == "string" and meta.entry or nil
                 local indexed = indexEntry and indexEntry.entry
                 local name = (type(indexed) == "string" and indexed) or declared or "init.lua"
+                entryName = name
                 explicit = declared ~= nil or name ~= "init.lua"
                 if name:find("..", 1, true) or name:sub(1, 1) == "/" or not name:match("^[%w_%-%./]+%.lua$") then
                     writeModLog("invalid Lua entry for `" .. id .. "`: " .. name)
@@ -2928,6 +3348,7 @@ do
             end
             meta.id = id
             local candidate = { id = id, meta = meta, payload = decoded, label = kind == "folder" and (id .. "/mod.json") or id,
+                prefix = kind == "folder" and prefix or nil, entryName = entryName,
                 script = script, explicit = explicit, base = base, source = source, dependencies = normalizeDependencies(kind == "folder" and meta.dependencies) }
             candidates[id] = candidate
             order[#order + 1] = candidate
@@ -2951,7 +3372,7 @@ do
             if not ok or not iter then return end
             local entries = {}
             for entry in iter, dirObj do
-                if entry ~= "." and entry ~= ".." and entry:sub(-9) ~= ".disabled" then entries[#entries + 1] = entry end
+                if entry:sub(1, 1) ~= "." and entry:sub(-9) ~= ".disabled" then entries[#entries + 1] = entry end
             end
             table.sort(entries)
             for _, entry in ipairs(entries) do
@@ -3013,17 +3434,51 @@ do
             if mod.payload then ModAPI._applyJsonPayload(mod.payload, mod.label) end
             pendingFrameworks = {}
             if mod.script then
-                -- A manifest with no explicit entry may be a valid JSON-only folder mod.
-                local hasScript = readFileBytes(mod.script, mod.base) ~= nil
-                if hasScript or mod.explicit or not mod.payload then
-                    local ok, err = loadLuaScript(mod.script, mod.base, mod.meta)
+                local scriptCode, scriptPath, usedBytecode = nil, nil, false
+                if mod.prefix and mod.entryName then
+                    local metaRaw = readFileBytes(mod.prefix .. "/.dayr_cache.meta", mod.base)
+                    if type(metaRaw) == "string" and metaRaw ~= "" then
+                        metaRaw = string.gsub(metaRaw, "%s+$", "")
+                        local candAbs = mod.script
+                        if mod.base and system and system.pathForFile then
+                            candAbs = system.pathForFile(mod.script, mod.base)
+                        end
+                        local fresh = (metaRaw == ("v1:baked:" .. tostring(mod.entryName)))
+                        if not fresh and okLfs and lfs and type(candAbs) == "string" and candAbs ~= "" then
+                            local attr = lfs.attributes(candAbs)
+                            if attr and attr.mode == "file" then
+                                local expected = "v1:" .. tostring(mod.entryName) .. ":" .. tostring(attr.size) .. ":" .. tostring(attr.modification)
+                                fresh = (metaRaw == expected)
+                            end
+                        end
+                        if fresh then
+                            local luBytes = readFileBytes(mod.prefix .. "/.dayr_cache.lu", mod.base)
+                            if luBytes and string.sub(luBytes, 1, 5) == "\27LuaQ" then
+                                scriptCode, scriptPath, usedBytecode = luBytes, candAbs, true
+                                ModAPI._bytecodeCacheHits = (ModAPI._bytecodeCacheHits or 0) + 1
+                            end
+                        end
+                    end
+                end
+                if not scriptCode then
+                    scriptCode, scriptPath = readFileBytes(mod.script, mod.base)
+                end
+                if scriptCode ~= nil or mod.explicit or not mod.payload then
+                    local ok, err = loadLuaScript(mod.script, mod.base, mod.meta, scriptCode, scriptPath)
+                    if not ok and usedBytecode then
+                        -- Safety fallback: if cached bytecode ever fails, reload fresh Lua source directly
+                        local fallbackCode, fallbackPath = readFileBytes(mod.script, mod.base)
+                        if fallbackCode ~= nil then
+                            ok, err = loadLuaScript(mod.script, mod.base, mod.meta, fallbackCode, fallbackPath)
+                        end
+                    end
                     if not ok then
                         pendingFrameworks = nil
                         mod.state = "failed"
-                        writeModLog("error running `" .. mod.id .. "`: " .. tostring(err))
+                        writeModLog("error running `" .. mod.id .. "`: " .. tostring(err), true)
                         return
                     end
-                    writeModLog("loaded Lua mod `" .. tostring(mod.meta.name or mod.id) .. "` (" .. mod.id .. ")")
+                    writeModLog("loaded Lua mod `" .. tostring(mod.meta.name or mod.id) .. "` (" .. mod.id .. ")" .. (usedBytecode and " [luac-cached]" or ""))
                 end
             end
             for id, entry in pairs(pendingFrameworks) do ModAPI._frameworks[id] = entry end
@@ -3036,6 +3491,7 @@ do
 
         ModAPI._installV4Bridges()
         for _, mod in ipairs(order) do visit(mod) end
+        ModAPI._flushLogs()
         pcall(ModAPI._sendDiagReport, "discover", opts)
     end
 end
@@ -4314,34 +4770,61 @@ local carFile, carErr = io.open(carPath, "rb")
 if not carFile then
     error("failed to open dayr_patched.car: " .. tostring(carErr))
 end
-local carBytes = carFile:read("*a")
-carFile:close()
 
-if string.sub(carBytes, 1, 4) ~= "rac\1" then
-    error("invalid Corona CAR magic in dayr_patched.car")
-end
-
-local carNumEntries = u32le(carBytes, 13)
+-- Streamed zero-resident CAR v1 loader: read ONLY the index table (~60 KB) at boot
+-- instead of pinning the entire 45+ MB archive in 32-bit Lua memory.
 local carIndex = {}
 do
-    local pos = 17
+    local carHdr = carFile:read(16)
+    if not carHdr or #carHdr < 16 or string.sub(carHdr, 1, 4) ~= "rac\1" then
+        error("invalid Corona CAR magic in dayr_patched.car")
+    end
+    local idxLen = u32le(carHdr, 9)
+    local carNumEntries = u32le(carHdr, 13)
+    local idxBodyLen = idxLen - 4
+    local idxBytes = (idxBodyLen > 0) and carFile:read(idxBodyLen) or ""
+    if not idxBytes or #idxBytes < idxBodyLen then
+        error("truncated CAR index table in dayr_patched.car")
+    end
+    local pos = 1
     for _ = 1, carNumEntries do
-        local dataOff = u32le(carBytes, pos + 4)
-        local nameLen = u32le(carBytes, pos + 8)
-        local name = string.sub(carBytes, pos + 12, pos + 12 + nameLen - 1)
+        local dataOff = u32le(idxBytes, pos + 4)
+        local nameLen = u32le(idxBytes, pos + 8)
+        local name = string.sub(idxBytes, pos + 12, pos + 12 + nameLen - 1)
         local padded = nameLen + 4 - ((nameLen + 4) % 4)
         pos = pos + 12 + padded
-        local blen = u32le(carBytes, dataOff + 9)
-        carIndex[name] = { offset = dataOff + 13, length = blen }
+        carIndex[name] = dataOff
     end
 end
 
 local function loadCarChunk(entryName)
-    local meta = carIndex[entryName]
-    if not meta then
+    local dataOff = carIndex[entryName]
+    if not dataOff then
         return nil, "not found in dayr_patched.car: " .. tostring(entryName)
     end
-    local chunk = string.sub(carBytes, meta.offset, meta.offset + meta.length - 1)
+    if not carFile then
+        carFile = io.open(carPath, "rb")
+        if not carFile then
+            return nil, "failed to reopen dayr_patched.car"
+        end
+    end
+    local okSeek = carFile:seek("set", dataOff)
+    if not okSeek then
+        pcall(function() carFile:close() end)
+        carFile = io.open(carPath, "rb")
+        if not carFile or not carFile:seek("set", dataOff) then
+            return nil, "failed to seek in dayr_patched.car for " .. tostring(entryName)
+        end
+    end
+    local dhdr = carFile:read(12)
+    if not dhdr or #dhdr < 12 then
+        return nil, "truncated CAR data header for " .. tostring(entryName)
+    end
+    local blen = u32le(dhdr, 9)
+    local chunk = (blen > 0) and carFile:read(blen) or ""
+    if not chunk or #chunk ~= blen then
+        return nil, "truncated CAR payload for " .. tostring(entryName)
+    end
     return loadstring(chunk, "@" .. entryName)
 end
 
@@ -4495,6 +4978,7 @@ if ModAPI and type(ModAPI.onModule) == "function" then
         return t
     end)
 
+    local validItemCache = {}
     local function scanUnknownSaveItems()
         local ok, missingList = pcall(function()
             if type(main) ~= "table" or type(main.character) ~= "table" or type(main.character.get) ~= "function" then
@@ -4503,16 +4987,25 @@ if ModAPI and type(ModAPI.onModule) == "function" then
             if type(main.itemlist) ~= "table" or type(main.itemlist.get) ~= "function" then
                 return nil
             end
-            local seen = {}
-            local missing = {}
+            local seen = nil
+            local missing = nil
             local function checkId(rawId)
-                if type(rawId) ~= "string" or rawId == "" or seen[rawId] then
+                if type(rawId) ~= "string" or rawId == "" or validItemCache[rawId] then
+                    return
+                end
+                if not seen then seen = {} end
+                if seen[rawId] then
                     return
                 end
                 seen[rawId] = true
                 local okGet, obj = pcall(main.itemlist.get, rawId)
-                if okGet and obj == nil then
-                    missing[#missing + 1] = rawId
+                if okGet then
+                    if obj ~= nil then
+                        validItemCache[rawId] = true
+                    else
+                        if not missing then missing = {} end
+                        missing[#missing + 1] = rawId
+                    end
                 end
             end
 
@@ -4546,7 +5039,7 @@ if ModAPI and type(ModAPI.onModule) == "function" then
                 end
             end
 
-            if #missing > 0 then
+            if missing and #missing > 0 then
                 table.sort(missing)
                 return missing
             end
@@ -4736,6 +5229,7 @@ if ModAPI and type(ModAPI.onModule) == "function" then
         return t
     end)
 
+    local validItemCache = {}
     local function scanUnknownSaveItems()
         local ok, missingList = pcall(function()
             if type(main) ~= "table" or type(main.character) ~= "table" or type(main.character.get) ~= "function" then
@@ -4744,16 +5238,25 @@ if ModAPI and type(ModAPI.onModule) == "function" then
             if type(main.itemlist) ~= "table" or type(main.itemlist.get) ~= "function" then
                 return nil
             end
-            local seen = {}
-            local missing = {}
+            local seen = nil
+            local missing = nil
             local function checkId(rawId)
-                if type(rawId) ~= "string" or rawId == "" or seen[rawId] then
+                if type(rawId) ~= "string" or rawId == "" or validItemCache[rawId] then
+                    return
+                end
+                if not seen then seen = {} end
+                if seen[rawId] then
                     return
                 end
                 seen[rawId] = true
                 local okGet, obj = pcall(main.itemlist.get, rawId)
-                if okGet and obj == nil then
-                    missing[#missing + 1] = rawId
+                if okGet then
+                    if obj ~= nil then
+                        validItemCache[rawId] = true
+                    else
+                        if not missing then missing = {} end
+                        missing[#missing + 1] = rawId
+                    end
                 end
             end
 
@@ -4787,7 +5290,7 @@ if ModAPI and type(ModAPI.onModule) == "function" then
                 end
             end
 
-            if #missing > 0 then
+            if missing and #missing > 0 then
                 table.sort(missing)
                 return missing
             end
@@ -5239,6 +5742,90 @@ pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
     Ok(count)
 }
 
+/// Precompile enabled folder mods' entry Lua scripts to stripped 32-bit Solar2D Lua 5.1 bytecode
+/// (`.dayr_cache.lu` + `.dayr_cache.meta` keyed by entry name, byte size, and mtime seconds).
+/// Skips mods whose `.dayr_cache.meta` already matches disk metadata.
+pub fn precompile_mods_bytecode(mods_dir: &Path, luac_override: Option<&Path>) -> usize {
+    if !mods_dir.is_dir() {
+        return 0;
+    }
+    let solar2d_hint = mods_dir
+        .parent()
+        .and_then(|res| res.parent())
+        .and_then(|rt| rt.parent())
+        .map(|ws| ws.join("solar2d-runtime"));
+    let luac = luac_override
+        .filter(|p| p.is_file())
+        .map(Path::to_path_buf)
+        .or_else(|| crate::android::find_luac(solar2d_hint.as_deref()));
+    let Some(luac_bin) = luac else {
+        return 0;
+    };
+
+    let mods = discover_mods(mods_dir);
+    let mut compiled_or_verified = 0usize;
+
+    for m in mods {
+        if !m.enabled || m.kind != ModKind::FolderLua {
+            continue;
+        }
+        if !is_safe_mod_rel_path(&m.entry_script) {
+            continue;
+        }
+        let mod_dir = mods_dir.join(&m.entry_name);
+        let script_path = mod_dir.join(&m.entry_script);
+        let Ok(meta) = fs::metadata(&script_path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let size = meta.len();
+        let mtime_secs = match meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        {
+            Some(d) => d.as_secs(),
+            None => continue,
+        };
+        let stamp = format!("v1:{}:{size}:{mtime_secs}", m.entry_script);
+        let cache_meta_path = mod_dir.join(".dayr_cache.meta");
+        let cache_lu_path = mod_dir.join(".dayr_cache.lu");
+
+        if let Ok(existing_stamp) = fs::read_to_string(&cache_meta_path) {
+            if existing_stamp.trim() == stamp {
+                if let Ok(existing_lu) = fs::read(&cache_lu_path) {
+                    if existing_lu.starts_with(&crate::lua51::LUA51_HEADER_SIZE_T_4) {
+                        compiled_or_verified += 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let Ok(mut raw_src) = fs::read(&script_path) else {
+            continue;
+        };
+        if raw_src.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            raw_src.drain(0..3);
+        }
+        let Ok(src_str) = String::from_utf8(raw_src) else {
+            continue;
+        };
+        let tag = format!("modcache_{}", sanitize_mod_id(&m.id));
+        if let Ok(lu_bytes) = crate::android::compile_lua51(&luac_bin, &src_str, &tag) {
+            if fs::write(&cache_lu_path, &lu_bytes).is_ok()
+                && fs::write(&cache_meta_path, stamp.as_bytes()).is_ok()
+            {
+                compiled_or_verified += 1;
+            }
+        }
+    }
+
+    compiled_or_verified
+}
+
 pub fn refresh_runtime_scripts(resource_dir: &Path) -> Result<()> {
     if !resource_dir.join("dayr_patched.car").is_file() {
         return Ok(());
@@ -5251,6 +5838,17 @@ pub fn refresh_runtime_scripts(resource_dir: &Path) -> Result<()> {
         PLUGIN_OPENSSL_COMPAT_LUA,
     )?;
     fs::write(resource_dir.join("modloader.lua"), MODLOADER_LUA)?;
+    let mods_dir = resource_dir.join("mods");
+    if mods_dir.is_dir() {
+        let _ = precompile_mods_bytecode(&mods_dir, None);
+    }
+    if let Some(rt_dir) = resource_dir.parent() {
+        let exe = rt_dir.join("DayR.exe");
+        if exe.is_file() {
+            let _ = crate::installer::enable_pe_large_address_aware(&exe);
+        }
+        let _ = crate::installer::bundle_optional_native_plugin_win32(rt_dir);
+    }
     Ok(())
 }
 
@@ -5592,6 +6190,76 @@ mod tests {
         assert!(ml.contains("version = \"4.0\""));
         assert!(fs::read_to_string(dir.join("main.lua")).unwrap().contains("_loadOverrideOrVirtual"));
         assert!(dir.join("plugin_openssl_compat.lua").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn modloader_and_main_scripts_compile_cleanly_under_lua51_32bit() {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let luac = workspace_root
+            .join("solar2d-runtime")
+            .join("Corona Labs")
+            .join("Corona")
+            .join("Native")
+            .join("Corona")
+            .join("win")
+            .join("bin")
+            .join("luac.exe");
+        if !luac.is_file() {
+            return;
+        }
+        let ml_bytes = crate::android::compile_lua51(&luac, MODLOADER_LUA, "test_ml").unwrap();
+        assert!(ml_bytes.len() > 10_000);
+        let pc_bytes = crate::android::compile_lua51(&luac, MAIN_LUA, "test_pc_main").unwrap();
+        assert!(pc_bytes.len() > 1_000);
+        let and_bytes = crate::android::compile_lua51(
+            &luac,
+            &render_android_main_lua(true),
+            "test_and_main",
+        )
+        .unwrap();
+        assert!(and_bytes.len() > 1_000);
+    }
+
+    #[test]
+    fn precompile_mods_bytecode_generates_and_invalidates_on_edit() {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let luac = workspace_root
+            .join("solar2d-runtime")
+            .join("Corona Labs")
+            .join("Corona")
+            .join("Native")
+            .join("Corona")
+            .join("win")
+            .join("bin")
+            .join("luac.exe");
+        if !luac.is_file() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("dayr_precomp_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mod_dir = dir.join("fast_mod");
+        fs::create_dir_all(&mod_dir).unwrap();
+        fs::write(mod_dir.join("mod.json"), br#"{"id":"fast_mod","name":"Fast"}"#).unwrap();
+        fs::write(mod_dir.join("init.lua"), b"local ModAPI = ...\nreturn 1\n").unwrap();
+
+        let n1 = precompile_mods_bytecode(&dir, Some(&luac));
+        assert_eq!(n1, 1);
+        let lu1 = fs::read(mod_dir.join(".dayr_cache.lu")).unwrap();
+        let meta1 = fs::read_to_string(mod_dir.join(".dayr_cache.meta")).unwrap();
+        assert!(lu1.starts_with(&crate::lua51::LUA51_HEADER_SIZE_T_4));
+
+        // Modify source so size changes -> cache must recompile
+        fs::write(
+            mod_dir.join("init.lua"),
+            b"local ModAPI = ...\nlocal x = 42\nreturn x + 1\n",
+        )
+        .unwrap();
+        let n2 = precompile_mods_bytecode(&dir, Some(&luac));
+        assert_eq!(n2, 1);
+        let meta2 = fs::read_to_string(mod_dir.join(".dayr_cache.meta")).unwrap();
+        assert_ne!(meta1, meta2);
 
         let _ = fs::remove_dir_all(&dir);
     }
