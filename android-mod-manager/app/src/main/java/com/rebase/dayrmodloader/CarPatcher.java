@@ -26,15 +26,11 @@ public final class CarPatcher {
     private static final int OP_LOADBOOL = 2;
     private static final int OP_GETUPVAL = 4;
     private static final int OP_GETGLOBAL = 5;
-    private static final int OP_GETTABLE = 6;
     private static final int OP_SETGLOBAL = 7;
     private static final int OP_SETTABLE = 9;
     private static final int OP_NEWTABLE = 10;
-    private static final int OP_SELF = 11;
     private static final int OP_JMP = 22;
-    private static final int OP_LT = 24;
     private static final int OP_TEST = 26;
-    private static final int OP_CALL = 28;
     private static final int OP_RETURN = 30;
 
     public static final class PatchResult {
@@ -252,14 +248,6 @@ public final class CarPatcher {
             consts.add(new LuaConst(3, false, val, null, null));
             return consts.size() - 1;
         }
-
-        int addStrConst(String s) {
-            int existing = findStrConst(s);
-            if (existing >= 0) return existing;
-            byte[] raw = (s + "\0").getBytes(StandardCharsets.UTF_8);
-            consts.add(new LuaConst(4, false, 0.0, s, raw));
-            return consts.size() - 1;
-        }
     }
 
     private static final class LuaChunk {
@@ -451,23 +439,7 @@ public final class CarPatcher {
     private static int opcode(int i) { return i & 0x3F; }
     private static int opA(int i) { return (i >>> 6) & 0xFF; }
     private static int opB(int i) { return (i >>> 23) & 0x1FF; }
-    private static int opC(int i) { return (i >>> 14) & 0x1FF; }
     private static int opBx(int i) { return (i >>> 14) & 0x3FFFF; }
-    private static int rk(int k) { return k + 256; }
-
-    private static String rkConstStr(LuaProto p, int rk) {
-        if (rk < 256) return null;
-        int idx = rk - 256;
-        return idx < p.consts.size() ? p.consts.get(idx).asStr() : null;
-    }
-
-    private static int[] insertAt(int[] src, int index, int[] extra) {
-        int[] out = new int[src.length + extra.length];
-        System.arraycopy(src, 0, out, 0, index);
-        System.arraycopy(extra, 0, out, index, extra.length);
-        System.arraycopy(src, index, out, index + extra.length, src.length - index);
-        return out;
-    }
     private static int encABC(int op, int a, int b, int c) {
         return (op & 0x3F) | ((a & 0xFF) << 6) | ((c & 0x1FF) << 14) | ((b & 0x1FF) << 23);
     }
@@ -670,298 +642,15 @@ public final class CarPatcher {
         return true;
     }
 
-    private static boolean isCapsBuyInapp(LuaProto p) {
-        return p.code.length == 70
-                && opcode(p.code[0]) == OP_GETTABLE
-                && opA(p.code[0]) == 2
-                && opB(p.code[0]) == 0
-                && "cents".equals(rkConstStr(p, opC(p.code[0])));
-    }
-
-    private static boolean patchBuyInappCaps(LuaProto buy) {
-        int kCents = buy.addStrConst("cents");
-        int kHundred = buy.addNumConst(100.0);
-        int kOne = buy.addNumConst(1.0);
-        int kMain = buy.addStrConst("main");
-        int kProfile = buy.addStrConst("profile");
-        int kGetCaps = buy.addStrConst("getCaps");
-        int kInterface = buy.addStrConst("interface");
-        int kOpen = buy.addStrConst("open");
-        int kId = buy.addStrConst("id");
-        int kMessage = buy.addStrConst("message");
-        int kTitle = buy.addStrConst("title");
-        int kStrings = buy.addStrConst("strings");
-        int kWarning = buy.addStrConst("warning");
-        int kText = buy.addStrConst("text");
-        int kNotEnough = buy.addStrConst("iNotHaveCaps");
-        int kNewInfo = buy.addStrConst("newInfoObj");
-        int kAddInfo = buy.addStrConst("addInfoObj");
-        int kInfo = buy.addStrConst("info");
-        int kIsChangeName = buy.addStrConst("isChangeName");
-        int kNickname = buy.addStrConst("nickname");
-        int kEdit = buy.addStrConst("edit");
-        int kNameNew = buy.addStrConst("nameNew");
-        int kSave = buy.addStrConst("save");
-        int kGame = buy.addStrConst("game");
-        int kInappObj = buy.addStrConst("inappObj");
-        int kSpendCaps = buy.addStrConst("spendCaps");
-        int kComplete = buy.addStrConst("complete");
-        int[] keys = new int[]{
-                kCents, kMain, kProfile, kGetCaps, kInterface, kOpen, kId, kMessage,
-                kStrings, kWarning, kTitle, kText, kNotEnough, kNewInfo, kAddInfo, kInfo,
-                kIsChangeName, kNickname, kEdit, kNameNew, kSave, kGame, kInappObj,
-                kSpendCaps, kComplete
-        };
-        for (int k : keys) {
-            if (k >= 256) return false;
-        }
-
-        // Equivalent Lua:
-        //   local price = self.cents or 100
-        //   if price < 1 then price = 1 end
-        //   if main.profile:getCaps() < price then
-        //     main.interface:open({id = "message", title = strings.warning,
-        //                          text = strings.iNotHaveCaps})
-        //     return
-        //   end
-        //   data = data or {}
-        //   local info = self:newInfoObj(data)
-        //   if info then self:addInfoObj({info = info}) end
-        //   if data.isChangeName and data.nickname then
-        //     main.profile:edit("nameNew", data.nickname)
-        //     main.profile:save()
-        //   end
-        //   main.game:save()
-        //   data.inappObj = self
-        //   data.info = info
-        //   main.profile:spendCaps(price)
-        //   self:complete(data)
-        buy.code = new int[]{
-                encABC(OP_GETTABLE, 2, 0, rk(kCents)),
-                encABC(OP_TEST, 2, 0, 1),
-                encAsBx(OP_JMP, 0, 1),
-                encABx(OP_LOADK, 2, kHundred),
-                encABC(OP_LT, 0, 2, rk(kOne)),
-                encAsBx(OP_JMP, 0, 1),
-                encABx(OP_LOADK, 2, kOne),
-                encABC(OP_GETGLOBAL, 3, 0, kMain),
-                encABC(OP_GETTABLE, 3, 3, rk(kProfile)),
-                encABC(OP_SELF, 3, 3, rk(kGetCaps)),
-                encABC(OP_CALL, 3, 2, 2),
-                encABC(OP_LT, 0, 3, 2),
-                encAsBx(OP_JMP, 0, 13),
-                encABC(OP_GETGLOBAL, 4, 0, kMain),
-                encABC(OP_GETTABLE, 4, 4, rk(kInterface)),
-                encABC(OP_SELF, 4, 4, rk(kOpen)),
-                encABC(OP_NEWTABLE, 6, 0, 3),
-                encABC(OP_SETTABLE, 6, rk(kId), rk(kMessage)),
-                encABC(OP_GETGLOBAL, 7, 0, kStrings),
-                encABC(OP_GETTABLE, 7, 7, rk(kWarning)),
-                encABC(OP_SETTABLE, 6, rk(kTitle), 7),
-                encABC(OP_GETGLOBAL, 7, 0, kStrings),
-                encABC(OP_GETTABLE, 7, 7, rk(kNotEnough)),
-                encABC(OP_SETTABLE, 6, rk(kText), 7),
-                encABC(OP_CALL, 4, 3, 1),
-                encABC(OP_RETURN, 0, 1, 0),
-                encABC(OP_TEST, 1, 0, 1),
-                encAsBx(OP_JMP, 0, 2),
-                encABC(OP_NEWTABLE, 4, 0, 0),
-                encABC(OP_MOVE, 1, 4, 0),
-                encABC(OP_SELF, 4, 0, rk(kNewInfo)),
-                encABC(OP_MOVE, 6, 1, 0),
-                encABC(OP_CALL, 4, 3, 2),
-                encABC(OP_TEST, 4, 0, 0),
-                encAsBx(OP_JMP, 0, 4),
-                encABC(OP_SELF, 5, 0, rk(kAddInfo)),
-                encABC(OP_NEWTABLE, 7, 0, 1),
-                encABC(OP_SETTABLE, 7, rk(kInfo), 4),
-                encABC(OP_CALL, 5, 3, 1),
-                encABC(OP_GETTABLE, 5, 1, rk(kIsChangeName)),
-                encABC(OP_TEST, 5, 0, 0),
-                encAsBx(OP_JMP, 0, 13),
-                encABC(OP_GETTABLE, 5, 1, rk(kNickname)),
-                encABC(OP_TEST, 5, 0, 0),
-                encAsBx(OP_JMP, 0, 10),
-                encABC(OP_GETGLOBAL, 5, 0, kMain),
-                encABC(OP_GETTABLE, 5, 5, rk(kProfile)),
-                encABC(OP_SELF, 5, 5, rk(kEdit)),
-                encABx(OP_LOADK, 7, kNameNew),
-                encABC(OP_GETTABLE, 8, 1, rk(kNickname)),
-                encABC(OP_CALL, 5, 4, 1),
-                encABC(OP_GETGLOBAL, 5, 0, kMain),
-                encABC(OP_GETTABLE, 5, 5, rk(kProfile)),
-                encABC(OP_SELF, 5, 5, rk(kSave)),
-                encABC(OP_CALL, 5, 2, 1),
-                encABC(OP_GETGLOBAL, 5, 0, kMain),
-                encABC(OP_GETTABLE, 5, 5, rk(kGame)),
-                encABC(OP_SELF, 5, 5, rk(kSave)),
-                encABC(OP_CALL, 5, 2, 1),
-                encABC(OP_SETTABLE, 1, rk(kInappObj), 0),
-                encABC(OP_SETTABLE, 1, rk(kInfo), 4),
-                encABC(OP_GETGLOBAL, 5, 0, kMain),
-                encABC(OP_GETTABLE, 5, 5, rk(kProfile)),
-                encABC(OP_SELF, 5, 5, rk(kSpendCaps)),
-                encABC(OP_MOVE, 7, 2, 0),
-                encABC(OP_CALL, 5, 3, 1),
-                encABC(OP_SELF, 5, 0, rk(kComplete)),
-                encABC(OP_MOVE, 7, 1, 0),
-                encABC(OP_CALL, 5, 3, 1),
-                encABC(OP_RETURN, 0, 1, 0)
-        };
-        buy.maxStackSize = Math.max(buy.maxStackSize, 9);
-        buy.lineinfo = new int[0];
-        return true;
-    }
-
-    private static boolean patchRunBuyInappCaps(LuaProto inappMethod) {
-        LuaProto run = findSubProto(inappMethod, p ->
-                p.hasStr("checkRunBuyInapp")
-                        && p.hasStr("inappObj")
-                        && p.hasStr("openInappRF")
-                        && p.hasStr("buyInapp")
-        );
-        if (run == null) return false;
-
-        int checkIdx = -1;
-        for (int i = 0; i < run.code.length; i++) {
-            if (opcode(run.code[i]) == OP_SELF
-                    && "checkRunBuyInapp".equals(rkConstStr(run, opC(run.code[i])))) {
-                checkIdx = i;
-                break;
-            }
-        }
-        if (checkIdx < 0) return false;
-
-        // 1) Skip `checkRunBuyInapp` (multiplayer auth / product load guard):
-        //    offline profiles are not authorized for the real store but the
-        //    Caps flow is fully local.
-        int guardTest = -1;
-        for (int i = checkIdx + 1; i < Math.min(checkIdx + 6, run.code.length); i++) {
-            if (opcode(run.code[i]) == OP_TEST) {
-                guardTest = i;
-                break;
-            }
-        }
-        if (guardTest >= 0) {
-            if (guardTest + 2 >= run.code.length
-                    || opcode(run.code[guardTest + 1]) != OP_JMP
-                    || opcode(run.code[guardTest + 2]) != OP_RETURN) {
-                return false;
-            }
-            run.code[guardTest] = encAsBx(OP_JMP, 0, 2);
-        }
-
-        // 2) Never take the YooKassa `openInappRF` branch: jump straight to
-        //    `self:buyInapp(data)`.
-        int openIdx = -1;
-        for (int i = 0; i < run.code.length; i++) {
-            if (opcode(run.code[i]) == OP_SELF
-                    && "openInappRF".equals(rkConstStr(run, opC(run.code[i])))) {
-                openIdx = i;
-                break;
-            }
-        }
-        if (openIdx < 0) return false;
-
-        int rfTest = -1;
-        for (int i = openIdx - 1; i >= Math.max(0, openIdx - 5); i--) {
-            if (opcode(run.code[i]) == OP_TEST) {
-                rfTest = i;
-                break;
-            }
-        }
-        if (rfTest >= 0) {
-            int buyIdx = -1;
-            for (int i = openIdx + 1; i < run.code.length; i++) {
-                if (opcode(run.code[i]) == OP_SELF
-                        && "buyInapp".equals(rkConstStr(run, opC(run.code[i])))) {
-                    buyIdx = i;
-                    break;
-                }
-            }
-            if (buyIdx < 0) return false;
-            run.code[rfTest] = encAsBx(OP_JMP, 0, buyIdx - rfTest - 1);
-        }
-        return true;
-    }
-
-    private static boolean patchInappPriceDisplay(LuaProto inappLogic) {
-        LuaProto initAll = findSubProto(inappLogic, p ->
-                p.hasStr("_initAll")
-                        && p.hasStr("table")
-                        && p.hasStr("getProductId")
-                        && p.hasStr("productId")
-        );
-        if (initAll == null) return false;
-
-        int kCents = initAll.addStrConst("cents");
-        int kLocalized = initAll.addStrConst("localizedPrice");
-        int kToString = initAll.addStrConst("tostring");
-        int kHundred = initAll.addNumConst(100.0);
-        if (kCents >= 256 || kLocalized >= 256 || kToString >= 256) return false;
-
-        int productSetIdx = -1;
-        for (int i = 0; i < initAll.code.length; i++) {
-            if (opcode(initAll.code[i]) == OP_SETTABLE
-                    && "productId".equals(rkConstStr(initAll, opB(initAll.code[i])))) {
-                productSetIdx = i;
-                break;
-            }
-        }
-        if (productSetIdx < 0) return false;
-
-        if (productSetIdx + 1 < initAll.code.length
-                && opcode(initAll.code[productSetIdx + 1]) == OP_GETTABLE
-                && opA(initAll.code[productSetIdx + 1]) == 6
-                && opB(initAll.code[productSetIdx + 1]) == 5
-                && "cents".equals(rkConstStr(initAll, opC(initAll.code[productSetIdx + 1])))) {
-            return true;
-        }
-
-        int[] injected = new int[]{
-                encABC(OP_GETTABLE, 6, 5, rk(kCents)),
-                encABC(OP_TEST, 6, 0, 1),
-                encAsBx(OP_JMP, 0, 1),
-                encABx(OP_LOADK, 6, kHundred),
-                encABC(OP_GETGLOBAL, 7, 0, kToString),
-                encABC(OP_MOVE, 8, 6, 0),
-                encABC(OP_CALL, 7, 2, 2),
-                encABC(OP_SETTABLE, 5, rk(kLocalized), 7)
-        };
-        initAll.code = insertAt(initAll.code, productSetIdx + 1, injected);
-        initAll.maxStackSize = Math.max(initAll.maxStackSize, 9);
-        return true;
-    }
-
-    private static boolean patchInappToCaps(LuaProto inappMethod, LuaProto inappLogic) {
-        LuaProto buy = findSubProto(inappMethod, p ->
-                p.hasStr("newInfoObj")
-                        && p.hasStr("addInfoObj")
-                        && p.hasStr("nickname")
-                        && p.hasStr("purchaseTest")
-                        && p.hasStr("purshaceRF")
-                        && p.hasStr("HUAWEI")
-        );
-        if (buy == null) return false;
-        if (!isCapsBuyInapp(buy) && !patchBuyInappCaps(buy)) return false;
-        if (!patchRunBuyInappCaps(inappMethod)) return false;
-        if (!patchInappPriceDisplay(inappLogic)) return false;
-        return true;
-    }
-
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu) throws IOException {
-        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, false, false, false);
+        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, false, false);
     }
 
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps) throws IOException {
-        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, false, false);
+        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, false);
     }
 
     public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps, boolean unlockPremium) throws IOException {
-        return patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, false);
-    }
-
-    public static PatchResult patchCarBytes(byte[] rawCar, byte[] modloaderLu, byte[] mainNoGpgsLu, boolean infiniteCaps, boolean unlockPremium, boolean capsIap) throws IOException {
         if (!startsWith(modloaderLu, LUA51_HDR_32) || !startsWith(mainNoGpgsLu, LUA51_HDR_32)) {
             throw new IOException("Bundled ModLoader binaries do not have expected Lua 5.1 32-bit header");
         }
@@ -1053,37 +742,6 @@ public final class CarPatcher {
             } else if (car.map.containsKey(origPmBackup)) {
                 car.upsert(pmName, car.map.get(origPmBackup));
                 patched++;
-            }
-        }
-
-        String inappMethodName = "lib.inapp.method.inapp_method.lu";
-        String inappLogicName = "lib.inapp.inapp_logic.lu";
-        String origInappMethodBackup = "dayr_orig_inapp_method.lu";
-        String origInappLogicBackup = "dayr_orig_inapp_logic.lu";
-        if (car.map.containsKey(inappMethodName) && car.map.containsKey(inappLogicName)) {
-            if (capsIap) {
-                if (!car.map.containsKey(origInappMethodBackup)) {
-                    car.upsert(origInappMethodBackup, car.map.get(inappMethodName));
-                }
-                if (!car.map.containsKey(origInappLogicBackup)) {
-                    car.upsert(origInappLogicBackup, car.map.get(inappLogicName));
-                }
-                LuaChunk methodChunk = LuaChunk.parse(car.map.get(origInappMethodBackup));
-                LuaChunk logicChunk = LuaChunk.parse(car.map.get(origInappLogicBackup));
-                if (patchInappToCaps(methodChunk.proto, logicChunk.proto)) {
-                    car.upsert(inappMethodName, methodChunk.serialize());
-                    car.upsert(inappLogicName, logicChunk.serialize());
-                    patched += 2;
-                }
-            } else {
-                if (car.map.containsKey(origInappMethodBackup)) {
-                    car.upsert(inappMethodName, car.map.get(origInappMethodBackup));
-                    patched++;
-                }
-                if (car.map.containsKey(origInappLogicBackup)) {
-                    car.upsert(inappLogicName, car.map.get(origInappLogicBackup));
-                    patched++;
-                }
             }
         }
 
