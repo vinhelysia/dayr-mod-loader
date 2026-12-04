@@ -52,6 +52,9 @@ enum Commands {
         /// Disable offline shop / GPGS / Play licensing bypass
         #[arg(long)]
         no_shop_bypass: bool,
+        /// Disable Caps-priced in-app purchases (real-money IAP becomes Caps)
+        #[arg(long)]
+        no_caps_iap: bool,
         /// Disable automatic one-time BelAZ grant
         #[arg(long)]
         no_belaz: bool,
@@ -118,6 +121,9 @@ enum Commands {
         /// Disable shop/licensing bypass
         #[arg(long)]
         no_shop_bypass: bool,
+        /// Disable Caps-priced in-app purchases (real-money IAP becomes Caps)
+        #[arg(long)]
+        no_caps_iap: bool,
         /// Disable BelAZ auto-grant
         #[arg(long)]
         no_belaz: bool,
@@ -242,7 +248,7 @@ fn main() -> Result<()> {
             println!("CAR bytes: {}", raw_car.len());
             println!("CAR SHA-256: {}", sha256_hex(&raw_car));
             println!("CAR round-trip exact: {rt_ok}");
-            println!("Patch target verification: OK (all 12 target modules valid)");
+            println!("Patch target verification: OK (all target modules valid)");
         }
         Commands::Prepare {
             source,
@@ -251,6 +257,7 @@ fn main() -> Result<()> {
             no_caps,
             no_premium,
             no_shop_bypass,
+            no_caps_iap,
             no_belaz,
             no_unbreakable_belaz,
             no_desktop,
@@ -263,6 +270,7 @@ fn main() -> Result<()> {
                 caps: if no_caps { None } else { Some(caps) },
                 premium: !no_premium,
                 shop_bypass: !no_shop_bypass,
+                caps_iap: !no_caps_iap,
                 grant_belaz: !no_belaz,
                 unbreakable_belaz: !no_unbreakable_belaz,
                 disable_gpgs: false,
@@ -347,6 +355,7 @@ fn main() -> Result<()> {
             no_caps,
             no_premium,
             no_shop_bypass,
+            no_caps_iap,
             no_belaz,
             no_unbreakable_belaz,
             no_modloader,
@@ -359,6 +368,7 @@ fn main() -> Result<()> {
                 caps: if no_caps { None } else { Some(2_147_483_647.0) },
                 premium: !no_premium,
                 shop_bypass: !no_shop_bypass,
+                caps_iap: !no_caps_iap,
                 grant_belaz: !no_belaz,
                 unbreakable_belaz: !no_unbreakable_belaz,
                 disable_gpgs: !allow_gpgs,

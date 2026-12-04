@@ -105,6 +105,8 @@ struct LauncherConfig {
     caps_value: String,
     premium: bool,
     shop_bypass: bool,
+    #[serde(default = "default_true")]
+    caps_iap: bool,
     grant_belaz: bool,
     unbreakable_belaz: bool,
 }
@@ -277,6 +279,7 @@ fn load_or_default_config(base_dir: &Path, config_path: &Path) -> LauncherConfig
         caps_value: "2147483647".to_string(),
         premium: true,
         shop_bypass: true,
+        caps_iap: true,
         grant_belaz: true,
         unbreakable_belaz: true,
     }
@@ -1037,6 +1040,7 @@ impl LauncherApp {
             caps,
             premium: self.cfg.premium,
             shop_bypass: self.cfg.shop_bypass,
+            caps_iap: self.cfg.caps_iap,
             grant_belaz: self.cfg.grant_belaz,
             unbreakable_belaz: self.cfg.unbreakable_belaz,
             disable_gpgs: self.cfg.android_no_gpgs && target == PatchTarget::Android,
@@ -2333,6 +2337,9 @@ impl LauncherApp {
                             if self.cfg.shop_bypass {
                                 v.push((UiIcon::ShieldCheck, "Shop Bypass".to_string()));
                             }
+                            if self.cfg.caps_iap {
+                                v.push((UiIcon::Coins, "IAP → Caps".to_string()));
+                            }
                             if self.cfg.grant_belaz {
                                 v.push((UiIcon::Wrench, "BelAZ".to_string()));
                             }
@@ -2531,6 +2538,11 @@ impl LauncherApp {
                 ui.horizontal(|ui| {
                     draw_inline_icon(ui, 15.0, UiIcon::ShieldCheck, OLIVE_READY);
                     dirty |= ui.checkbox(&mut self.cfg.shop_bypass, t.patch_shop_bypass).changed();
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    draw_inline_icon(ui, 15.0, UiIcon::Coins, SAND_BRIGHT);
+                    dirty |= ui.checkbox(&mut self.cfg.caps_iap, t.patch_caps_iap).changed();
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -4796,6 +4808,7 @@ fn patch_configs_match(a: &PatchConfig, b: &PatchConfig) -> bool {
         && a.caps.map(f64::to_bits) == b.caps.map(f64::to_bits)
         && a.premium == b.premium
         && a.shop_bypass == b.shop_bypass
+        && a.caps_iap == b.caps_iap
         && a.grant_belaz == b.grant_belaz
         && a.unbreakable_belaz == b.unbreakable_belaz
         && a.disable_gpgs == b.disable_gpgs

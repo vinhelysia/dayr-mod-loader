@@ -125,6 +125,7 @@ public final class MainActivity extends Activity {
     private TextView installProgressView;
     private Switch infiniteCapsSwitch;
     private Switch unlockPremiumSwitch;
+    private Switch capsIapSwitch;
     private Button patchInstalledBtn;
     private Button buildFromFileBtn;
     private LinearLayout step3Box;
@@ -612,6 +613,38 @@ public final class MainActivity extends Activity {
         });
         capsRow.addView(infiniteCapsSwitch);
         optsBox.addView(capsRow);
+
+        LinearLayout iapRow = new LinearLayout(this);
+        iapRow.setOrientation(LinearLayout.HORIZONTAL);
+        iapRow.setGravity(Gravity.CENTER_VERTICAL);
+        iapRow.setPadding(0, dp(8), 0, 0);
+
+        iapRow.addView(makeIconChip(R.drawable.ic_coins, COL_SAND));
+
+        LinearLayout iapTextCol = new LinearLayout(this);
+        iapTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView iapTitle = new TextView(this);
+        iapTitle.setText(Strings.optCapsIapTitle(lang));
+        iapTitle.setTextColor(COL_BONE);
+        iapTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        iapTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        iapTextCol.addView(iapTitle);
+
+        TextView iapDesc = new TextView(this);
+        iapDesc.setText(Strings.optCapsIapDesc(lang));
+        iapDesc.setTextColor(COL_MUTED);
+        iapDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        iapTextCol.addView(iapDesc);
+        iapRow.addView(iapTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        capsIapSwitch = new Switch(this);
+        capsIapSwitch.setChecked(Strings.getCapsIapOption(this));
+        capsIapSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            Strings.setCapsIapOption(this, checked);
+            renderInstallStatus();
+        });
+        iapRow.addView(capsIapSwitch);
+        optsBox.addView(iapRow);
 
         View optsDivider = new View(this);
         optsDivider.setBackgroundColor(COL_BORDER);
@@ -1534,6 +1567,9 @@ public final class MainActivity extends Activity {
         if (unlockPremiumSwitch != null) {
             unlockPremiumSwitch.setEnabled(enabled);
         }
+        if (capsIapSwitch != null) {
+            capsIapSwitch.setEnabled(enabled);
+        }
     }
 
     private boolean ensureOfflineTargetReady() {
@@ -1677,6 +1713,7 @@ public final class MainActivity extends Activity {
         }
         final boolean infiniteCaps = Strings.getInfiniteCapsOption(this);
         final boolean unlockPremium = Strings.getUnlockPremiumOption(this);
+        final boolean capsIap = Strings.getCapsIapOption(this);
         final File baseApk = new File(insp.sourceDir);
         final List<File> splits = new ArrayList<>();
         if (insp.splitSourceDirs != null) {
@@ -1690,13 +1727,13 @@ public final class MainActivity extends Activity {
             }
         }
         setInstallProgress(2, Strings.installStartingInstalled(lang));
-        runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
+        runBuilderWorker(infiniteCaps, unlockPremium, capsIap, workDir -> {
             byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromApkList(
-                    baseApk, splits, modBytes, mainBytes, infiniteCaps, unlockPremium, workDir, outApk, mat, this::setInstallProgress);
+                    baseApk, splits, modBytes, mainBytes, infiniteCaps, unlockPremium, capsIap, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 
@@ -1717,8 +1754,9 @@ public final class MainActivity extends Activity {
         final String fileName = rawName;
         final boolean infiniteCaps = Strings.getInfiniteCapsOption(this);
         final boolean unlockPremium = Strings.getUnlockPremiumOption(this);
+        final boolean capsIap = Strings.getCapsIapOption(this);
         setInstallProgress(2, Strings.installCopyingFile(lang));
-        runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
+        runBuilderWorker(infiniteCaps, unlockPremium, capsIap, workDir -> {
             File localCopy = new File(workDir, fileName);
             try (InputStream is = getContentResolver().openInputStream(uri);
                  FileOutputStream fos = new FileOutputStream(localCopy)) {
@@ -1734,7 +1772,7 @@ public final class MainActivity extends Activity {
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
             File outApk = LocalApkProvider.getApkFile(this);
             return OnDeviceApkBuilder.buildFromXapkOrApkFile(
-                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, infiniteCaps, unlockPremium, workDir, outApk, mat, this::setInstallProgress);
+                    localCopy, Build.SUPPORTED_ABIS, modBytes, mainBytes, infiniteCaps, unlockPremium, capsIap, workDir, outApk, mat, this::setInstallProgress);
         });
     }
 
@@ -1742,7 +1780,7 @@ public final class MainActivity extends Activity {
         OnDeviceApkBuilder.BuildReport run(File workDir) throws Exception;
     }
 
-    private void runBuilderWorker(final boolean builtCaps, final boolean builtPrem, BuildTask task) {
+    private void runBuilderWorker(final boolean builtCaps, final boolean builtPrem, final boolean builtCapsIap, BuildTask task) {
         isBuildingApk = true;
         updateBuildButtonsState();
         new Thread(() -> {
@@ -1757,7 +1795,7 @@ public final class MainActivity extends Activity {
                     isBuildingApk = false;
                     lastInstallProgressPct = 100;
                     lastInstallProgressMsg = doneMsg;
-                    Strings.recordBuiltOptions(this, builtCaps, builtPrem);
+                    Strings.recordBuiltOptions(this, builtCaps, builtPrem, builtCapsIap);
                     refreshAll();
                     Toast.makeText(this, "Offline Day R v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
                 });
@@ -1839,7 +1877,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.4.0";
+        return "1.4.1";
     }
 
     private void onCheckAppUpdateClicked() {

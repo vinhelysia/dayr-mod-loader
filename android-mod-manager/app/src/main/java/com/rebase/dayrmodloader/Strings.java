@@ -12,8 +12,10 @@ public final class Strings {
     private static final String KEY_LANG = "ui_lang";
     private static final String KEY_INF_CAPS = "opt_infinite_caps";
     private static final String KEY_UNLOCK_PREMIUM = "opt_unlock_premium";
+    private static final String KEY_CAPS_IAP = "opt_caps_iap";
     private static final String KEY_BUILT_CAPS = "last_built_infinite_caps";
     private static final String KEY_BUILT_PREMIUM = "last_built_unlock_premium";
+    private static final String KEY_BUILT_CAPS_IAP = "last_built_caps_iap";
     private static final String KEY_HAS_BUILT_META = "has_built_opts_meta";
 
     private Strings() {}
@@ -40,12 +42,24 @@ public final class Strings {
                 .apply();
     }
 
-    public static void recordBuiltOptions(Context ctx, boolean infiniteCaps, boolean unlockPremium) {
+    public static boolean getCapsIapOption(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CAPS_IAP, true);
+    }
+
+    public static void setCapsIapOption(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_CAPS_IAP, enabled)
+                .apply();
+    }
+
+    public static void recordBuiltOptions(Context ctx, boolean infiniteCaps, boolean unlockPremium, boolean capsIap) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_HAS_BUILT_META, true)
                 .putBoolean(KEY_BUILT_CAPS, infiniteCaps)
                 .putBoolean(KEY_BUILT_PREMIUM, unlockPremium)
+                .putBoolean(KEY_BUILT_CAPS_IAP, capsIap)
                 .apply();
     }
 
@@ -57,8 +71,12 @@ public final class Strings {
         if (!sp.getBoolean(KEY_HAS_BUILT_META, false)) {
             return false;
         }
+        if (!sp.contains(KEY_BUILT_CAPS_IAP)) {
+            return true;
+        }
         return sp.getBoolean(KEY_INF_CAPS, false) != sp.getBoolean(KEY_BUILT_CAPS, false)
-                || sp.getBoolean(KEY_UNLOCK_PREMIUM, false) != sp.getBoolean(KEY_BUILT_PREMIUM, false);
+                || sp.getBoolean(KEY_UNLOCK_PREMIUM, false) != sp.getBoolean(KEY_BUILT_PREMIUM, false)
+                || sp.getBoolean(KEY_CAPS_IAP, true) != sp.getBoolean(KEY_BUILT_CAPS_IAP, true);
     }
 
     public static String getLang(Context ctx) {
@@ -196,6 +214,16 @@ public final class Strings {
         return isVi(l)
                 ? "Quạ, Rương Premium, đặc quyền thêm"
                 : "Raven, Premium chests, extra perks";
+    }
+
+    public static String optCapsIapTitle(String l) {
+        return isVi(l) ? "Mua bằng tiền thật → Nắp chai" : "Real-Money IAP → Caps";
+    }
+
+    public static String optCapsIapDesc(String l) {
+        return isVi(l)
+                ? "Gói Caps, Premium, ưu đãi và Battle Pass mua bằng Nắp chai, không cần mạng"
+                : "Caps packs, premium, offers and battle pass cost Caps, fully offline";
     }
 
     public static String step1Title(String l) {

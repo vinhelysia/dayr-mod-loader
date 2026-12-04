@@ -102,6 +102,23 @@ public final class OnDeviceApkBuilder {
             ApkSignerV2.SigningMaterial signingMaterial,
             ProgressCallback cb
     ) throws Exception {
+        return buildFromApkList(baseApk, splitApks, modloaderLu, mainNoGpgsLu,
+                infiniteCaps, unlockPremium, false, workDir, outSignedApk, signingMaterial, cb);
+    }
+
+    public static BuildReport buildFromApkList(
+            File baseApk,
+            List<File> splitApks,
+            byte[] modloaderLu,
+            byte[] mainNoGpgsLu,
+            boolean infiniteCaps,
+            boolean unlockPremium,
+            boolean capsIap,
+            File workDir,
+            File outSignedApk,
+            ApkSignerV2.SigningMaterial signingMaterial,
+            ProgressCallback cb
+    ) throws Exception {
         if (!workDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
@@ -119,9 +136,10 @@ public final class OnDeviceApkBuilder {
         StringBuilder patchLabel = new StringBuilder("Patching game scripts (Offline No-GPGS + ModLoader v2");
         if (infiniteCaps) patchLabel.append(" + Infinite Caps");
         if (unlockPremium) patchLabel.append(" + Premium");
+        if (capsIap) patchLabel.append(" + IAP to Caps");
         patchLabel.append(")...");
         cb.onProgress(22, patchLabel.toString());
-        CarPatcher.PatchResult patchRes = CarPatcher.patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium);
+        CarPatcher.PatchResult patchRes = CarPatcher.patchCarBytes(rawCar, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, capsIap);
         rawCar = null; // allow GC before streaming APK entries
 
         cb.onProgress(40, "Merging split manifests & resources...");
@@ -234,6 +252,23 @@ public final class OnDeviceApkBuilder {
             ApkSignerV2.SigningMaterial signingMaterial,
             ProgressCallback cb
     ) throws Exception {
+        return buildFromXapkOrApkFile(sourceFile, preferredAbis, modloaderLu, mainNoGpgsLu,
+                infiniteCaps, unlockPremium, false, workDir, outSignedApk, signingMaterial, cb);
+    }
+
+    public static BuildReport buildFromXapkOrApkFile(
+            File sourceFile,
+            String[] preferredAbis,
+            byte[] modloaderLu,
+            byte[] mainNoGpgsLu,
+            boolean infiniteCaps,
+            boolean unlockPremium,
+            boolean capsIap,
+            File workDir,
+            File outSignedApk,
+            ApkSignerV2.SigningMaterial signingMaterial,
+            ProgressCallback cb
+    ) throws Exception {
         if (!workDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             workDir.mkdirs();
@@ -252,7 +287,7 @@ public final class OnDeviceApkBuilder {
                     }
                 }
                 if (baseEntryName == null) {
-                    return buildFromApkList(sourceFile, Collections.emptyList(), modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, workDir, outSignedApk, signingMaterial, cb);
+                    return buildFromApkList(sourceFile, Collections.emptyList(), modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, capsIap, workDir, outSignedApk, signingMaterial, cb);
                 }
 
                 // Extract base APK + matching splits from XAPK cleanly
@@ -285,7 +320,7 @@ public final class OnDeviceApkBuilder {
                 if (baseApk == null) {
                     throw new IOException(baseEntryName + " missing inside XAPK");
                 }
-                return buildFromApkList(baseApk, splits, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, workDir, outSignedApk, signingMaterial, cb);
+                return buildFromApkList(baseApk, splits, modloaderLu, mainNoGpgsLu, infiniteCaps, unlockPremium, capsIap, workDir, outSignedApk, signingMaterial, cb);
             }
         } finally {
             deleteRecursively(stage);

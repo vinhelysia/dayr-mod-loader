@@ -19,6 +19,8 @@ pub struct PatchConfig {
     pub caps: Option<f64>,
     pub premium: bool,
     pub shop_bypass: bool,
+    #[serde(default = "default_true_patch")]
+    pub caps_iap: bool,
     pub grant_belaz: bool,
     pub unbreakable_belaz: bool,
     #[serde(default = "default_true_patch")]
@@ -39,6 +41,7 @@ impl Default for PatchConfig {
             caps: Some(2_147_483_647.0),
             premium: true,
             shop_bypass: true,
+            caps_iap: true,
             grant_belaz: true,
             unbreakable_belaz: true,
             disable_gpgs: true,
@@ -408,6 +411,324 @@ fn patch_shop_bypass(
     Ok(())
 }
 
+fn rk_const_str<'a>(proto: &'a LuaProto, rk: u32) -> Option<&'a str> {
+    if rk & 0x100 != 0 {
+        proto
+            .consts
+            .get((rk & 0xFF) as usize)
+            .and_then(|c| c.as_str())
+    } else {
+        None
+    }
+}
+
+/// Turn every real-money in-app purchase into a Caps purchase.
+///
+/// `buyInapp` is called on the in-app product object (`main.inapp:get(id)`),
+/// so `self.cents` carries the original fiat price in cents. The function is
+/// replaced with a local flow that checks the Caps balance, spends Caps and
+/// grants the product through `complete`, never contacting the store.
+///
+/// `runBuyInapp` is patched to skip its multiplayer/load guard and its
+/// YooKassa RF branch so the local Caps flow is always used (offline too).
+///
+/// `initAll` shows the Caps amount instead of the localized fiat price.
+fn patch_inapp_to_caps(inapp_method: &mut LuaProto, inapp_logic: &mut LuaProto) -> Result<()> {
+    patch_buy_inapp_caps(inapp_method)?;
+    patch_run_buy_inapp_caps(inapp_method)?;
+    patch_inapp_price_display(inapp_logic)?;
+    Ok(())
+}
+
+fn buy_inapp_already_caps(p: &LuaProto) -> bool {
+    p.code.len() == 70
+        && opcode(p.code[0]) == Op::GetTable as u32
+        && op_a(p.code[0]) == 2
+        && op_b(p.code[0]) == 0
+        && rk_const_str(p, op_c(p.code[0])) == Some("cents")
+}
+
+fn patch_buy_inapp_caps(inapp_method: &mut LuaProto) -> Result<()> {
+    let buy = find_subproto_mut(inapp_method, &|p| {
+        proto_has_str(p, "newInfoObj")
+            && proto_has_str(p, "addInfoObj")
+            && proto_has_str(p, "nickname")
+            && proto_has_str(p, "purchaseTest")
+            && proto_has_str(p, "purshaceRF")
+            && proto_has_str(p, "HUAWEI")
+    })
+    .context("lib.inapp.method.buyInapp signature not found")?;
+
+    if buy_inapp_already_caps(buy) {
+        return Ok(());
+    }
+
+    let k_cents = buy.add_str_const("cents");
+    let k_hundred = buy.add_num_const(100.0);
+    let k_one = buy.add_num_const(1.0);
+    let k_main = buy.add_str_const("main");
+    let k_profile = buy.add_str_const("profile");
+    let k_get_caps = buy.add_str_const("getCaps");
+    let k_interface = buy.add_str_const("interface");
+    let k_open = buy.add_str_const("open");
+    let k_id = buy.add_str_const("id");
+    let k_message = buy.add_str_const("message");
+    let k_title = buy.add_str_const("title");
+    let k_strings = buy.add_str_const("strings");
+    let k_warning = buy.add_str_const("warning");
+    let k_text = buy.add_str_const("text");
+    let k_not_enough = buy.add_str_const("iNotHaveCaps");
+    let k_new_info = buy.add_str_const("newInfoObj");
+    let k_add_info = buy.add_str_const("addInfoObj");
+    let k_info = buy.add_str_const("info");
+    let k_is_change_name = buy.add_str_const("isChangeName");
+    let k_nickname = buy.add_str_const("nickname");
+    let k_edit = buy.add_str_const("edit");
+    let k_name_new = buy.add_str_const("nameNew");
+    let k_save = buy.add_str_const("save");
+    let k_game = buy.add_str_const("game");
+    let k_inapp_obj = buy.add_str_const("inappObj");
+    let k_spend_caps = buy.add_str_const("spendCaps");
+    let k_complete = buy.add_str_const("complete");
+
+    if [
+        k_cents,
+        k_main,
+        k_profile,
+        k_get_caps,
+        k_interface,
+        k_open,
+        k_id,
+        k_message,
+        k_title,
+        k_strings,
+        k_warning,
+        k_text,
+        k_not_enough,
+        k_new_info,
+        k_add_info,
+        k_info,
+        k_is_change_name,
+        k_nickname,
+        k_edit,
+        k_name_new,
+        k_save,
+        k_game,
+        k_inapp_obj,
+        k_spend_caps,
+        k_complete,
+    ]
+    .into_iter()
+    .any(|k| k >= 256)
+    {
+        bail!("buyInapp constant index overflow (>= 256)");
+    }
+
+    // Equivalent Lua:
+    //   local price = self.cents or 100
+    //   if price < 1 then price = 1 end
+    //   if main.profile:getCaps() < price then
+    //     main.interface:open({id = "message", title = strings.warning,
+    //                          text = strings.iNotHaveCaps})
+    //     return
+    //   end
+    //   data = data or {}
+    //   local info = self:newInfoObj(data)
+    //   if info then self:addInfoObj({info = info}) end
+    //   if data.isChangeName and data.nickname then
+    //     main.profile:edit("nameNew", data.nickname)
+    //     main.profile:save()
+    //   end
+    //   main.game:save()
+    //   data.inappObj = self
+    //   data.info = info
+    //   main.profile:spendCaps(price)
+    //   self:complete(data)
+    buy.code = vec![
+        enc_abc(Op::GetTable, 2, 0, rk_k(k_cents)),
+        enc_abc(Op::Test, 2, 0, 1),
+        enc_asbx(Op::Jmp, 0, 1),
+        enc_abx(Op::LoadK, 2, k_hundred),
+        enc_abc(Op::Lt, 0, 2, rk_k(k_one)),
+        enc_asbx(Op::Jmp, 0, 1),
+        enc_abx(Op::LoadK, 2, k_one),
+        enc_abc(Op::GetGlobal, 3, 0, k_main),
+        enc_abc(Op::GetTable, 3, 3, rk_k(k_profile)),
+        enc_abc(Op::SelfOp, 3, 3, rk_k(k_get_caps)),
+        enc_abc(Op::Call, 3, 2, 2),
+        enc_abc(Op::Lt, 0, 3, 2),
+        enc_asbx(Op::Jmp, 0, 13),
+        enc_abc(Op::GetGlobal, 4, 0, k_main),
+        enc_abc(Op::GetTable, 4, 4, rk_k(k_interface)),
+        enc_abc(Op::SelfOp, 4, 4, rk_k(k_open)),
+        enc_abc(Op::NewTable, 6, 0, 3),
+        enc_abc(Op::SetTable, 6, rk_k(k_id), rk_k(k_message)),
+        enc_abc(Op::GetGlobal, 7, 0, k_strings),
+        enc_abc(Op::GetTable, 7, 7, rk_k(k_warning)),
+        enc_abc(Op::SetTable, 6, rk_k(k_title), 7),
+        enc_abc(Op::GetGlobal, 7, 0, k_strings),
+        enc_abc(Op::GetTable, 7, 7, rk_k(k_not_enough)),
+        enc_abc(Op::SetTable, 6, rk_k(k_text), 7),
+        enc_abc(Op::Call, 4, 3, 1),
+        enc_abc(Op::Return, 0, 1, 0),
+        enc_abc(Op::Test, 1, 0, 1),
+        enc_asbx(Op::Jmp, 0, 2),
+        enc_abc(Op::NewTable, 4, 0, 0),
+        enc_abc(Op::Move, 1, 4, 0),
+        enc_abc(Op::SelfOp, 4, 0, rk_k(k_new_info)),
+        enc_abc(Op::Move, 6, 1, 0),
+        enc_abc(Op::Call, 4, 3, 2),
+        enc_abc(Op::Test, 4, 0, 0),
+        enc_asbx(Op::Jmp, 0, 4),
+        enc_abc(Op::SelfOp, 5, 0, rk_k(k_add_info)),
+        enc_abc(Op::NewTable, 7, 0, 1),
+        enc_abc(Op::SetTable, 7, rk_k(k_info), 4),
+        enc_abc(Op::Call, 5, 3, 1),
+        enc_abc(Op::GetTable, 5, 1, rk_k(k_is_change_name)),
+        enc_abc(Op::Test, 5, 0, 0),
+        enc_asbx(Op::Jmp, 0, 13),
+        enc_abc(Op::GetTable, 5, 1, rk_k(k_nickname)),
+        enc_abc(Op::Test, 5, 0, 0),
+        enc_asbx(Op::Jmp, 0, 10),
+        enc_abc(Op::GetGlobal, 5, 0, k_main),
+        enc_abc(Op::GetTable, 5, 5, rk_k(k_profile)),
+        enc_abc(Op::SelfOp, 5, 5, rk_k(k_edit)),
+        enc_abx(Op::LoadK, 7, k_name_new),
+        enc_abc(Op::GetTable, 8, 1, rk_k(k_nickname)),
+        enc_abc(Op::Call, 5, 4, 1),
+        enc_abc(Op::GetGlobal, 5, 0, k_main),
+        enc_abc(Op::GetTable, 5, 5, rk_k(k_profile)),
+        enc_abc(Op::SelfOp, 5, 5, rk_k(k_save)),
+        enc_abc(Op::Call, 5, 2, 1),
+        enc_abc(Op::GetGlobal, 5, 0, k_main),
+        enc_abc(Op::GetTable, 5, 5, rk_k(k_game)),
+        enc_abc(Op::SelfOp, 5, 5, rk_k(k_save)),
+        enc_abc(Op::Call, 5, 2, 1),
+        enc_abc(Op::SetTable, 1, rk_k(k_inapp_obj), 0),
+        enc_abc(Op::SetTable, 1, rk_k(k_info), 4),
+        enc_abc(Op::GetGlobal, 5, 0, k_main),
+        enc_abc(Op::GetTable, 5, 5, rk_k(k_profile)),
+        enc_abc(Op::SelfOp, 5, 5, rk_k(k_spend_caps)),
+        enc_abc(Op::Move, 7, 2, 0),
+        enc_abc(Op::Call, 5, 3, 1),
+        enc_abc(Op::SelfOp, 5, 0, rk_k(k_complete)),
+        enc_abc(Op::Move, 7, 1, 0),
+        enc_abc(Op::Call, 5, 3, 1),
+        enc_abc(Op::Return, 0, 1, 0),
+    ];
+    buy.maxstacksize = buy.maxstacksize.max(9);
+    buy.nlines = 0;
+    buy.lineinfo.clear();
+    Ok(())
+}
+
+fn patch_run_buy_inapp_caps(inapp_method: &mut LuaProto) -> Result<()> {
+    let run = find_subproto_mut(inapp_method, &|p| {
+        proto_has_str(p, "checkRunBuyInapp")
+            && proto_has_str(p, "inappObj")
+            && proto_has_str(p, "openInappRF")
+            && proto_has_str(p, "buyInapp")
+    })
+    .context("lib.inapp.method.runBuyInapp signature not found")?;
+
+    // 1) Skip `checkRunBuyInapp` (multiplayer auth / product load guard):
+    //    offline profiles are not authorized for the real store but the
+    //    Caps flow is fully local.
+    let check_idx = run
+        .code
+        .iter()
+        .position(|&ins| {
+            opcode(ins) == Op::SelfOp as u32
+                && rk_const_str(run, op_c(ins)) == Some("checkRunBuyInapp")
+        })
+        .context("runBuyInapp checkRunBuyInapp call not found")?;
+    if let Some(guard_test) = (check_idx + 1..(check_idx + 6).min(run.code.len()))
+        .find(|&i| opcode(run.code[i]) == Op::Test as u32)
+    {
+        if opcode(*run.code.get(guard_test + 1).context("guard JMP missing")?) != Op::Jmp as u32
+            || opcode(*run.code.get(guard_test + 2).context("guard RETURN missing")?)
+                != Op::Return as u32
+        {
+            bail!("runBuyInapp guard layout mismatch");
+        }
+        let guard_target = guard_test + 3;
+        run.code[guard_test] =
+            enc_asbx(Op::Jmp, 0, guard_target as i32 - guard_test as i32 - 1);
+    }
+
+    // 2) Never take the YooKassa `openInappRF` branch: jump straight to
+    //    `self:buyInapp(data)`.
+    let open_idx = run
+        .code
+        .iter()
+        .position(|&ins| {
+            opcode(ins) == Op::SelfOp as u32 && rk_const_str(run, op_c(ins)) == Some("openInappRF")
+        })
+        .context("runBuyInapp openInappRF call not found")?;
+    if let Some(rf_test) = (open_idx.saturating_sub(5)..open_idx)
+        .rev()
+        .find(|&i| opcode(run.code[i]) == Op::Test as u32)
+    {
+        let buy_idx = (open_idx + 1..run.code.len())
+            .find(|&i| {
+                let ins = run.code[i];
+                opcode(ins) == Op::SelfOp as u32 && rk_const_str(run, op_c(ins)) == Some("buyInapp")
+            })
+            .context("runBuyInapp buyInapp call not found")?;
+        run.code[rf_test] = enc_asbx(Op::Jmp, 0, buy_idx as i32 - rf_test as i32 - 1);
+    }
+    Ok(())
+}
+
+fn patch_inapp_price_display(inapp_logic: &mut LuaProto) -> Result<()> {
+    let init_all = find_subproto_mut(inapp_logic, &|p| {
+        proto_has_str(p, "_initAll")
+            && proto_has_str(p, "table")
+            && proto_has_str(p, "getProductId")
+            && proto_has_str(p, "productId")
+    })
+    .context("lib.inapp.initAll signature not found")?;
+
+    let k_cents = init_all.add_str_const("cents");
+    let k_localized = init_all.add_str_const("localizedPrice");
+    let k_tostring = init_all.add_str_const("tostring");
+    let k_hundred = init_all.add_num_const(100.0);
+
+    let product_set_idx = init_all
+        .code
+        .iter()
+        .position(|&ins| {
+            opcode(ins) == Op::SetTable as u32
+                && rk_const_str(init_all, op_b(ins)) == Some("productId")
+        })
+        .context("initAll productId assignment not found")?;
+
+    if init_all.code.get(product_set_idx + 1).is_some_and(|&ins| {
+        opcode(ins) == Op::GetTable as u32
+            && op_a(ins) == 6
+            && op_b(ins) == 5
+            && rk_const_str(init_all, op_c(ins)) == Some("cents")
+    }) {
+        return Ok(());
+    }
+
+    let mut injected = vec![
+        enc_abc(Op::GetTable, 6, 5, rk_k(k_cents)),
+        enc_abc(Op::Test, 6, 0, 1),
+        enc_asbx(Op::Jmp, 0, 1),
+        enc_abx(Op::LoadK, 6, k_hundred),
+        enc_abc(Op::GetGlobal, 7, 0, k_tostring),
+        enc_abc(Op::Move, 8, 6, 0),
+        enc_abc(Op::Call, 7, 2, 2),
+        enc_abc(Op::SetTable, 5, rk_k(k_localized), 7),
+    ];
+    init_all
+        .code
+        .splice(product_set_idx + 1..product_set_idx + 1, injected.drain(..));
+    init_all.maxstacksize = init_all.maxstacksize.max(9);
+    Ok(())
+}
+
 fn patch_grant_belaz(game_proto: &mut LuaProto) -> Result<()> {
     let gs = find_subproto_mut(game_proto, &|p| {
         proto_has_str(p, "main")
@@ -575,6 +896,9 @@ pub fn verify_patch_targets(car: &CarArchive) -> Result<()> {
         "lib.managers.premium_manager.lu",
         "lib.config.server_config.lu",
         "lib.shop.shop_v2_partial_logic.lu",
+        "lib.shop.shop_logic.lu",
+        "lib.inapp.method.inapp_method.lu",
+        "lib.inapp.inapp_logic.lu",
         "lib.multiplayer.master.master_saves_controller.lu",
         "lib.game.lu",
         "lib.items.obj_list.transport.lu",
@@ -603,6 +927,8 @@ pub fn apply_patches(car: &mut CarArchive, cfg: &PatchConfig) -> Result<PatchRep
     let mut prem_mgr_chunk = parse_checked(car, "lib.managers.premium_manager.lu")?;
     let mut srv_cfg_chunk = parse_checked(car, "lib.config.server_config.lu")?;
     let mut shop_v2_chunk = parse_checked(car, "lib.shop.shop_v2_partial_logic.lu")?;
+    let mut inapp_method_chunk = parse_checked(car, "lib.inapp.method.inapp_method.lu")?;
+    let mut inapp_logic_chunk = parse_checked(car, "lib.inapp.inapp_logic.lu")?;
     let mut msc_chunk = parse_checked(car, "lib.multiplayer.master.master_saves_controller.lu")?;
     let mut game_chunk = parse_checked(car, "lib.game.lu")?;
     let mut transport_chunk = parse_checked(car, "lib.items.obj_list.transport.lu")?;
@@ -610,7 +936,7 @@ pub fn apply_patches(car: &mut CarArchive, cfg: &PatchConfig) -> Result<PatchRep
     let mut yookassa_chunk = parse_checked(car, "lib.shop.yookassa_logic.lu")?;
     let mut loading_list_chunk = parse_checked(car, "lib.loading.loading_list.lu")?;
 
-    let mut touched = [false; 12];
+    let mut touched = [false; 15];
 
     if cfg.desktop_mode && cfg.target == PatchTarget::PcDesktop {
         match (
@@ -702,6 +1028,17 @@ pub fn apply_patches(car: &mut CarArchive, cfg: &PatchConfig) -> Result<PatchRep
         }
     }
 
+    if cfg.caps_iap {
+        match patch_inapp_to_caps(&mut inapp_method_chunk.proto, &mut inapp_logic_chunk.proto) {
+            Ok(()) => {
+                touched[12] = true;
+                touched[13] = true;
+                applied.push("caps_iap (real-money purchases cost Caps)".to_string());
+            }
+            Err(e) => warnings.push(format!("caps_iap patch skipped: {e}")),
+        }
+    }
+
     if cfg.grant_belaz {
         match patch_grant_belaz(&mut game_chunk.proto) {
             Ok(()) => {
@@ -729,6 +1066,8 @@ pub fn apply_patches(car: &mut CarArchive, cfg: &PatchConfig) -> Result<PatchRep
         ("lib.managers.premium_manager.lu", prem_mgr_chunk, touched[3]),
         ("lib.config.server_config.lu", srv_cfg_chunk, touched[4]),
         ("lib.shop.shop_v2_partial_logic.lu", shop_v2_chunk, touched[5]),
+        ("lib.inapp.method.inapp_method.lu", inapp_method_chunk, touched[12]),
+        ("lib.inapp.inapp_logic.lu", inapp_logic_chunk, touched[13]),
         ("lib.multiplayer.master.master_saves_controller.lu", msc_chunk, touched[6]),
         ("lib.game.lu", game_chunk, touched[7]),
         ("lib.items.obj_list.transport.lu", transport_chunk, touched[8]),
