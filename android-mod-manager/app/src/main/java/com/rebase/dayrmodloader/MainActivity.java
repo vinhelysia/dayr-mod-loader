@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
     private static final int REQ_IMPORT_MOD = 9001;
@@ -123,6 +124,8 @@ public final class MainActivity extends Activity {
     private LinearLayout catalogTabContainer;
     private EditText catalogSearchInput;
     private String catalogSearchQuery = "";
+    private LoadingViews.ShimmerStripView catalogLoadingStrip;
+    private LoadingViews.SpinnerView catalogStatusSpinner;
     private TextView catalogStatusView;
     private Button catalogRefreshBtn;
     private LinearLayout catalogListContainer;
@@ -149,13 +152,16 @@ public final class MainActivity extends Activity {
     };
     private final Set<String> thumbFailedKeys = Collections.synchronizedSet(new HashSet<>());
     private final Set<String> thumbsInFlight = Collections.synchronizedSet(new HashSet<>());
+    private final Map<String, List<Consumer<Bitmap>>> pendingThumbWaiters = new HashMap<>();
 
     private LinearLayout savesTabContainer;
     private TextView saveStatusView;
     private LinearLayout savesListContainer;
 
     private TextView installBuiltStatusView;
+    private LoadingViews.ShimmerStripView installBuildShimmerStrip;
     private ProgressBar installProgressBar;
+    private LoadingViews.SpinnerView installBuildSpinner;
     private TextView installProgressView;
     private Switch infiniteCapsSwitch;
     private Switch unlockPremiumSwitch;
@@ -200,6 +206,12 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshAll();
+    }
+
+    @Override
+    protected void onDestroy() {
+        pendingThumbWaiters.clear();
+        super.onDestroy();
     }
 
     @Override
@@ -613,18 +625,38 @@ public final class MainActivity extends Activity {
         installProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         installProgressBar.setMax(100);
         installProgressBar.setProgress(lastInstallProgressPct);
+        LoadingViews.styleTacticalProgressBar(this, installProgressBar);
         LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
         pbLp.topMargin = dp(6);
         pbLp.bottomMargin = dp(4);
         step2Box.addView(installProgressBar, pbLp);
+
+        installBuildShimmerStrip = new LoadingViews.ShimmerStripView(this);
+        installBuildShimmerStrip.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        bsLp.bottomMargin = dp(5);
+        step2Box.addView(installBuildShimmerStrip, bsLp);
+
+        LinearLayout installProgRow = new LinearLayout(this);
+        installProgRow.setOrientation(LinearLayout.HORIZONTAL);
+        installProgRow.setGravity(Gravity.CENTER_VERTICAL);
+        installProgRow.setPadding(0, 0, 0, dp(8));
+
+        installBuildSpinner = new LoadingViews.SpinnerView(this, 13f, COL_SAND);
+        installBuildSpinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ibsLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+        ibsLp.rightMargin = dp(6);
+        installProgRow.addView(installBuildSpinner, ibsLp);
 
         installProgressView = new TextView(this);
         installProgressView.setTextColor(COL_MUTED);
         installProgressView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         installProgressView.setText(lastInstallProgressMsg);
-        installProgressView.setPadding(0, 0, 0, dp(8));
-        step2Box.addView(installProgressView);
+        installProgRow.addView(installProgressView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        step2Box.addView(installProgRow);
 
         patchInstalledBtn = makeActionButton(Strings.btnPatchInstalled(lang), COL_SAND, Color.parseColor("#14130F"));
         setButtonIcon(patchInstalledBtn, R.drawable.ic_nav_build, 14, Color.parseColor("#14130F"));
@@ -773,13 +805,32 @@ public final class MainActivity extends Activity {
         catalogTopBar.addView(catalogRefreshBtn, ghRefLp);
         catalogTabContainer.addView(catalogTopBar);
 
+        catalogLoadingStrip = new LoadingViews.ShimmerStripView(this);
+        catalogLoadingStrip.setVisibility(View.GONE);
+        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        stripLp.bottomMargin = dp(5);
+        catalogTabContainer.addView(catalogLoadingStrip, stripLp);
+
+        LinearLayout catalogStatusRow = new LinearLayout(this);
+        catalogStatusRow.setOrientation(LinearLayout.HORIZONTAL);
+        catalogStatusRow.setGravity(Gravity.CENTER_VERTICAL);
+        catalogStatusRow.setPadding(0, 0, 0, dp(6));
+
+        catalogStatusSpinner = new LoadingViews.SpinnerView(this, 13f, COL_SAND);
+        catalogStatusSpinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams csSpinLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+        csSpinLp.rightMargin = dp(6);
+        catalogStatusRow.addView(catalogStatusSpinner, csSpinLp);
+
         catalogStatusView = new TextView(this);
         catalogStatusView.setTextColor(COL_MUTED);
         catalogStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         catalogStatusView.setSingleLine(true);
         catalogStatusView.setEllipsize(TextUtils.TruncateAt.END);
-        catalogStatusView.setPadding(0, 0, 0, dp(6));
-        catalogTabContainer.addView(catalogStatusView);
+        catalogStatusRow.addView(catalogStatusView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        catalogTabContainer.addView(catalogStatusRow);
 
         ScrollView catalogScroll = new ScrollView(this);
         catalogListContainer = new LinearLayout(this);
@@ -1126,6 +1177,7 @@ public final class MainActivity extends Activity {
         frame.addView(iv, new LinearLayout.LayoutParams(innerPx, innerPx));
 
         Bitmap cached = null;
+        boolean remoteLoading = false;
         if (localIconPath != null && !localIconPath.isEmpty()) {
             String key = "local:" + localIconPath;
             cached = thumbBitmapCache.get(key);
@@ -1141,7 +1193,45 @@ public final class MainActivity extends Activity {
             String memKey = (remoteKey != null && !remoteKey.isEmpty()) ? remoteKey : remoteUrl;
             cached = thumbBitmapCache.get(memKey);
             if (cached == null && !thumbFailedKeys.contains(memKey)) {
+                remoteLoading = true;
                 iv.setTag(memKey);
+                final LoadingViews.ThumbShimmerDrawable shimmer = new LoadingViews.ThumbShimmerDrawable(this, 4f);
+                iv.setBackground(shimmer);
+                shimmer.start();
+                iv.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View v) {
+                        if (v.getBackground() == shimmer) shimmer.start();
+                    }
+
+                    @Override
+                    public void onViewDetachedFromWindow(View v) {
+                        shimmer.stop();
+                    }
+                });
+                List<Consumer<Bitmap>> waiters = pendingThumbWaiters.get(memKey);
+                if (waiters == null) {
+                    waiters = new ArrayList<>();
+                    pendingThumbWaiters.put(memKey, waiters);
+                }
+                waiters.add(loaded -> {
+                    shimmer.stop();
+                    if (!memKey.equals(iv.getTag())) {
+                        return;
+                    }
+                    iv.setBackground(null);
+                    if (loaded != null) {
+                        if (iv.isAttachedToWindow()) {
+                            iv.setAlpha(0f);
+                            iv.setImageBitmap(loaded);
+                            iv.animate().alpha(1f).setDuration(180L).start();
+                        } else {
+                            iv.setImageBitmap(loaded);
+                        }
+                    } else {
+                        iv.setImageDrawable(makeTintedIcon(R.drawable.ic_pkg, Math.max(16, sizeDp / 2), active ? COL_SAND : COL_MUTED));
+                    }
+                });
                 if (thumbsInFlight.add(memKey)) {
                     final int reqPx = dp(sizeDp);
                     final android.content.Context appCtx = getApplicationContext();
@@ -1151,13 +1241,14 @@ public final class MainActivity extends Activity {
                             thumbsInFlight.remove(memKey);
                             if (loaded != null) {
                                 thumbBitmapCache.put(memKey, loaded);
-                                if (memKey.equals(iv.getTag())) {
-                                    iv.setImageBitmap(loaded);
-                                } else if (activeTab == Tab.CATALOG) {
-                                    renderGitHubModsList(modStore.listMods());
-                                }
                             } else {
                                 thumbFailedKeys.add(memKey);
+                            }
+                            List<Consumer<Bitmap>> done = pendingThumbWaiters.remove(memKey);
+                            if (done != null) {
+                                for (Consumer<Bitmap> cb : done) {
+                                    cb.accept(loaded);
+                                }
                             }
                         });
                     });
@@ -1167,7 +1258,7 @@ public final class MainActivity extends Activity {
 
         if (cached != null) {
             iv.setImageBitmap(cached);
-        } else {
+        } else if (!remoteLoading) {
             iv.setImageDrawable(makeTintedIcon(R.drawable.ic_pkg, Math.max(16, sizeDp / 2), active ? COL_SAND : COL_MUTED));
         }
 
@@ -1219,14 +1310,24 @@ public final class MainActivity extends Activity {
     private void renderGitHubModsList(List<ModEntry> installedMods) {
         if (catalogRefreshBtn != null) {
             catalogRefreshBtn.setEnabled(!isFetchingRemoteMods);
+            catalogRefreshBtn.setAlpha(isFetchingRemoteMods ? 0.55f : 1.0f);
+        }
+        if (catalogLoadingStrip != null) {
+            catalogLoadingStrip.setVisibility(isFetchingRemoteMods ? View.VISIBLE : View.GONE);
+        }
+        if (catalogStatusSpinner != null) {
+            catalogStatusSpinner.setVisibility(isFetchingRemoteMods ? View.VISIBLE : View.GONE);
         }
         if (catalogStatusView != null) {
             if (isFetchingRemoteMods) {
                 catalogStatusView.setText(Strings.modsGitHubLoading(lang));
+                catalogStatusView.setTextColor(COL_SAND);
             } else if (!remoteCatalogStatus.isEmpty()) {
                 catalogStatusView.setText(remoteCatalogStatus);
+                catalogStatusView.setTextColor(COL_MUTED);
             } else {
                 catalogStatusView.setText(GitHubModCatalog.GITHUB_REPO_OWNER + "/" + GitHubModCatalog.GITHUB_REPO_NAME);
+                catalogStatusView.setTextColor(COL_MUTED);
             }
         }
 
@@ -1235,12 +1336,28 @@ public final class MainActivity extends Activity {
         }
         catalogListContainer.removeAllViews();
         if (isFetchingRemoteMods && remoteMods.isEmpty()) {
-            TextView loading = new TextView(this);
-            loading.setText(Strings.modsGitHubLoading(lang));
-            loading.setTextColor(COL_SAND);
-            loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            loading.setPadding(dp(4), dp(12), dp(4), dp(12));
-            catalogListContainer.addView(loading);
+            LinearLayout banner = makeBox(Color.parseColor("#181C22"), COL_SAND);
+            banner.setOrientation(LinearLayout.HORIZONTAL);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+
+            LoadingViews.SpinnerView heroSpinner = new LoadingViews.SpinnerView(this, 20f, Color.parseColor("#EAD19C"));
+            LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            hsLp.rightMargin = dp(10);
+            banner.addView(heroSpinner, hsLp);
+
+            TextView loadingTv = new TextView(this);
+            loadingTv.setText(Strings.modsGitHubLoading(lang));
+            loadingTv.setTextColor(Color.parseColor("#EAD19C"));
+            loadingTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            loadingTv.setTypeface(Typeface.DEFAULT_BOLD);
+            banner.addView(loadingTv, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            catalogListContainer.addView(banner, lpWithBottomMargin(10));
+
+            for (int i = 0; i < 4; i++) {
+                LoadingViews.SkeletonModCardView skel = new LoadingViews.SkeletonModCardView(this, i);
+                catalogListContainer.addView(skel, lpWithBottomMargin(8));
+            }
             return;
         }
 
@@ -1419,17 +1536,41 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(14), dp(20), dp(14));
 
-        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        pb.setMax(100);
-        pb.setProgress(0);
-        box.addView(pb, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout hdrRow = new LinearLayout(this);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        hdrRow.setPadding(0, 0, 0, dp(10));
+
+        LoadingViews.SpinnerView dlgSpinner = new LoadingViews.SpinnerView(this, 18f, COL_SAND);
+        LinearLayout.LayoutParams dsLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        dsLp.rightMargin = dp(8);
+        hdrRow.addView(dlgSpinner, dsLp);
 
         TextView msgView = new TextView(this);
         msgView.setText(Strings.dlgInstallingModTitle(lang, target.name));
+        msgView.setTextColor(COL_BONE);
         msgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        msgView.setPadding(0, dp(8), 0, 0);
-        box.addView(msgView);
+        msgView.setSingleLine(true);
+        msgView.setEllipsize(TextUtils.TruncateAt.END);
+        hdrRow.addView(msgView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView pctView = new TextView(this);
+        pctView.setText("0%");
+        pctView.setTextColor(COL_SAND);
+        pctView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        pctView.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pctLp.leftMargin = dp(8);
+        hdrRow.addView(pctView, pctLp);
+        box.addView(hdrRow);
+
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setProgress(0);
+        LoadingViews.styleTacticalProgressBar(this, pb);
+        box.addView(pb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
 
         AlertDialog progressDlg = new AlertDialog.Builder(this)
                 .setTitle(Strings.dlgInstallingModTitle(lang, target.name))
@@ -1446,7 +1587,9 @@ public final class MainActivity extends Activity {
                     final int spanPct = Math.max(1, 100 / totalSteps);
                     GitHubModCatalog.downloadAndInstallMod(m, modStore, getCacheDir(), (pct, fileMsg) ->
                             runOnUiThread(() -> {
-                                pb.setProgress(Math.min(100, basePct + (pct * spanPct) / 100));
+                                int totalPct = Math.min(100, basePct + (pct * spanPct) / 100);
+                                pb.setProgress(totalPct);
+                                pctView.setText(totalPct + "%");
                                 msgView.setText(fileMsg);
                             }));
                 }
@@ -1721,6 +1864,12 @@ public final class MainActivity extends Activity {
 
     private void updateBuildButtonsState() {
         boolean enabled = !isBuildingApk;
+        if (installBuildShimmerStrip != null) {
+            installBuildShimmerStrip.setVisibility(isBuildingApk ? View.VISIBLE : View.GONE);
+        }
+        if (installBuildSpinner != null) {
+            installBuildSpinner.setVisibility(isBuildingApk ? View.VISIBLE : View.GONE);
+        }
         if (patchInstalledBtn != null) {
             patchInstalledBtn.setEnabled(enabled);
             patchInstalledBtn.setAlpha(enabled ? 1f : 0.55f);
@@ -2036,7 +2185,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.5.1";
+        return "1.5.2";
     }
 
     private void onCheckAppUpdateClicked() {
@@ -2161,17 +2310,41 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(14), dp(20), dp(14));
 
-        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        pb.setMax(100);
-        pb.setProgress(0);
-        box.addView(pb, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout hdrRow = new LinearLayout(this);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        hdrRow.setPadding(0, 0, 0, dp(10));
+
+        LoadingViews.SpinnerView updSpinner = new LoadingViews.SpinnerView(this, 18f, COL_SAND);
+        LinearLayout.LayoutParams usLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        usLp.rightMargin = dp(8);
+        hdrRow.addView(updSpinner, usLp);
 
         TextView msgView = new TextView(this);
         msgView.setText(Strings.dlgDownloadingUpdate(lang, release.version));
+        msgView.setTextColor(COL_BONE);
         msgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        msgView.setPadding(0, dp(8), 0, 0);
-        box.addView(msgView);
+        msgView.setSingleLine(true);
+        msgView.setEllipsize(TextUtils.TruncateAt.END);
+        hdrRow.addView(msgView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView pctView = new TextView(this);
+        pctView.setText("0%");
+        pctView.setTextColor(COL_SAND);
+        pctView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        pctView.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pctLp.leftMargin = dp(8);
+        hdrRow.addView(pctView, pctLp);
+        box.addView(hdrRow);
+
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setProgress(0);
+        LoadingViews.styleTacticalProgressBar(this, pb);
+        box.addView(pb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
 
         AlertDialog progressDlg = new AlertDialog.Builder(this)
                 .setTitle(Strings.dlgAppUpdateTitle(lang, release.version))
@@ -2184,6 +2357,7 @@ public final class MainActivity extends Activity {
             try {
                 AppUpdater.downloadUpdateApk(release, destApk, (pct, status) -> runOnUiThread(() -> {
                     pb.setProgress(pct);
+                    pctView.setText(pct + "%");
                     msgView.setText(Strings.dlgDownloadingUpdate(lang, release.version) + " (" + status + ")");
                 }));
                 runOnUiThread(() -> {
