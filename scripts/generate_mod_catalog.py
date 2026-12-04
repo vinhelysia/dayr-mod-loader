@@ -50,12 +50,14 @@ def resolve_icon(explicit: Optional[str], rel_files: List[str]) -> Optional[str]
         if cand in file_set:
             return cand
 
-    asset_pngs = sorted(
+    asset_imgs = sorted(
         f for f in rel_files
-        if f.startswith("assets/") and f.lower().endswith(".png") and "battle" not in Path(f).name.lower()
+        if f.startswith("assets/")
+        and f.lower().endswith((".png", ".jpg", ".jpeg"))
+        and "_battle" not in Path(f).name.lower()
     )
-    if asset_pngs:
-        return asset_pngs[0]
+    if asset_imgs:
+        return asset_imgs[0]
     return None
 
 

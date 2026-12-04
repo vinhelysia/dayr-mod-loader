@@ -18,8 +18,8 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -29,6 +29,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class GitHubModCatalog {
     public static final String GITHUB_REPO_OWNER = "vinhelysia";
@@ -41,10 +49,11 @@ public final class GitHubModCatalog {
     public static final String GITHUB_CATALOG_URL =
             "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/mods/catalog.json";
 
-    public static final int MAX_MOD_FILES = 256;
+    public static final int MAX_MOD_FILES = 512;
     public static final long MAX_MOD_TOTAL_BYTES = 64L * 1024L * 1024L;
     public static final int MAX_THUMB_BYTES = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 5;
+    private static final int PARALLEL_WORKERS = 6;
 
     private GitHubModCatalog() {}
 
@@ -192,18 +201,19 @@ public final class GitHubModCatalog {
                 return cand;
             }
         }
-        List<String> assetPngs = new ArrayList<>();
+        List<String> assetImgs = new ArrayList<>();
         for (String rel : relFiles) {
             if (!rel.startsWith("assets/")) continue;
             String lower = rel.toLowerCase(Locale.ROOT);
             int slash = lower.lastIndexOf('/');
             String fname = slash >= 0 ? lower.substring(slash + 1) : lower;
-            if (lower.endsWith(".png") && !fname.contains("battle")) {
-                assetPngs.add(rel);
+            boolean isImg = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+            if (isImg && !fname.contains("_battle")) {
+                assetImgs.add(rel);
             }
         }
-        Collections.sort(assetPngs);
-        return assetPngs.isEmpty() ? null : assetPngs.get(0);
+        Collections.sort(assetImgs);
+        return assetImgs.isEmpty() ? null : assetImgs.get(0);
     }
 
     private static List<String> parseDependencies(Object rawDeps) {
@@ -234,32 +244,143 @@ public final class GitHubModCatalog {
         return deps;
     }
 
-    public static CatalogResult fetchCatalog() throws IOException {
-        IOException treeFailure = null;
+    public static String thumbnailCacheKey(String modId, String version, String iconUrl) {
+        String clean = sanitizeId(modId);
+        String ver = version != null ? version : "";
+        String url = iconUrl != null ? iconUrl : "";
         try {
-            byte[] treeBytes = downloadBytes(
-                    GITHUB_TREE_API,
-                    4 * 1024 * 1024,
-                    true);
-            List<RemoteMod> mods = parseAndHydrateTree(new String(treeBytes, StandardCharsets.UTF_8));
-            if (!mods.isEmpty()) {
-                return new CatalogResult(
-                        mods,
-                        "github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (" + GITHUB_REPO_BRANCH + ")");
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update(ver.getBytes(StandardCharsets.UTF_8));
+            md.update((byte) '|');
+            md.update(url.getBytes(StandardCharsets.UTF_8));
+            byte[] dig = md.digest();
+            StringBuilder hex = new StringBuilder(12);
+            for (int i = 0; i < 6 && i < dig.length; i++) {
+                hex.append(String.format(Locale.US, "%02x", dig[i] & 0xFF));
+            }
+            return clean.isEmpty() ? hex.toString() : (clean + "_" + hex);
+        } catch (Exception e) {
+            return clean.isEmpty() ? "thumb" : clean;
+        }
+    }
+
+    public static CatalogResult loadCachedCatalog(File cacheDir) {
+        if (cacheDir == null) return null;
+        File cf = new File(cacheDir, "catalog_cache.json");
+        if (!cf.isFile() || cf.length() == 0 || cf.length() > 8L * 1024L * 1024L) {
+            return null;
+        }
+        byte[] raw = readFileBytes(cf);
+        if (raw == null) return null;
+        try {
+            List<RemoteMod> mods = parseCatalogJson(new String(raw, StandardCharsets.UTF_8));
+            if (mods.isEmpty()) return null;
+            return new CatalogResult(
+                    mods,
+                    GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (cached, refreshing...)");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static CatalogResult fetchCatalog() throws IOException {
+        return fetchCatalog(null);
+    }
+
+    public static CatalogResult fetchCatalog(File cacheDir) throws IOException {
+        IOException catalogFailure = null;
+        try {
+            CatalogResult primary = fetchCatalogPrimaryRaw(cacheDir);
+            if (primary != null && !primary.mods.isEmpty()) {
+                return primary;
             }
         } catch (IOException e) {
-            treeFailure = e;
+            catalogFailure = e;
         }
 
         try {
-            byte[] catBytes = downloadBytes(GITHUB_CATALOG_URL, 4 * 1024 * 1024, false);
-            List<RemoteMod> mods = parseCatalogJson(new String(catBytes, StandardCharsets.UTF_8));
-            return new CatalogResult(mods, GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (catalog.json)");
-        } catch (IOException fallbackErr) {
-            if (treeFailure != null) {
-                throw new IOException(treeFailure.getMessage() + "; fallback: " + fallbackErr.getMessage(), fallbackErr);
+            byte[] treeBytes = downloadBytes(
+                    GITHUB_TREE_API,
+                    8 * 1024 * 1024,
+                    true);
+            List<RemoteMod> mods = parseAndHydrateTree(new String(treeBytes, StandardCharsets.UTF_8));
+            return new CatalogResult(
+                    mods,
+                    "github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (" + GITHUB_REPO_BRANCH + ")");
+        } catch (IOException treeErr) {
+            CatalogResult stale = loadCachedCatalog(cacheDir);
+            if (stale != null) {
+                return new CatalogResult(
+                        stale.mods,
+                        GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (offline cache)");
             }
-            throw fallbackErr;
+            if (catalogFailure != null) {
+                throw new IOException(catalogFailure.getMessage() + "; tree fallback: " + treeErr.getMessage(), treeErr);
+            }
+            throw treeErr;
+        }
+    }
+
+    private static CatalogResult fetchCatalogPrimaryRaw(File cacheDir) throws IOException {
+        File cacheJsonFile = cacheDir != null ? new File(cacheDir, "catalog_cache.json") : null;
+        File cacheEtagFile = cacheDir != null ? new File(cacheDir, "catalog_etag.txt") : null;
+
+        String prevEtag = null;
+        if (cacheJsonFile != null && cacheJsonFile.isFile() && cacheEtagFile != null && cacheEtagFile.isFile()) {
+            byte[] eb = readFileBytes(cacheEtagFile);
+            if (eb != null) {
+                String s = new String(eb, StandardCharsets.UTF_8).trim();
+                if (!s.isEmpty()) prevEtag = s;
+            }
+        }
+
+        HttpURLConnection conn = openFollowingHttpsRedirectsWithEtag(GITHUB_CATALOG_URL, false, prevEtag);
+        try {
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cacheJsonFile != null && cacheJsonFile.isFile()) {
+                byte[] cached = readFileBytes(cacheJsonFile);
+                if (cached != null) {
+                    List<RemoteMod> mods = parseCatalogJson(new String(cached, StandardCharsets.UTF_8));
+                    return new CatalogResult(mods, GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (catalog.json)");
+                }
+            }
+            String newEtag = conn.getHeaderField("ETag");
+            int maxBytes = 8 * 1024 * 1024;
+            long contentLength = conn.getContentLengthLong();
+            if (contentLength > maxBytes) {
+                throw new IOException("catalog.json exceeds " + maxBytes + " byte limit");
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream is = new BufferedInputStream(conn.getInputStream())) {
+                byte[] buf = new byte[16_384];
+                int n;
+                while ((n = is.read(buf)) >= 0) {
+                    if (n == 0) continue;
+                    if (bos.size() + n > maxBytes) {
+                        throw new IOException("catalog.json exceeded " + maxBytes + " byte limit");
+                    }
+                    bos.write(buf, 0, n);
+                }
+            }
+            byte[] catBytes = bos.toByteArray();
+            List<RemoteMod> mods = parseCatalogJson(new String(catBytes, StandardCharsets.UTF_8));
+            if (cacheDir != null && (cacheDir.exists() || cacheDir.mkdirs())) {
+                if (cacheJsonFile != null) {
+                    try (FileOutputStream fos = new FileOutputStream(cacheJsonFile)) {
+                        fos.write(catBytes);
+                    } catch (IOException ignored) {
+                    }
+                }
+                if (cacheEtagFile != null && newEtag != null && !newEtag.trim().isEmpty()) {
+                    try (FileOutputStream fos = new FileOutputStream(cacheEtagFile)) {
+                        fos.write(newEtag.trim().getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+            return new CatalogResult(mods, GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (catalog.json)");
+        } finally {
+            conn.disconnect();
         }
     }
 
@@ -312,75 +433,89 @@ public final class GitHubModCatalog {
                 }
             }
 
-            List<RemoteMod> out = new ArrayList<>();
-            for (Map.Entry<String, List<RemoteFile>> entry : folderMap.entrySet()) {
-                String folderName = entry.getKey();
-                List<RemoteFile> files = entry.getValue();
-                Collections.sort(files, Comparator.comparing(f -> f.relPath));
+            List<RemoteMod> out = Collections.synchronizedList(new ArrayList<>());
+            int workers = Math.max(1, Math.min(PARALLEL_WORKERS, folderMap.size()));
+            ExecutorService pool = Executors.newFixedThreadPool(workers);
+            try {
+                List<Callable<Void>> tasks = new ArrayList<>();
+                for (Map.Entry<String, List<RemoteFile>> entry : folderMap.entrySet()) {
+                    final String folderName = entry.getKey();
+                    final List<RemoteFile> files = entry.getValue();
+                    tasks.add(() -> {
+                        Collections.sort(files, Comparator.comparing(f -> f.relPath));
 
-                RemoteFile modJsonFile = null;
-                boolean hasInit = false;
-                long totalBytes = 0L;
-                List<String> relPaths = new ArrayList<>(files.size());
-                for (RemoteFile f : files) {
-                    totalBytes += f.size;
-                    relPaths.add(f.relPath);
-                    if ("mod.json".equals(f.relPath)) modJsonFile = f;
-                    if ("init.lua".equals(f.relPath)) hasInit = true;
-                }
-                if (modJsonFile == null && !hasInit) continue;
-
-                String id = sanitizeId(folderName);
-                String name = id;
-                String version = "1.0";
-                String author = "Custom";
-                String gameVersion = "";
-                String description = "";
-                String entryScript = "init.lua";
-                String explicitIcon = null;
-                List<String> deps = new ArrayList<>();
-
-                if (modJsonFile != null) {
-                    try {
-                        byte[] rawMeta = downloadBytes(rawGithubUrl(modJsonFile.repoPath), 512 * 1024, false);
-                        String txt = stripUtf8Bom(new String(rawMeta, StandardCharsets.UTF_8));
-                        JSONObject meta = new JSONObject(txt);
-                        String mid = sanitizeId(meta.optString("id", ""));
-                        if (!mid.isEmpty()) id = mid;
-                        String mn = meta.optString("name", "").trim();
-                        if (!mn.isEmpty()) name = mn;
-                        String mv = meta.optString("version", "").trim();
-                        if (!mv.isEmpty()) version = mv;
-                        String ma = meta.optString("author", "").trim();
-                        if (!ma.isEmpty()) author = ma;
-                        gameVersion = meta.optString("game_version", "").trim();
-                        description = meta.optString("description", "").trim();
-                        String me = meta.optString("entry", "").trim();
-                        if (!me.isEmpty()) entryScript = me;
-                        explicitIcon = meta.optString("icon", "").trim();
-                        if (explicitIcon.isEmpty()) {
-                            explicitIcon = meta.optString("thumbnail", "").trim();
+                        RemoteFile modJsonFile = null;
+                        boolean hasInit = false;
+                        long totalBytes = 0L;
+                        List<String> relPaths = new ArrayList<>(files.size());
+                        for (RemoteFile f : files) {
+                            totalBytes += f.size;
+                            relPaths.add(f.relPath);
+                            if ("mod.json".equals(f.relPath)) modJsonFile = f;
+                            if ("init.lua".equals(f.relPath)) hasInit = true;
                         }
-                        deps = parseDependencies(meta.opt("dependencies"));
-                    } catch (Exception ignored) {
-                    }
-                }
+                        if (modJsonFile == null && !hasInit) return null;
 
-                String iconRel = resolveIconFromFileList(explicitIcon, relPaths);
-                String iconUrl = null;
-                if (iconRel != null) {
-                    for (RemoteFile f : files) {
-                        if (iconRel.equals(f.relPath)) {
-                            iconUrl = rawGithubUrl(f.repoPath);
-                            break;
+                        String id = sanitizeId(folderName);
+                        String name = id;
+                        String version = "1.0";
+                        String author = "Custom";
+                        String gameVersion = "";
+                        String description = "";
+                        String entryScript = "init.lua";
+                        String explicitIcon = null;
+                        List<String> deps = new ArrayList<>();
+
+                        if (modJsonFile != null) {
+                            try {
+                                byte[] rawMeta = downloadBytes(rawGithubUrl(modJsonFile.repoPath), 512 * 1024, false);
+                                String txt = stripUtf8Bom(new String(rawMeta, StandardCharsets.UTF_8));
+                                JSONObject meta = new JSONObject(txt);
+                                String mid = sanitizeId(meta.optString("id", ""));
+                                if (!mid.isEmpty()) id = mid;
+                                String mn = meta.optString("name", "").trim();
+                                if (!mn.isEmpty()) name = mn;
+                                String mv = meta.optString("version", "").trim();
+                                if (!mv.isEmpty()) version = mv;
+                                String ma = meta.optString("author", "").trim();
+                                if (!ma.isEmpty()) author = ma;
+                                gameVersion = meta.optString("game_version", "").trim();
+                                description = meta.optString("description", "").trim();
+                                String me = meta.optString("entry", "").trim();
+                                if (!me.isEmpty()) entryScript = me;
+                                explicitIcon = meta.optString("icon", "").trim();
+                                if (explicitIcon.isEmpty()) {
+                                    explicitIcon = meta.optString("thumbnail", "").trim();
+                                }
+                                deps = parseDependencies(meta.opt("dependencies"));
+                            } catch (Exception ignored) {
+                            }
                         }
-                    }
+
+                        String iconRel = resolveIconFromFileList(explicitIcon, relPaths);
+                        String iconUrl = null;
+                        if (iconRel != null) {
+                            for (RemoteFile f : files) {
+                                if (iconRel.equals(f.relPath)) {
+                                    iconUrl = rawGithubUrl(f.repoPath);
+                                    break;
+                                }
+                            }
+                        }
+                        String ghUrl = "https://github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME
+                                + "/tree/" + GITHUB_REPO_BRANCH + "/mods/" + encodeUrlPath(folderName);
+                        out.add(new RemoteMod(
+                                id, name, version, author, gameVersion, description, entryScript,
+                                ModEntry.Kind.FOLDER_LUA, iconRel, iconUrl, files, totalBytes, deps, ghUrl));
+                        return null;
+                    });
                 }
-                String ghUrl = "https://github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME
-                        + "/tree/" + GITHUB_REPO_BRANCH + "/mods/" + encodeUrlPath(folderName);
-                out.add(new RemoteMod(
-                        id, name, version, author, gameVersion, description, entryScript,
-                        ModEntry.Kind.FOLDER_LUA, iconRel, iconUrl, files, totalBytes, deps, ghUrl));
+                List<Future<Void>> futures = pool.invokeAll(tasks);
+                for (Future<Void> fut : futures) {
+                    fut.get();
+                }
+            } finally {
+                pool.shutdownNow();
             }
 
             for (RemoteFile fj : flatJsonFiles) {
@@ -440,6 +575,11 @@ public final class GitHubModCatalog {
                     if (fObj == null) continue;
                     String rel = fObj.optString("path", "").trim();
                     String repoPath = fObj.optString("repo_path", "").trim();
+                    if (repoPath.isEmpty() && !rel.isEmpty()) {
+                        repoPath = kind == ModEntry.Kind.FLAT_JSON
+                                ? ("mods/" + rel)
+                                : ("mods/" + id + "/" + rel);
+                    }
                     long sz = Math.max(0L, fObj.optLong("size", 0L));
                     if (!ModStore.isSafeRelativePath(rel)
                             || shouldSkipRepoModPath(rel)
@@ -562,29 +702,13 @@ public final class GitHubModCatalog {
             throw new IOException("Failed to create temp staging folder");
         }
         try {
-            long downloadedTotal = 0L;
-            int totalFiles = mod.files.size();
-            for (int i = 0; i < totalFiles; i++) {
-                RemoteFile f = mod.files.get(i);
+            final int totalFiles = mod.files.size();
+            final String stageCanon = stage.getCanonicalPath() + File.separator;
+            for (RemoteFile f : mod.files) {
                 if (!ModStore.isSafeRelativePath(f.relPath) || shouldSkipRepoModPath(f.relPath)) {
                     throw new IOException("Blocked unsafe path: " + f.relPath);
                 }
-                if (cb != null) {
-                    int pct = Math.min(95, (i * 100) / Math.max(1, totalFiles));
-                    cb.onProgress(pct, modId + "/" + f.relPath);
-                }
-                long remaining = MAX_MOD_TOTAL_BYTES - downloadedTotal;
-                if (remaining <= 0) {
-                    throw new IOException("Mod exceeds 64 MB size limit");
-                }
-                byte[] bytes = downloadBytes(rawGithubUrl(f.repoPath), (int) Math.min(remaining, Integer.MAX_VALUE), false);
-                downloadedTotal += bytes.length;
-                if (downloadedTotal > MAX_MOD_TOTAL_BYTES) {
-                    throw new IOException("Mod exceeds 64 MB size limit");
-                }
-
                 File out = new File(stage, f.relPath.replace('/', File.separatorChar));
-                String stageCanon = stage.getCanonicalPath() + File.separator;
                 if (!out.getCanonicalPath().startsWith(stageCanon)) {
                     throw new IOException("Blocked path traversal: " + f.relPath);
                 }
@@ -592,9 +716,70 @@ public final class GitHubModCatalog {
                 if (parent != null && !parent.exists() && !parent.mkdirs()) {
                     throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
                 }
-                try (FileOutputStream fos = new FileOutputStream(out)) {
-                    fos.write(bytes);
+            }
+
+            final int workers = Math.max(1, Math.min(PARALLEL_WORKERS, totalFiles));
+            final ExecutorService pool = Executors.newFixedThreadPool(workers);
+            final AtomicInteger cursor = new AtomicInteger(0);
+            final AtomicInteger completed = new AtomicInteger(0);
+            final AtomicLong downloadedTotal = new AtomicLong(0L);
+            final AtomicBoolean cancelled = new AtomicBoolean(false);
+            final AtomicReference<IOException> firstErr = new AtomicReference<>(null);
+
+            try {
+                List<Callable<Void>> tasks = new ArrayList<>(workers);
+                for (int w = 0; w < workers; w++) {
+                    tasks.add(() -> {
+                        while (!cancelled.get()) {
+                            int idx = cursor.getAndIncrement();
+                            if (idx >= totalFiles) break;
+                            RemoteFile f = mod.files.get(idx);
+                            long cur = downloadedTotal.get();
+                            if (cur >= MAX_MOD_TOTAL_BYTES) {
+                                cancelled.set(true);
+                                firstErr.compareAndSet(null, new IOException("Mod exceeds 64 MB size limit"));
+                                break;
+                            }
+                            long remaining = MAX_MOD_TOTAL_BYTES - cur;
+                            try {
+                                byte[] bytes = downloadBytes(
+                                        rawGithubUrl(f.repoPath),
+                                        (int) Math.min(remaining, Integer.MAX_VALUE),
+                                        false);
+                                long after = downloadedTotal.addAndGet(bytes.length);
+                                if (after > MAX_MOD_TOTAL_BYTES) {
+                                    cancelled.set(true);
+                                    firstErr.compareAndSet(null, new IOException("Mod exceeds 64 MB size limit"));
+                                    break;
+                                }
+                                File out = new File(stage, f.relPath.replace('/', File.separatorChar));
+                                try (FileOutputStream fos = new FileOutputStream(out)) {
+                                    fos.write(bytes);
+                                }
+                                int done = completed.incrementAndGet();
+                                if (cb != null) {
+                                    int pct = Math.min(96, (done * 100) / Math.max(1, totalFiles));
+                                    cb.onProgress(pct, modId + "/" + f.relPath + " (" + done + "/" + totalFiles + ")");
+                                }
+                            } catch (IOException ioe) {
+                                cancelled.set(true);
+                                firstErr.compareAndSet(null, ioe);
+                                break;
+                            }
+                        }
+                        return null;
+                    });
                 }
+                pool.invokeAll(tasks);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Download interrupted", ie);
+            } finally {
+                pool.shutdownNow();
+            }
+
+            if (firstErr.get() != null) {
+                throw firstErr.get();
             }
             String installed = modStore.installFolderFromDir(modId, stage);
             if (cb != null) cb.onProgress(100, installed);
@@ -697,6 +882,13 @@ public final class GitHubModCatalog {
     }
 
     private static HttpURLConnection openFollowingHttpsRedirects(String startUrl, boolean githubApiHeaders) throws IOException {
+        return openFollowingHttpsRedirectsWithEtag(startUrl, githubApiHeaders, null);
+    }
+
+    private static HttpURLConnection openFollowingHttpsRedirectsWithEtag(
+            String startUrl,
+            boolean githubApiHeaders,
+            String ifNoneMatch) throws IOException {
         String currentUrl = startUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (!currentUrl.startsWith("https://")) {
@@ -706,15 +898,21 @@ public final class GitHubModCatalog {
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(12_000);
+            conn.setConnectTimeout(10_000);
             conn.setReadTimeout(20_000);
             conn.setRequestProperty("User-Agent", "DayRModManager");
+            if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && hop == 0) {
+                conn.setRequestProperty("If-None-Match", ifNoneMatch);
+            }
             if (githubApiHeaders) {
                 conn.setRequestProperty("Accept", "application/vnd.github+json");
                 conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
             }
 
             int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED && ifNoneMatch != null) {
+                return conn;
+            }
             if (code == HttpURLConnection.HTTP_MOVED_PERM
                     || code == HttpURLConnection.HTTP_MOVED_TEMP
                     || code == HttpURLConnection.HTTP_SEE_OTHER

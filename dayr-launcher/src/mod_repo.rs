@@ -2,10 +2,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::bootstrap::{
     is_safe_mod_rel_path, write_mod_index, ModKind, ModMetadata,
@@ -22,9 +25,30 @@ pub const GITHUB_RAW_BASE: &str =
 pub const GITHUB_CATALOG_RAW_URL: &str =
     "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/mods/catalog.json";
 
-pub const MAX_MOD_FILES: usize = 256;
+pub const MAX_MOD_FILES: usize = 512;
 pub const MAX_MOD_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_THUMB_BYTES: usize = 2 * 1024 * 1024;
+const PARALLEL_DOWNLOAD_WORKERS: usize = 6;
+
+#[derive(Debug, Clone)]
+pub struct DecodedThumb {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+fn shared_http_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(8))
+            .timeout_read(Duration::from_secs(20))
+            .timeout_write(Duration::from_secs(10))
+            .max_idle_connections(16)
+            .max_idle_connections_per_host(12)
+            .build()
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteModFile {
@@ -235,7 +259,7 @@ pub fn resolve_icon_from_file_list(
         }
     }
 
-    let mut asset_pngs: Vec<&String> = rel_files
+    let mut asset_imgs: Vec<&String> = rel_files
         .iter()
         .filter(|rel| {
             if !rel.starts_with("assets/") {
@@ -243,11 +267,14 @@ pub fn resolve_icon_from_file_list(
             }
             let lower = rel.to_ascii_lowercase();
             let file_name = lower.rsplit('/').next().unwrap_or("");
-            lower.ends_with(".png") && !file_name.contains("battle")
+            let is_img = lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg");
+            is_img && !file_name.contains("_battle")
         })
         .collect();
-    asset_pngs.sort();
-    asset_pngs.into_iter().next().cloned()
+    asset_imgs.sort();
+    asset_imgs.into_iter().next().cloned()
 }
 
 pub fn parse_github_tree_stubs(tree_json: &str) -> Result<Vec<TreeModStub>> {
@@ -506,11 +533,23 @@ pub fn parse_catalog_json(catalog_json: &str) -> Result<Vec<RemoteModEntry>> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .trim();
-                let repo_path = fobj
+                let default_repo_path;
+                let repo_path = match fobj
                     .get("repo_path")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim();
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(rp) => rp,
+                    None => {
+                        default_repo_path = if kind == ModKind::FlatJson {
+                            format!("mods/{rel_path}")
+                        } else {
+                            format!("mods/{id}/{rel_path}")
+                        };
+                        default_repo_path.as_str()
+                    }
+                };
                 if !is_safe_mod_rel_path(rel_path)
                     || should_skip_repo_mod_path(rel_path)
                     || !repo_path.starts_with("mods/")
@@ -620,16 +659,7 @@ pub fn resolve_install_order(
     order
 }
 
-fn fetch_url_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    if !url.starts_with("https://") {
-        bail!("refusing non-HTTPS URL: {url}");
-    }
-    let resp = agent
-        .get(url)
-        .set("User-Agent", &format!("DayR-Launcher/{APP_VERSION}"))
-        .call()
-        .with_context(|| format!("GET {url} failed"))?;
-
+fn read_response_capped(resp: ureq::Response, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     if let Some(len) = resp
         .header("Content-Length")
         .and_then(|s| s.parse::<usize>().ok())
@@ -655,78 +685,202 @@ fn fetch_url_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<V
     Ok(out)
 }
 
-fn fetch_catalog_fallback_raw(agent: &ureq::Agent) -> Result<RemoteCatalogResult> {
-    let bytes = fetch_url_bytes(agent, GITHUB_CATALOG_RAW_URL, 4 * 1024 * 1024)
-        .context("failed to download fallback mods/catalog.json")?;
+fn fetch_url_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+    if !url.starts_with("https://") {
+        bail!("refusing non-HTTPS URL: {url}");
+    }
+    let resp = agent
+        .get(url)
+        .set("User-Agent", &format!("DayR-Launcher/{APP_VERSION}"))
+        .call()
+        .with_context(|| format!("GET {url} failed"))?;
+    read_response_capped(resp, url, max_bytes)
+}
+
+pub fn load_cached_catalog(cache_dir: &Path) -> Option<RemoteCatalogResult> {
+    let cache_path = cache_dir.join("catalog_cache.json");
+    let text = fs::read_to_string(cache_path).ok()?;
+    let mods = parse_catalog_json(&text).ok()?;
+    if mods.is_empty() {
+        return None;
+    }
+    Some(RemoteCatalogResult {
+        mods,
+        source_note: format!("Cached from {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (refreshing...)"),
+    })
+}
+
+fn fetch_catalog_primary_raw(
+    agent: &ureq::Agent,
+    cache_dir: Option<&Path>,
+) -> Result<RemoteCatalogResult> {
+    let cache_json_path = cache_dir.map(|d| d.join("catalog_cache.json"));
+    let cache_etag_path = cache_dir.map(|d| d.join("catalog_etag.txt"));
+
+    let mut req = agent
+        .get(GITHUB_CATALOG_RAW_URL)
+        .set("User-Agent", &format!("DayR-Launcher/{APP_VERSION}"));
+
+    let cached_text = cache_json_path
+        .as_ref()
+        .and_then(|p| fs::read_to_string(p).ok());
+    if cached_text.is_some() {
+        if let Some(etag) = cache_etag_path
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            req = req.set("If-None-Match", &etag);
+        }
+    }
+
+    let resp = req
+        .call()
+        .context("failed to download mods/catalog.json")?;
+
+    if resp.status() == 304 {
+        if let Some(text) = cached_text {
+            if let Ok(mods) = parse_catalog_json(&text) {
+                return Ok(RemoteCatalogResult {
+                    mods,
+                    source_note: format!(
+                        "Up to date with {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (catalog.json)"
+                    ),
+                });
+            }
+        }
+    }
+
+    let new_etag = resp.header("ETag").map(|s| s.trim().to_string());
+    let bytes = read_response_capped(resp, GITHUB_CATALOG_RAW_URL, 8 * 1024 * 1024)?;
     let text = String::from_utf8(bytes).context("mods/catalog.json is not valid UTF-8")?;
     let mods = parse_catalog_json(&text)?;
+
+    if let Some(dir) = cache_dir {
+        if fs::create_dir_all(dir).is_ok() {
+            if let Some(p) = &cache_json_path {
+                let _ = fs::write(p, text.as_bytes());
+            }
+            if let (Some(p), Some(etag)) = (&cache_etag_path, new_etag) {
+                let _ = fs::write(p, etag.as_bytes());
+            }
+        }
+    }
+
     Ok(RemoteCatalogResult {
         mods,
         source_note: format!("Loaded from {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (catalog.json)"),
     })
 }
 
-pub fn fetch_github_mod_catalog() -> Result<RemoteCatalogResult> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(12))
-        .build();
+fn fetch_tree_fallback_parallel(agent: &ureq::Agent) -> Result<RemoteCatalogResult> {
     let ua = format!("DayR-Launcher/{APP_VERSION}");
+    let resp = agent
+        .get(GITHUB_TREE_API)
+        .set("User-Agent", &ua)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(403 | 429, _) => anyhow::anyhow!("GitHub API rate limit reached"),
+            ureq::Error::Status(404, _) => anyhow::anyhow!("GitHub repository tree not found"),
+            other => anyhow::anyhow!("GitHub tree request failed: {other}"),
+        })?;
+    let body = resp.into_string().context("failed to read GitHub tree")?;
+    let stubs = parse_github_tree_stubs(&body)?;
+    if stubs.is_empty() {
+        return Ok(RemoteCatalogResult {
+            mods: Vec::new(),
+            source_note: format!(
+                "No published mods under mods/ on {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
+            ),
+        });
+    }
 
-    let tree_attempt: Result<Vec<TreeModStub>> = (|| {
-        let resp = agent
-            .get(GITHUB_TREE_API)
-            .set("User-Agent", &ua)
-            .set("Accept", "application/vnd.github+json")
-            .set("X-GitHub-Api-Version", "2022-11-28")
-            .call()
-            .map_err(|e| match e {
-                ureq::Error::Status(403 | 429, _) => {
-                    anyhow::anyhow!("GitHub API rate limit reached")
-                }
-                ureq::Error::Status(404, _) => {
-                    anyhow::anyhow!("GitHub repository tree not found")
-                }
-                other => anyhow::anyhow!("GitHub tree request failed: {other}"),
-            })?;
-        let body = resp.into_string().context("failed to read GitHub tree")?;
-        parse_github_tree_stubs(&body)
-    })();
+    let total = stubs.len();
+    let workers = total.min(PARALLEL_DOWNLOAD_WORKERS).max(1);
+    let cursor = AtomicUsize::new(0);
+    let results: Mutex<Vec<RemoteModEntry>> = Mutex::new(Vec::with_capacity(total));
+    let stubs_ref = &stubs;
 
-    match tree_attempt {
-        Ok(stubs) if !stubs.is_empty() => {
-            let mut mods = Vec::with_capacity(stubs.len());
-            for stub in stubs {
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let idx = cursor.fetch_add(1, Ordering::Relaxed);
+                if idx >= total {
+                    break;
+                }
+                let stub = stubs_ref[idx].clone();
                 let mod_json_bytes = if stub.kind == ModKind::FolderLua {
                     stub.files
                         .iter()
                         .find(|f| f.rel_path == "mod.json")
                         .and_then(|f| {
-                            fetch_url_bytes(&agent, &raw_github_url(&f.repo_path), 512 * 1024).ok()
+                            fetch_url_bytes(agent, &raw_github_url(&f.repo_path), 512 * 1024).ok()
                         })
                 } else {
                     None
                 };
-                mods.push(hydrate_stub_with_mod_json(stub, mod_json_bytes.as_deref()));
-            }
-            mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            Ok(RemoteCatalogResult {
-                mods,
-                source_note: format!(
-                    "Live from github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} ({GITHUB_REPO_BRANCH})"
-                ),
-            })
+                let entry = hydrate_stub_with_mod_json(stub, mod_json_bytes.as_deref());
+                if let Ok(mut guard) = results.lock() {
+                    guard.push(entry);
+                }
+            });
         }
-        Ok(_) => fetch_catalog_fallback_raw(&agent).or_else(|_| {
-            Ok(RemoteCatalogResult {
-                mods: Vec::new(),
-                source_note: format!(
-                    "No published mods under mods/ on {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
-                ),
-            })
+    });
+
+    let mut mods = results.into_inner().unwrap_or_default();
+    mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(RemoteCatalogResult {
+        mods,
+        source_note: format!(
+            "Live from github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} ({GITHUB_REPO_BRANCH})"
+        ),
+    })
+}
+
+pub fn fetch_github_mod_catalog() -> Result<RemoteCatalogResult> {
+    fetch_github_mod_catalog_cached(None)
+}
+
+pub fn fetch_github_mod_catalog_cached(cache_dir: Option<&Path>) -> Result<RemoteCatalogResult> {
+    let agent = shared_http_agent();
+    match fetch_catalog_primary_raw(agent, cache_dir) {
+        Ok(cat) if !cat.mods.is_empty() => Ok(cat),
+        Ok(_) => fetch_tree_fallback_parallel(agent),
+        Err(cat_err) => fetch_tree_fallback_parallel(agent).or_else(|tree_err| {
+            if let Some(dir) = cache_dir {
+                if let Some(mut stale) = load_cached_catalog(dir) {
+                    stale.source_note = format!(
+                        "Offline cached catalog ({} mods)",
+                        stale.mods.len()
+                    );
+                    return Ok(stale);
+                }
+            }
+            Err(anyhow::anyhow!(
+                "{cat_err}; tree fallback failed: {tree_err}"
+            ))
         }),
-        Err(tree_err) => fetch_catalog_fallback_raw(&agent).map_err(|fallback_err| {
-            anyhow::anyhow!("{tree_err}; catalog fallback failed: {fallback_err}")
-        }),
+    }
+}
+
+pub fn thumbnail_cache_key(mod_id: &str, version: &str, url: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(version.as_bytes());
+    hasher.update(b"|");
+    hasher.update(url.as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(12);
+    for &b in &digest[..6] {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    let clean = sanitize_mod_id(mod_id);
+    if clean.is_empty() {
+        hex
+    } else {
+        format!("{clean}_{hex}")
     }
 }
 
@@ -744,10 +898,7 @@ pub fn fetch_thumbnail_bytes(url: &str, cache_dir: &Path, cache_key: &str) -> Re
         }
     }
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(10))
-        .build();
-    let bytes = fetch_url_bytes(&agent, url, MAX_THUMB_BYTES)?;
+    let bytes = fetch_url_bytes(shared_http_agent(), url, MAX_THUMB_BYTES)?;
     if !is_valid_image_bytes(&bytes) {
         bail!("thumbnail response is not a valid PNG or JPEG image");
     }
@@ -758,6 +909,65 @@ pub fn fetch_thumbnail_bytes(url: &str, cache_dir: &Path, cache_key: &str) -> Re
         }
     }
     Ok(bytes)
+}
+
+pub fn decode_thumb_rgba(bytes: &[u8], max_dim: u32) -> Option<DecodedThumb> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let w = img.width();
+    let h = img.height();
+    let cap = max_dim.max(32);
+    let scaled = if w > cap || h > cap {
+        img.resize(cap, cap, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = scaled.to_rgba8();
+    Some(DecodedThumb {
+        width: rgba.width() as usize,
+        height: rgba.height() as usize,
+        rgba: rgba.into_raw(),
+    })
+}
+
+pub fn fetch_and_decode_thumbnail(
+    url: &str,
+    cache_dir: &Path,
+    cache_key: &str,
+    max_dim: u32,
+) -> Result<DecodedThumb> {
+    let safe_key = sanitize_mod_id(cache_key);
+    let scaled_cache =
+        (!safe_key.is_empty()).then(|| cache_dir.join(format!("{safe_key}_{max_dim}.rgba")));
+    if let Some(scf) = &scaled_cache {
+        if let Ok(raw) = fs::read(scf) {
+            if raw.len() > 8 {
+                let w = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
+                let h = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
+                if w > 0 && w <= 512 && h > 0 && h <= 512 && raw.len() == 8 + w * h * 4 {
+                    return Ok(DecodedThumb {
+                        width: w,
+                        height: h,
+                        rgba: raw[8..].to_vec(),
+                    });
+                }
+            }
+        }
+    }
+
+    let bytes = fetch_thumbnail_bytes(url, cache_dir, cache_key)?;
+    let decoded = decode_thumb_rgba(&bytes, max_dim)
+        .context("failed to decode thumbnail PNG/JPEG bytes")?;
+
+    if let Some(scf) = &scaled_cache {
+        if fs::create_dir_all(cache_dir).is_ok() {
+            let mut buf = Vec::with_capacity(8 + decoded.rgba.len());
+            buf.extend_from_slice(&(decoded.width as u32).to_le_bytes());
+            buf.extend_from_slice(&(decoded.height as u32).to_le_bytes());
+            buf.extend_from_slice(&decoded.rgba);
+            let _ = fs::write(scf, &buf);
+        }
+    }
+    Ok(decoded)
 }
 
 fn is_valid_image_bytes(bytes: &[u8]) -> bool {
@@ -790,9 +1000,7 @@ where
     }
 
     fs::create_dir_all(mods_dir)?;
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(30))
-        .build();
+    let agent = shared_http_agent();
 
     if entry.kind == ModKind::FlatJson {
         let f = &entry.files[0];
@@ -845,27 +1053,123 @@ where
     fs::create_dir_all(&stage)?;
 
     let install_res: Result<String> = (|| {
-        let mut downloaded_total: u64 = 0;
         let total_files = entry.files.len();
-        for (idx, file) in entry.files.iter().enumerate() {
+        let mut parent_dirs: HashSet<std::path::PathBuf> = HashSet::new();
+        for file in &entry.files {
             if !is_safe_mod_rel_path(&file.rel_path) || should_skip_repo_mod_path(&file.rel_path) {
                 bail!("blocked unsafe mod path `{}`", file.rel_path);
             }
-            let pct = (idx as f32) / (total_files as f32);
-            on_progress(pct, format!("Downloading {}/{}...", mod_id, file.rel_path));
-
-            let remaining = MAX_MOD_TOTAL_BYTES.saturating_sub(downloaded_total) as usize;
-            let bytes = fetch_url_bytes(&agent, &raw_github_url(&file.repo_path), remaining)?;
-            downloaded_total = downloaded_total.saturating_add(bytes.len() as u64);
-
             let mut out_path = stage.clone();
             for seg in file.rel_path.split('/') {
                 out_path.push(seg);
             }
             if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent)?;
+                parent_dirs.insert(parent.to_path_buf());
             }
-            fs::write(&out_path, &bytes)?;
+        }
+        for dir in parent_dirs {
+            fs::create_dir_all(&dir)?;
+        }
+
+        let workers = total_files.min(PARALLEL_DOWNLOAD_WORKERS).max(1);
+        let cursor = AtomicUsize::new(0);
+        let completed = AtomicUsize::new(0);
+        let downloaded_total = AtomicU64::new(0);
+        let cancelled = AtomicBool::new(false);
+        let first_err: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+        let (prog_tx, prog_rx) = std::sync::mpsc::channel::<(f32, String)>();
+        let files_ref = &entry.files;
+        let stage_ref = &stage;
+        let mod_id_ref = &mod_id;
+
+        let cursor_ref = &cursor;
+        let completed_ref = &completed;
+        let downloaded_ref = &downloaded_total;
+        let cancelled_ref = &cancelled;
+        let err_ref = &first_err;
+
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                let prog_tx = prog_tx.clone();
+                s.spawn(move || loop {
+                    if cancelled_ref.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let idx = cursor_ref.fetch_add(1, Ordering::Relaxed);
+                    if idx >= total_files {
+                        break;
+                    }
+                    let file = &files_ref[idx];
+                    let cur_bytes = downloaded_ref.load(Ordering::Relaxed);
+                    if cur_bytes >= MAX_MOD_TOTAL_BYTES {
+                        cancelled_ref.store(true, Ordering::Relaxed);
+                        if let Ok(mut eg) = err_ref.lock() {
+                            if eg.is_none() {
+                                *eg = Some(anyhow::anyhow!("mod `{mod_id_ref}` exceeds 64 MB size limit"));
+                            }
+                        }
+                        break;
+                    }
+                    let remaining = MAX_MOD_TOTAL_BYTES.saturating_sub(cur_bytes) as usize;
+                    match fetch_url_bytes(agent, &raw_github_url(&file.repo_path), remaining) {
+                        Ok(bytes) => {
+                            let new_tot = downloaded_ref
+                                .fetch_add(bytes.len() as u64, Ordering::Relaxed)
+                                .saturating_add(bytes.len() as u64);
+                            if new_tot > MAX_MOD_TOTAL_BYTES {
+                                cancelled_ref.store(true, Ordering::Relaxed);
+                                if let Ok(mut eg) = err_ref.lock() {
+                                    if eg.is_none() {
+                                        *eg = Some(anyhow::anyhow!(
+                                            "mod `{mod_id_ref}` exceeds 64 MB size limit"
+                                        ));
+                                    }
+                                }
+                                break;
+                            }
+                            let mut out_path = stage_ref.clone();
+                            for seg in file.rel_path.split('/') {
+                                out_path.push(seg);
+                            }
+                            if let Err(e) = fs::write(&out_path, &bytes) {
+                                cancelled_ref.store(true, Ordering::Relaxed);
+                                if let Ok(mut eg) = err_ref.lock() {
+                                    if eg.is_none() {
+                                        *eg = Some(e.into());
+                                    }
+                                }
+                                break;
+                            }
+                            let done_n = completed_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                            let pct = ((done_n as f32) / (total_files as f32)).min(0.98);
+                            let _ = prog_tx.send((
+                                pct,
+                                format!(
+                                    "Downloading {mod_id_ref}/{} ({done_n}/{total_files})...",
+                                    file.rel_path
+                                ),
+                            ));
+                        }
+                        Err(e) => {
+                            cancelled_ref.store(true, Ordering::Relaxed);
+                            if let Ok(mut eg) = err_ref.lock() {
+                                if eg.is_none() {
+                                    *eg = Some(e);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(prog_tx);
+            while let Ok((pct, msg)) = prog_rx.recv() {
+                on_progress(pct, msg);
+            }
+        });
+
+        if let Some(err) = first_err.into_inner().unwrap_or(None) {
+            return Err(err);
         }
 
         let has_manifest = stage.join("mod.json").is_file();
@@ -1149,5 +1453,44 @@ mod tests {
         let arr_deps = parse_dependencies_value(Some(&arr_val));
         assert_eq!(arr_deps.len(), 1);
         assert_eq!(arr_deps[0].id, "required_fw");
+    }
+
+    #[test]
+    fn compact_catalog_omitting_repo_path_and_cached_catalog_work() {
+        let compact = r#"{
+            "schema": 1,
+            "mods": [
+                {
+                    "id": "battle_ground",
+                    "name": "Battle Ground",
+                    "version": "1.0.0",
+                    "files": [
+                        { "path": "assets/battle_city.jpg", "size": 50000 },
+                        { "path": "init.lua", "size": 1200 }
+                    ]
+                }
+            ]
+        }"#;
+        let parsed = parse_catalog_json(compact).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].files[0].repo_path, "mods/battle_ground/assets/battle_city.jpg");
+        assert_eq!(parsed[0].icon_rel_path.as_deref(), Some("assets/battle_city.jpg"));
+
+        let tmp = std::env::temp_dir().join(format!("dayr_cat_cache_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("catalog_cache.json"), compact).unwrap();
+        let cached = load_cached_catalog(&tmp).unwrap();
+        assert_eq!(cached.mods.len(), 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn thumbnail_cache_key_changes_when_version_or_url_changes() {
+        let k1 = thumbnail_cache_key("arsenal_9x39", "1.3.1", "https://example.com/as_val.png");
+        let k2 = thumbnail_cache_key("arsenal_9x39", "1.4.0", "https://example.com/as_val_mod4.png");
+        let k3 = thumbnail_cache_key("arsenal_9x39", "1.4.1", "https://example.com/as_val_mod4.png");
+        assert_ne!(k1, k2);
+        assert_ne!(k2, k3);
     }
 }

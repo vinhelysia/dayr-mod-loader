@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -17,13 +17,14 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 
 use dayr_launcher::bootstrap::{
-    delete_mod_entry, discover_mods, import_mod_archive_or_json, write_mod_index, DiscoveredMod,
-    ModKind,
+    delete_mod_entry, discover_mods, import_mod_archive_or_json, refresh_runtime_scripts,
+    write_mod_index, DiscoveredMod, ModKind,
 };
 use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::mod_repo::{
-    fetch_github_mod_catalog, fetch_thumbnail_bytes, install_dev_mod_folder, install_remote_mod,
-    resolve_install_order, RemoteCatalogResult, RemoteModEntry,
+    fetch_and_decode_thumbnail, fetch_github_mod_catalog_cached, install_dev_mod_folder,
+    install_remote_mod, load_cached_catalog, resolve_install_order, thumbnail_cache_key,
+    DecodedThumb, RemoteCatalogResult, RemoteModEntry,
 };
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
@@ -148,8 +149,9 @@ struct LauncherApp {
     remote_mods_loading: bool,
     remote_mods_loaded_once: bool,
     remote_mods_rx: Option<Receiver<Result<RemoteCatalogResult, String>>>,
-    remote_thumb_tx: Sender<(String, Option<Vec<u8>>)>,
-    remote_thumb_rx: Receiver<(String, Option<Vec<u8>>)>,
+    remote_thumb_job_tx: Sender<RemoteThumbJob>,
+    remote_thumb_rx: Receiver<(String, Option<DecodedThumb>)>,
+    remote_thumbs_in_flight: HashSet<String>,
     selected_remote_mod_idx: Option<usize>,
     remote_search_query: String,
     confirm_delete_entry: Option<String>,
@@ -329,6 +331,24 @@ fn open_url_in_browser(url: &str) {
     {
         let _ = Command::new("xdg-open").arg(url).spawn();
     }
+}
+
+struct RemoteThumbJob {
+    cache_key: String,
+    url: String,
+    cache_dir: PathBuf,
+}
+
+fn texture_from_decoded_thumb(
+    ctx: &egui::Context,
+    tex_key: &str,
+    decoded: &DecodedThumb,
+) -> TextureHandle {
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(
+        [decoded.width, decoded.height],
+        &decoded.rgba,
+    );
+    ctx.load_texture(tex_key, color_img, egui::TextureOptions::LINEAR)
 }
 
 fn decode_thumbnail_texture(
@@ -740,7 +760,31 @@ impl LauncherApp {
         install_industrial_fonts(&cc.egui_ctx);
         apply_tactical_visuals(&cc.egui_ctx);
 
-        let (remote_thumb_tx, remote_thumb_rx) = mpsc::channel();
+        let (remote_thumb_tx, remote_thumb_rx) = mpsc::channel::<(String, Option<DecodedThumb>)>();
+        let (remote_thumb_job_tx, remote_thumb_job_rx) = mpsc::channel::<RemoteThumbJob>();
+        let shared_job_rx = Arc::new(Mutex::new(remote_thumb_job_rx));
+        for _ in 0..4 {
+            let job_rx = Arc::clone(&shared_job_rx);
+            let res_tx = remote_thumb_tx.clone();
+            let egui_ctx = cc.egui_ctx.clone();
+            thread::spawn(move || loop {
+                let job = {
+                    let Ok(guard) = job_rx.lock() else {
+                        break;
+                    };
+                    match guard.recv() {
+                        Ok(j) => j,
+                        Err(_) => break,
+                    }
+                };
+                let decoded =
+                    fetch_and_decode_thumbnail(&job.url, &job.cache_dir, &job.cache_key, 128).ok();
+                if res_tx.send((job.cache_key, decoded)).is_err() {
+                    break;
+                }
+                egui_ctx.request_repaint();
+            });
+        }
 
         let mut app = Self {
             base_dir,
@@ -763,8 +807,9 @@ impl LauncherApp {
             remote_mods_loading: false,
             remote_mods_loaded_once: false,
             remote_mods_rx: None,
-            remote_thumb_tx,
+            remote_thumb_job_tx,
             remote_thumb_rx,
+            remote_thumbs_in_flight: HashSet::new(),
             selected_remote_mod_idx: None,
             remote_search_query: String::new(),
             confirm_delete_entry: None,
@@ -989,9 +1034,21 @@ impl LauncherApp {
         tex
     }
 
+    fn catalog_cache_dir(&self) -> PathBuf {
+        PathBuf::from(&self.cfg.runtime_dir).join(".cache")
+    }
+
     fn start_fetch_github_mods(&mut self) {
         if self.remote_mods_loading {
             return;
+        }
+        let cache_dir = self.catalog_cache_dir();
+        if self.remote_mods.is_empty() {
+            if let Some(cached) = load_cached_catalog(&cache_dir) {
+                self.remote_mods_status = Some(cached.source_note);
+                self.remote_mods = cached.mods;
+                self.selected_remote_mod_idx = (!self.remote_mods.is_empty()).then_some(0);
+            }
         }
         self.remote_mods_loading = true;
         self.remote_mods_loaded_once = true;
@@ -999,34 +1056,22 @@ impl LauncherApp {
         let (tx, rx) = mpsc::channel();
         self.remote_mods_rx = Some(rx);
         thread::spawn(move || {
-            let res = fetch_github_mod_catalog().map_err(|e| format!("{e:#}"));
+            let res =
+                fetch_github_mod_catalog_cached(Some(&cache_dir)).map_err(|e| format!("{e:#}"));
             let _ = tx.send(res);
         });
     }
 
-    fn spawn_remote_thumb_loader(&self, entries: &[RemoteModEntry]) {
-        let jobs: Vec<(String, String)> = entries
-            .iter()
-            .filter_map(|m| {
-                m.icon_url
-                    .as_ref()
-                    .filter(|url| !self.mod_thumbs.contains_key(*url))
-                    .map(|url| (m.id.clone(), url.clone()))
-            })
-            .collect();
-        if jobs.is_empty() {
-            return;
+    fn ensure_remote_mod_thumb(&mut self, mod_id: &str, version: &str, url: &str) -> String {
+        let key = thumbnail_cache_key(mod_id, version, url);
+        if !self.mod_thumbs.contains_key(&key) && self.remote_thumbs_in_flight.insert(key.clone()) {
+            let _ = self.remote_thumb_job_tx.send(RemoteThumbJob {
+                cache_key: key.clone(),
+                url: url.to_string(),
+                cache_dir: self.thumb_cache_dir(),
+            });
         }
-        let cache_dir = self.thumb_cache_dir();
-        let tx = self.remote_thumb_tx.clone();
-        thread::spawn(move || {
-            for (mod_id, url) in jobs {
-                let bytes = fetch_thumbnail_bytes(&url, &cache_dir, &mod_id).ok();
-                if tx.send((url, bytes)).is_err() {
-                    break;
-                }
-            }
-        });
+        key
     }
 
     fn start_install_remote_mod(&mut self, target_idx: usize) {
@@ -1742,6 +1787,9 @@ impl LauncherApp {
             return;
         }
         let rt_dir = PathBuf::from(self.cfg.runtime_dir.trim());
+        let res_dir = rt_dir.join("Resources");
+        let _ = refresh_runtime_scripts(&res_dir);
+        let _ = write_mod_index(&res_dir.join("mods"));
         self.save_config();
 
         if self.cfg.solar2d_override.trim().is_empty() {
@@ -3940,6 +3988,16 @@ impl LauncherApp {
             .map(|(i, _)| i)
             .collect();
 
+        if let Some(sel_idx) = self.selected_remote_mod_idx {
+            if let Some((mid, ver, url)) = self.remote_mods.get(sel_idx).and_then(|m| {
+                m.icon_url
+                    .as_ref()
+                    .map(|u| (m.id.clone(), m.version.clone(), u.clone()))
+            }) {
+                self.ensure_remote_mod_thumb(&mid, &ver, &url);
+            }
+        }
+
         let mut install_idx: Option<usize> = None;
         let mut toggle_installed_idx: Option<usize> = None;
 
@@ -3949,24 +4007,38 @@ impl LauncherApp {
             self,
             |app, ui| {
                 let list_h = ui.available_height().max(120.0);
+                let prev_item_spacing_y = ui.spacing().item_spacing.y;
+                ui.spacing_mut().item_spacing.y = 6.0;
                 egui::ScrollArea::vertical()
                     .id_salt("github_mods_list_scroll")
                     .max_height(list_h)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show_rows(ui, 72.0, filtered_indices.len(), |ui, row_range| {
                         let card_w = (ui.available_width() - 12.0).max(180.0);
-                        for &idx in &filtered_indices {
+                        let mut lazy_thumb_reqs: Vec<(String, String, String)> = Vec::new();
+                        for row in row_range {
+                            let idx = filtered_indices[row];
                             let m = &app.remote_mods[idx];
                             let selected = app.selected_remote_mod_idx == Some(idx);
                             let installed = installed_by_id.get(&m.id);
                             let has_update = installed
                                 .map(|(cur_ver, _, _)| is_version_newer(&m.version, cur_ver))
                                 .unwrap_or(false);
-                            let thumb = m
-                                .icon_url
-                                .as_ref()
-                                .and_then(|u| app.mod_thumbs.get(u))
-                                .and_then(|o| o.as_ref());
+                            let thumb = m.icon_url.as_ref().and_then(|u| {
+                                let tkey = thumbnail_cache_key(&m.id, &m.version, u);
+                                if let Some(entry) = app.mod_thumbs.get(&tkey) {
+                                    entry.as_ref()
+                                } else {
+                                    if !app.remote_thumbs_in_flight.contains(&tkey) {
+                                        lazy_thumb_reqs.push((
+                                            m.id.clone(),
+                                            m.version.clone(),
+                                            u.clone(),
+                                        ));
+                                    }
+                                    None
+                                }
+                            });
 
                             let kb = (m.total_bytes as f64 / 1024.0).max(0.1);
                             let meta_line = format!("v{}  ·  {:.0} KB", m.version, kb);
@@ -4002,9 +4074,12 @@ impl LauncherApp {
                             {
                                 app.selected_remote_mod_idx = Some(idx);
                             }
-                            ui.add_space(6.0);
+                        }
+                        for (mid, ver, url) in lazy_thumb_reqs {
+                            app.ensure_remote_mod_thumb(&mid, &ver, &url);
                         }
                     });
+                ui.spacing_mut().item_spacing.y = prev_item_spacing_y;
             },
             |app, ui| {
                 let detail_h = ui.available_height().max(120.0);
@@ -4018,7 +4093,10 @@ impl LauncherApp {
                                 let thumb = m
                                     .icon_url
                                     .as_ref()
-                                    .and_then(|u| app.mod_thumbs.get(u))
+                                    .and_then(|u| {
+                                        let tkey = thumbnail_cache_key(&m.id, &m.version, u);
+                                        app.mod_thumbs.get(&tkey)
+                                    })
                                     .and_then(|o| o.as_ref());
                                 let installed = installed_by_id.get(&m.id);
                                 let has_update = installed
@@ -5157,15 +5235,23 @@ impl eframe::App for LauncherApp {
                 self.remote_mods_rx = None;
                 match res {
                     Ok(cat) => {
+                        let prev_selected_id = self
+                            .selected_remote_mod_idx
+                            .and_then(|i| self.remote_mods.get(i))
+                            .map(|m| m.id.clone());
                         self.remote_mods_status = Some(cat.source_note.clone());
                         self.remote_mods_error = None;
                         self.remote_mods = cat.mods;
                         self.selected_remote_mod_idx = if self.remote_mods.is_empty() {
                             None
+                        } else if let Some(pid) = prev_selected_id {
+                            self.remote_mods
+                                .iter()
+                                .position(|m| m.id == pid)
+                                .or(Some(0))
                         } else {
                             Some(0)
                         };
-                        self.spawn_remote_thumb_loader(&self.remote_mods);
                         self.log(format!(
                             "GitHub mod catalog loaded ({} mod(s)).",
                             self.remote_mods.len()
@@ -5182,9 +5268,12 @@ impl eframe::App for LauncherApp {
         }
 
         let mut got_thumb = false;
-        while let Ok((url, bytes_opt)) = self.remote_thumb_rx.try_recv() {
-            let tex = bytes_opt.and_then(|b| decode_thumbnail_texture(ctx, &url, &b));
-            self.mod_thumbs.insert(url, tex);
+        while let Ok((cache_key, decoded_opt)) = self.remote_thumb_rx.try_recv() {
+            self.remote_thumbs_in_flight.remove(&cache_key);
+            let tex = decoded_opt
+                .as_ref()
+                .map(|dec| texture_from_decoded_thumb(ctx, &cache_key, dec));
+            self.mod_thumbs.insert(cache_key, tex);
             got_thumb = true;
         }
         if got_thumb {

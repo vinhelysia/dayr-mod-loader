@@ -3689,8 +3689,14 @@ do
         if type(main.character) == "table" and type(main.character.whereIAm) == "function" then
             pcall(main.character.whereIAm, main.character)
         end
+        if type(mapDef.onEnter) == "function" then
+            pcall(mapDef.onEnter, mapDef)
+        end
         if type(main.map) == "table" then
             if type(main.map.removeAll) == "function" then pcall(main.map.removeAll, main.map) end
+            if type(main.map.global) == "table" and type(main.map.global.removeAll) == "function" then
+                pcall(main.map.global.removeAll, main.map.global)
+            end
             if type(main.map.update) == "function" then pcall(main.map.update, main.map) end
             if type(main.map.player) == "table" and type(main.map.player.update) == "function" then
                 pcall(main.map.player.update, main.map.player)
@@ -3701,12 +3707,18 @@ do
             if type(main.map.move) == "function" then pcall(main.map.move, main.map) end
         end
 
-        if type(mapDef.onEnter) == "function" then
-            pcall(mapDef.onEnter, mapDef)
-        end
-
         showSandboxHud()
         return true
+    end
+
+    function ModAPI.launchSandboxMap(mapIdOrDef)
+        local mapDef = type(mapIdOrDef) == "table" and mapIdOrDef
+            or (type(mapIdOrDef) == "string" and ModAPI._sandboxMapsById[mapIdOrDef])
+            or nil
+        if not mapDef then
+            return false, "unknown sandbox map: " .. tostring(mapIdOrDef)
+        end
+        return launchSandboxMap(mapDef)
     end
 
     local function installSandboxHooks()
@@ -3960,7 +3972,9 @@ do
                         end
                     end,
                     action = function(event)
-                        local card = event and event.target and event.target.parent
+                        local card = (event and event.target and event.target.parent)
+                            or (event and event.card)
+                            or (event and event.target)
                         if type(card) ~= "table" or type(card.mapSummary) ~= "table" then
                             return
                         end
@@ -5225,6 +5239,21 @@ pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
     Ok(count)
 }
 
+pub fn refresh_runtime_scripts(resource_dir: &Path) -> Result<()> {
+    if !resource_dir.join("dayr_patched.car").is_file() {
+        return Ok(());
+    }
+    fs::create_dir_all(resource_dir)
+        .with_context(|| format!("failed to create {}", resource_dir.display()))?;
+    fs::write(resource_dir.join("main.lua"), MAIN_LUA)?;
+    fs::write(
+        resource_dir.join("plugin_openssl_compat.lua"),
+        PLUGIN_OPENSSL_COMPAT_LUA,
+    )?;
+    fs::write(resource_dir.join("modloader.lua"), MODLOADER_LUA)?;
+    Ok(())
+}
+
 pub fn write_bootstrap_files(resource_dir: &Path, version_info: &GameVersionInfo) -> Result<()> {
     fs::create_dir_all(resource_dir)
         .with_context(|| format!("failed to create {}", resource_dir.display()))?;
@@ -5546,5 +5575,24 @@ mod tests {
         let android_main = render_android_main_lua(true);
         assert!(android_main.contains("_loadOverrideOrVirtual"));
         assert!(MAIN_LUA.contains("_loadOverrideOrVirtual"));
+    }
+
+    #[test]
+    fn refresh_runtime_scripts_upgrades_stale_modloader() {
+        let dir = std::env::temp_dir().join(format!("dayr_refresh_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("dayr_patched.car"), b"rac\x01").unwrap();
+        fs::write(dir.join("modloader.lua"), b"-- old v3.1").unwrap();
+        fs::write(dir.join("main.lua"), b"-- old main").unwrap();
+
+        refresh_runtime_scripts(&dir).unwrap();
+
+        let ml = fs::read_to_string(dir.join("modloader.lua")).unwrap();
+        assert!(ml.contains("version = \"4.0\""));
+        assert!(fs::read_to_string(dir.join("main.lua")).unwrap().contains("_loadOverrideOrVirtual"));
+        assert!(dir.join("plugin_openssl_compat.lua").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -18,6 +18,7 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -41,6 +42,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +50,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final int REQ_IMPORT_MOD = 9001;
@@ -123,13 +127,28 @@ public final class MainActivity extends Activity {
     private Button catalogRefreshBtn;
     private LinearLayout catalogListContainer;
 
+    private static final int CATALOG_PAGE_SIZE = 30;
+    private static final ExecutorService THUMB_EXECUTOR = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "ModThumbWorker");
+        t.setDaemon(true);
+        return t;
+    });
+
     private final List<GitHubModCatalog.RemoteMod> remoteMods = new ArrayList<>();
     private String remoteCatalogStatus = "";
     private String remoteCatalogError = "";
     private volatile boolean isFetchingRemoteMods = false;
     private boolean remoteModsLoadedOnce = false;
     private volatile boolean isDownloadingRemoteMod = false;
-    private final Map<String, Bitmap> thumbBitmapCache = new HashMap<>();
+    private int catalogVisibleLimit = CATALOG_PAGE_SIZE;
+    private final LruCache<String, Bitmap> thumbBitmapCache = new LruCache<String, Bitmap>(8 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return Math.max(1, value.getByteCount() / 1024);
+        }
+    };
+    private final Set<String> thumbFailedKeys = Collections.synchronizedSet(new HashSet<>());
+    private final Set<String> thumbsInFlight = Collections.synchronizedSet(new HashSet<>());
 
     private LinearLayout savesTabContainer;
     private TextView saveStatusView;
@@ -737,6 +756,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 catalogSearchQuery = s != null ? s.toString() : "";
+                catalogVisibleLimit = CATALOG_PAGE_SIZE;
                 renderGitHubModsList(modStore.listMods());
             }
             @Override
@@ -1076,7 +1096,7 @@ public final class MainActivity extends Activity {
             actions.addView(delBtn, delLp);
 
             card.addView(actions);
-            catalogListContainer.addView(card, lpWithBottomMargin(8));
+            modsListContainer.addView(card, lpWithBottomMargin(8));
         }
     }
 
@@ -1109,24 +1129,39 @@ public final class MainActivity extends Activity {
         if (localIconPath != null && !localIconPath.isEmpty()) {
             String key = "local:" + localIconPath;
             cached = thumbBitmapCache.get(key);
-            if (cached == null && !thumbBitmapCache.containsKey(key)) {
+            if (cached == null && !thumbFailedKeys.contains(key)) {
                 cached = GitHubModCatalog.decodeLocalThumbnail(localIconPath, dp(sizeDp));
-                thumbBitmapCache.put(key, cached);
+                if (cached != null) {
+                    thumbBitmapCache.put(key, cached);
+                } else {
+                    thumbFailedKeys.add(key);
+                }
             }
         } else if (remoteUrl != null && !remoteUrl.isEmpty()) {
-            cached = thumbBitmapCache.get(remoteUrl);
-            if (cached == null && !thumbBitmapCache.containsKey(remoteUrl)) {
-                iv.setTag(remoteUrl);
-                final int reqPx = dp(sizeDp);
-                new Thread(() -> {
-                    Bitmap loaded = GitHubModCatalog.loadThumbnail(this, remoteKey, remoteUrl, reqPx);
-                    runOnUiThread(() -> {
-                        thumbBitmapCache.put(remoteUrl, loaded);
-                        if (loaded != null && remoteUrl.equals(iv.getTag())) {
-                            iv.setImageBitmap(loaded);
-                        }
+            String memKey = (remoteKey != null && !remoteKey.isEmpty()) ? remoteKey : remoteUrl;
+            cached = thumbBitmapCache.get(memKey);
+            if (cached == null && !thumbFailedKeys.contains(memKey)) {
+                iv.setTag(memKey);
+                if (thumbsInFlight.add(memKey)) {
+                    final int reqPx = dp(sizeDp);
+                    final android.content.Context appCtx = getApplicationContext();
+                    THUMB_EXECUTOR.execute(() -> {
+                        Bitmap loaded = GitHubModCatalog.loadThumbnail(appCtx, memKey, remoteUrl, reqPx);
+                        runOnUiThread(() -> {
+                            thumbsInFlight.remove(memKey);
+                            if (loaded != null) {
+                                thumbBitmapCache.put(memKey, loaded);
+                                if (memKey.equals(iv.getTag())) {
+                                    iv.setImageBitmap(loaded);
+                                } else if (activeTab == Tab.CATALOG) {
+                                    renderGitHubModsList(modStore.listMods());
+                                }
+                            } else {
+                                thumbFailedKeys.add(memKey);
+                            }
+                        });
                     });
-                }, "ModThumbLoad").start();
+                }
             }
         }
 
@@ -1146,6 +1181,14 @@ public final class MainActivity extends Activity {
         if (isFetchingRemoteMods) {
             return;
         }
+        final File cacheDir = getCacheDir();
+        if (remoteMods.isEmpty()) {
+            GitHubModCatalog.CatalogResult cached = GitHubModCatalog.loadCachedCatalog(cacheDir);
+            if (cached != null && !cached.mods.isEmpty()) {
+                remoteMods.addAll(cached.mods);
+                remoteCatalogStatus = cached.sourceNote;
+            }
+        }
         isFetchingRemoteMods = true;
         remoteModsLoadedOnce = true;
         remoteCatalogError = "";
@@ -1153,7 +1196,7 @@ public final class MainActivity extends Activity {
 
         new Thread(() -> {
             try {
-                GitHubModCatalog.CatalogResult res = GitHubModCatalog.fetchCatalog();
+                GitHubModCatalog.CatalogResult res = GitHubModCatalog.fetchCatalog(cacheDir);
                 runOnUiThread(() -> {
                     isFetchingRemoteMods = false;
                     remoteMods.clear();
@@ -1241,6 +1284,7 @@ public final class MainActivity extends Activity {
         }
 
         String q = catalogSearchQuery != null ? catalogSearchQuery.trim().toLowerCase(Locale.US) : "";
+        List<GitHubModCatalog.RemoteMod> matchedMods = new ArrayList<>();
         for (GitHubModCatalog.RemoteMod rmod : remoteMods) {
             if (!q.isEmpty()) {
                 boolean match = rmod.name.toLowerCase(Locale.US).contains(q)
@@ -1251,6 +1295,12 @@ public final class MainActivity extends Activity {
                     continue;
                 }
             }
+            matchedMods.add(rmod);
+        }
+
+        int renderCount = Math.min(matchedMods.size(), Math.max(CATALOG_PAGE_SIZE, catalogVisibleLimit));
+        for (int idx = 0; idx < renderCount; idx++) {
+            GitHubModCatalog.RemoteMod rmod = matchedMods.get(idx);
             ModEntry installed = installedById.get(rmod.id);
             boolean hasUpdate = installed != null && AppUpdater.isVersionNewer(rmod.version, installed.version);
 
@@ -1259,7 +1309,8 @@ public final class MainActivity extends Activity {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
-            top.addView(makeModThumbView(null, rmod.id, rmod.iconUrl, 48, installed != null));
+            String thumbKey = GitHubModCatalog.thumbnailCacheKey(rmod.id, rmod.version, rmod.iconUrl);
+            top.addView(makeModThumbView(null, thumbKey, rmod.iconUrl, 48, installed != null));
 
             LinearLayout titleCol = new LinearLayout(this);
             titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -1338,6 +1389,22 @@ public final class MainActivity extends Activity {
             card.addView(actions);
             catalogListContainer.addView(card, lpWithBottomMargin(8));
         }
+
+        int remaining = matchedMods.size() - renderCount;
+        if (remaining > 0) {
+            String moreLabel = Strings.LANG_VI.equals(lang)
+                    ? ("XEM THÊM (" + remaining + " MOD CÒN LẠI)")
+                    : ("SHOW MORE (" + remaining + " REMAINING)");
+            Button moreBtn = makeSmallButton(moreLabel, COL_SAND);
+            moreBtn.setOnClickListener(v -> {
+                catalogVisibleLimit += CATALOG_PAGE_SIZE;
+                renderGitHubModsList(modStore.listMods());
+            });
+            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            moreLp.bottomMargin = dp(8);
+            catalogListContainer.addView(moreBtn, moreLp);
+        }
     }
 
     private void startInstallRemoteMod(GitHubModCatalog.RemoteMod target, Set<String> installedIds) {
@@ -1388,7 +1455,8 @@ public final class MainActivity extends Activity {
                     if (!isFinishing() && progressDlg.isShowing()) {
                         progressDlg.dismiss();
                     }
-                    thumbBitmapCache.clear();
+                    thumbBitmapCache.evictAll();
+                    thumbFailedKeys.clear();
                     Toast.makeText(this, Strings.toastModInstalledFromGitHub(lang, target.name), Toast.LENGTH_LONG).show();
                     refreshAll();
                 });
@@ -1968,7 +2036,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.5.0";
+        return "1.5.1";
     }
 
     private void onCheckAppUpdateClicked() {
