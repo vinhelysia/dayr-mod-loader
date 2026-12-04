@@ -258,7 +258,7 @@ public final class AppUpdater {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(15_000);
-            conn.setRequestProperty("User-Agent", "DayRModManager/" + (current.isEmpty() ? "1.4.2" : current));
+            conn.setRequestProperty("User-Agent", "DayRModManager/" + (current.isEmpty() ? "1.5.0" : current));
             conn.setRequestProperty("Accept", "application/vnd.github+json");
             conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
 

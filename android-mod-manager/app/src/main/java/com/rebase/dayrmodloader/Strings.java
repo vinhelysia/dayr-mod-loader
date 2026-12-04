@@ -88,136 +88,112 @@ public final class Strings {
 
     public static String headerSubtitle(String l) {
         return isVi(l)
-                ? "Tự tạo bản Offline không GPGS trên điện thoại + Quản lý Mod & Save"
-                : "Phone-Only Offline Patcher + Dynamic Mod Sync & Offline Save Vault";
-    }
-
-    public static String banPill(String l) {
-        return isVi(l) ? "Quy tắc Ban" : "Ban Rule";
-    }
-
-    public static String banShortBody(String l) {
-        return isVi(l)
-                ? "Không bao giờ nạp hay liên kết Google Play Games vào Day R Offline. Chỉ dùng file save trên máy."
-                : "Never restore or link Google Play Games inside modded Day R Offline. Use local saves only.";
-    }
-
-    public static String banTitle(String l) {
-        return isVi(l) ? "CẢNH BÁO KHÓA TÀI KHOẢN" : "ACCOUNT BAN WARNING";
-    }
-
-    public static String banBody(String l) {
-        return isVi(l)
-                ? "Chèn mod hoặc save đã sửa vào tài khoản có Google Play Games / lưu online SẼ bị khóa tài khoản. Chỉ dùng với bản Offline No-GPGS cho file save trên máy."
-                : "Injecting mods or modified saves into an account linked with Google Play Games or online saves WILL get your account banned. Use only the Offline No-GPGS Base APK for local saves.";
-    }
-
-    public static String btnRefresh(String l) {
-        return isVi(l) ? "LÀM MỚI" : "REFRESH";
+                ? "ModLoader v4.0 · Tạo bản Offline & Quản lý Mod, Lưu game"
+                : "ModLoader v4.0 · Offline Setup, Mods & Save Backups";
     }
 
     public static String targetOfflineReady(String l, String ver) {
         return isVi(l)
-                ? "DAY R OFFLINE ĐỘC LẬP SẴN SÀNG (v" + ver + ")"
-                : "STANDALONE DAY R OFFLINE READY (v" + ver + ")";
+                ? "DAY R OFFLINE ĐÃ SẴN SÀNG (v" + ver + ")"
+                : "DAY R OFFLINE READY (v" + ver + ")";
     }
 
     public static String targetOfflineDetail(String l) {
         return isVi(l)
-                ? "Chạy song song với bản Play Store gốc (GPGS đã tắt). An toàn tuyệt đối, không ảnh hưởng tài khoản chính."
-                : "Runs side-by-side alongside Play Store Day R (GPGS disabled). Local saves are completely isolated.";
+                ? "Chạy tách biệt hoàn toàn với bản Play Store. Bấm CHƠI NGAY bên dưới để vào game cùng các mod đã bật."
+                : "Runs separately from Play Store Day R (account-safe offline mode). Tap PLAY below to launch with your active mods.";
     }
 
     public static String targetOfficialRisk(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R PLAY STORE GỐC (v" + ver + ") — CHƯA TẠO BẢN OFFLINE"
-                : "PLAY STORE DAY R DETECTED (v" + ver + ") — CLONE NOT BUILT YET";
+                ? "ĐÃ THẤY DAY R TRÊN MÁY (v" + ver + ") — CHỈ CẦN TẠO BẢN OFFLINE"
+                : "DAY R DETECTED (v" + ver + ") — CREATE OFFLINE APP TO PLAY WITH MODS";
     }
 
     public static String targetOfficialDetail(String l, String ver) {
         return isVi(l)
-                ? "Không cần gỡ bản Play Store! Mở tab CÀI BẢN OFFLINE và bấm tạo bản Day R Offline chạy song song."
-                : "No need to uninstall! Open INSTALL BASE and tap 1-Tap Build to clone a side-by-side Day R Offline app.";
+                ? "Không cần gỡ bản gốc! Làm theo 2 bước bên dưới để tạo app Day R Offline chạy song song."
+                : "No uninstall needed! Follow the 2 easy steps below to create a separate Day R Offline app.";
     }
 
     public static String targetNotInstalled(String l) {
-        return isVi(l) ? "CHƯA CÀI DAY R OFFLINE" : "DAY R OFFLINE NOT INSTALLED";
+        return isVi(l) ? "BẮT ĐẦU CÀI ĐẶT DAY R OFFLINE (2 BƯỚC)" : "SET UP DAY R OFFLINE (2 EASY STEPS)";
     }
 
     public static String targetNotInstalledDetail(String l) {
         return isVi(l)
-                ? "Cài Day R từ Play Store rồi vá 1 chạm (không cần gỡ), hoặc chọn file .xapk/.apk trong tab CÀI BẢN OFFLINE."
-                : "Install Day R from Play Store (no uninstall needed!) or pick a .xapk/.apk inside INSTALL BASE.";
+                ? "Nếu máy đã cài Day R từ Play Store, bấm Bước 1 bên dưới — hoặc chọn file .xapk / .apk trên máy."
+                : "If Day R is installed from Play Store, tap Step 1 below — or pick a .xapk / .apk file from your phone.";
     }
 
     public static String targetPremiumOnlyTitle(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — KHÔNG THỂ CLONE TRỰC TIẾP"
-                : "DAY R PREMIUM DETECTED (v" + ver + ") — USE .XAPK / .APK";
+                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — CHỌN FILE BẢN MIỄN PHÍ"
+                : "DAY R PREMIUM DETECTED (v" + ver + ") — PICK FREE .XAPK / .APK";
     }
 
     public static String targetPremiumOnlyDetail(String l) {
         return isVi(l)
-                ? "Bản Premium trả phí có khóa Google Play Pairip nên không dùng để build offline được (sẽ tự chuyển sang Google Play). Hãy giữ bản Premium, chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) trong CÀI BẢN OFFLINE và bật 'Mở khóa Premium (Basic + Extra)'."
-                : "Paid Day R Premium uses Google Play Pairip licensing, so cloning it redirects straight to Google Play on launch. Keep Premium installed, pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk inside INSTALL BASE, and enable 'Unlock Premium (Basic + Extra)'.";
+                ? "Bản Premium có khóa bảo vệ của Google Play nên không sao chép trực tiếp được. Hãy giữ bản Premium, bật 'Mở khóa Premium' bên dưới rồi chọn file .xapk/.apk Day R bản miễn phí."
+                : "Paid Day R Premium is Play-locked and cannot be cloned directly. Keep it installed, turn on 'Unlock Premium' below, and pick a free Day R Survival .xapk/.apk file.";
     }
 
     public static String targetClonePairipTitle(String l) {
         return isVi(l)
-                ? "DAY R OFFLINE ĐƯỢC TẠO TỪ BẢN PREMIUM CÓ PAIRIP — CẦN BUILD LẠI"
-                : "DAY R OFFLINE BUILT FROM PAIRIP PREMIUM — REBUILD REQUIRED";
+                ? "BẢN OFFLINE CẦN TẠO LẠI TỪ BẢN MIỄN PHÍ"
+                : "DAY R OFFLINE NEEDS REBUILD FROM FREE PACKAGE";
     }
 
     public static String targetClonePairipDetail(String l) {
         return isVi(l)
-                ? "Bản Day R Offline hiện tại chứa khóa Google Play Pairip từ bản Premium trả phí nên sẽ tự chuyển sang Google Play khi mở. Hãy vào CÀI BẢN OFFLINE, bật Mở khóa Premium (Basic + Extra), rồi tạo từ bản Day R Survival miễn phí (com.gm_shaber.dayr)."
-                : "This Day R Offline APK contains Google Play Pairip from paid Day R Premium, which redirects to Google Play on launch. Open INSTALL BASE, enable Unlock Premium (Basic + Extra), and build from free Day R Survival (com.gm_shaber.dayr).";
+                ? "Bản hiện tại được tạo từ gói Premium có khóa Play nên sẽ chuyển ra cửa hàng khi mở. Hãy bật 'Mở khóa Premium' và tạo lại từ Day R bản miễn phí."
+                : "This copy came from paid Day R Premium and redirects to Google Play. Turn on 'Unlock Premium' below and rebuild from free Day R Survival.";
     }
 
     public static String installOptionsTitle(String l) {
-        return isVi(l) ? "TÙY CHỌN KHI TẠO BẢN OFFLINE" : "OFFLINE BUILD OPTIONS";
+        return isVi(l) ? "TÙY CHỌN THÊM (KHÔNG BẮT BUỘC)" : "OPTIONAL BONUSES";
     }
 
     public static String optInfiniteCapsTitle(String l) {
-        return isVi(l) ? "Nắp chai vô hạn (2,147,483,647 Caps)" : "Infinite Caps (2,147,483,647)";
+        return isVi(l) ? "Nắp chai vô hạn (2,147,483,647 Caps)" : "Unlimited Caps (2,147,483,647)";
     }
 
     public static String optInfiniteCapsDesc(String l) {
         return isVi(l)
-                ? "2,147,483,647 Caps · không trừ khi mua"
-                : "2,147,483,647 Caps · no shop spend";
+                ? "Mua đồ trong Shop Caps không bị trừ nắp chai"
+                : "Max Caps balance · Shop purchases stay free";
     }
 
     public static String optUnlockPremiumTitle(String l) {
-        return isVi(l) ? "Mở khóa Premium (Basic + Extra)" : "Unlock Premium (Basic + Extra)";
+        return isVi(l) ? "Mở khóa Premium & Đặc quyền Quạ" : "Unlock Premium Perks";
     }
 
     public static String optUnlockPremiumDesc(String l) {
         return isVi(l)
-                ? "Quạ, Rương Premium, đặc quyền thêm"
-                : "Raven, Premium chests, extra perks";
+                ? "Quạ, rương Premium và các đặc quyền thêm"
+                : "Raven companion, Premium chests & extra perks";
     }
 
     public static String step1Title(String l) {
-        return isVi(l) ? "1. TÙY CHỌN PATCH" : "1. PATCH OPTIONS";
+        return isVi(l) ? "TÙY CHỌN THÊM" : "BONUS OPTIONS";
     }
 
     public static String step2Title(String l) {
-        return isVi(l) ? "2. TẠO APK OFFLINE" : "2. BUILD OFFLINE APK";
+        return isVi(l) ? "BƯỚC 1 · TẠO FILE CÀI ĐẶT OFFLINE" : "STEP 1 · CREATE DAY R OFFLINE";
     }
 
     public static String step3Title(String l) {
-        return isVi(l) ? "3. CÀI ĐẶT" : "3. INSTALL";
+        return isVi(l) ? "BƯỚC 2 · CÀI ĐẶT VÀO MÁY" : "STEP 2 · INSTALL APP";
     }
 
     public static String rebuildRequiredNote(String l) {
         return isVi(l)
-                ? "Đã đổi tùy chọn — cần Build lại APK ở Bước 2 trước khi cài"
-                : "Options changed — rebuild APK in Step 2 before installing";
+                ? "Bạn vừa đổi tùy chọn Caps/Premium — hãy bấm Bước 1 để tạo lại rồi cài đặt ở Bước 2."
+                : "Caps/Premium options changed — run Step 1 to rebuild, then Step 2 to update.";
     }
 
     public static String btnRebuildFirst(String l) {
-        return isVi(l) ? "Build lại ở Bước 2 trước" : "Rebuild in Step 2 First";
+        return isVi(l) ? "Cần tạo lại ở Bước 1 trước" : "Run Step 1 to Rebuild First";
     }
 
     public static String btnShowFiles(String l, int count) {
@@ -240,134 +216,165 @@ public final class Strings {
                 : "This APK/XAPK contains Google Play Pairip protection (from paid Day R Premium), which redirects cloned offline APKs straight to Google Play on launch.\n\nFix:\n1. Use free Day R Survival (com.gm_shaber.dayr) from Play Store or .xapk/.apk.\n2. Turn ON 'Unlock Premium (Basic + Extra)' in OFFLINE BUILD OPTIONS.\n3. Rebuild and install Day R Offline (keeps official Day R Premium untouched side-by-side).";
     }
 
+    public static String btnRefresh(String l) {
+        return isVi(l) ? "Làm mới" : "Refresh";
+    }
+
+    public static String tabPlay(String l) {
+        return isVi(l) ? "CHƠI NGAY" : "PLAY";
+    }
+
     public static String tabMods(String l) {
-        return isVi(l) ? "MOD" : "MODS";
+        return isVi(l) ? "MOD CỦA TÔI" : "MY MODS";
+    }
+
+    public static String tabCatalog(String l) {
+        return isVi(l) ? "TẢI MOD" : "GET MODS";
     }
 
     public static String tabSaves(String l) {
-        return isVi(l) ? "LƯU GAME" : "OFFLINE SAVES";
+        return isVi(l) ? "LƯU GAME" : "SAVES";
     }
 
-    public static String tabInstall(String l) {
-        return isVi(l) ? "CÀI BẢN OFFLINE" : "INSTALL BASE";
+    public static String btnPlayDayR(String l) {
+        return isVi(l) ? "CHƠI DAY R OFFLINE" : "PLAY DAY R";
+    }
+
+    public static String btnSetupOptionsToggle(String l, boolean expanded) {
+        if (expanded) {
+            return isVi(l) ? "Ẩn cài đặt lại / Tùy chọn Caps & Premium ▲" : "Hide Setup & Bonus Options ▲";
+        }
+        return isVi(l) ? "Cài đặt lại / Đổi tùy chọn Caps & Premium ▾" : "Setup / Change Bonus Options (Caps & Premium) ▾";
+    }
+
+    public static String tileModsLabel(String l) {
+        return isVi(l) ? "MOD ĐANG BẬT" : "ACTIVE MODS";
+    }
+
+    public static String tileModsValue(String l, int enabled, int total) {
+        return isVi(l) ? enabled + " / " + total + " Mod" : enabled + " / " + total + " Enabled";
+    }
+
+    public static String tileSavesLabel(String l) {
+        return isVi(l) ? "BẢN SAO LƯU" : "SAVED BACKUPS";
+    }
+
+    public static String tileSavesValue(String l, int count) {
+        return isVi(l) ? count + " Bản lưu" : count + (count == 1 ? " Backup" : " Backups");
+    }
+
+    public static String catalogSearchHint(String l) {
+        return isVi(l) ? "Tìm mod theo tên, tác giả..." : "Search mods by name or author...";
     }
 
     public static String modDiagNone(String l) {
         return isVi(l)
-                ? "Chưa có nhật ký chạy. Vuốt tắt Day R trong Đa nhiệm nếu đang mở, rồi bấm ĐỒNG BỘ & CHƠI."
-                : "Boot log: none yet. Swipe Day R closed if already running, then tap SYNC & LAUNCH.";
+                ? "Sẵn sàng nạp mod khi bạn bấm CHƠI DAY R OFFLINE."
+                : "Ready — tap PLAY DAY R to load your enabled mods.";
     }
 
     public static String modDiagLast(String l, String firstLine) {
-        return (isVi(l) ? "Lần mở gần nhất: " : "Last boot: ") + firstLine;
+        return (isVi(l) ? "Lần chơi trước: " : "Last session: ") + firstLine;
     }
 
     public static String btnViewLog(String l) {
-        return isVi(l) ? "XEM LOG" : "VIEW LOG";
+        return isVi(l) ? "Nhật ký" : "Logs";
     }
 
     public static String modsCount(String l, int enabled, int total) {
         return isVi(l)
-                ? "MOD ĐÃ CÀI (" + enabled + " BẬT / " + total + " TỔNG)"
-                : "INSTALLED MODS (" + enabled + " ENABLED / " + total + " TOTAL)";
+                ? "MOD CỦA TÔI (" + enabled + " đang bật / " + total + ")"
+                : "MY MODS (" + enabled + " enabled / " + total + ")";
     }
 
     public static String modsEmpty(String l) {
         return isVi(l)
-                ? "Chưa có mod nào. Bấm NHẬP MOD (.ZIP / .JSON) để thêm mod tải về từ web."
-                : "No mods installed yet. Tap IMPORT MOD (.ZIP / .JSON) to add a downloaded mod.";
+                ? "Chưa có mod nào. Mở tab TẢI MOD để tải trực tiếp hoặc bấm + Thêm Mod (.zip)."
+                : "No mods installed yet. Open GET MODS to browse online or tap + Add Mod (.zip).";
     }
 
     public static String btnInspect(String l) {
-        return isVi(l) ? "XEM MÃ" : "INSPECT";
+        return isVi(l) ? "Chi tiết" : "Inspect";
     }
 
     public static String btnDelete(String l) {
-        return isVi(l) ? "XÓA" : "DELETE";
+        return isVi(l) ? "Xóa" : "Delete";
     }
 
     public static String btnImportMod(String l) {
-        return isVi(l) ? "NHẬP MOD (.ZIP/.JSON)" : "IMPORT MOD (.ZIP/.JSON)";
+        return isVi(l) ? "+ Thêm Mod (.zip)" : "+ Add Mod (.zip)";
     }
 
     public static String btnSyncLaunch(String l) {
-        return isVi(l) ? "ĐỒNG BỘ & CHƠI" : "SYNC & LAUNCH DAY R";
+        return isVi(l) ? "CHƠI NGAY" : "PLAY";
     }
 
     public static String saveInfoNote(String l) {
         return isVi(l)
-                ? "Trích xuất hoặc nạp save Day R offline (data_*.txt, profile.txt, setting.lua, config.cfg). Tương thích trực tiếp với zip trên PC %APPDATA%\\DayR\\Documents."
-                : "Extract or load offline Day R saves (data_*.txt, profile.txt, setting.lua, config.cfg). Compatible directly with PC %APPDATA%\\DayR\\Documents zips.";
+                ? "Sao lưu tiến trình chơi hoặc chuyển file Save (.zip) qua lại giữa Máy tính và Điện thoại."
+                : "Back up your offline progress or share .zip saves between PC and Android.";
     }
 
     public static String savesEmpty(String l) {
         return isVi(l)
-                ? "Chưa có bản lưu nào. Bấm LẤY SAVE TỪ DAY R để sao lưu từ máy, hoặc NHẬP SAVE (.ZIP) từ PC."
-                : "No offline save snapshots stored yet. Tap EXTRACT FROM DAY R to back up your phone save, or IMPORT SAVE (.ZIP) from PC.";
+                ? "Chưa có bản sao lưu nào. Bấm SAO LƯU HIỆN TẠI để lưu game đang chơi, hoặc NHẬP .ZIP từ máy tính."
+                : "No backups yet. Tap BACK UP CURRENT SAVE to save your phone progress, or IMPORT .ZIP from PC.";
     }
 
     public static String btnLoadSave(String l) {
-        return isVi(l) ? "NẠP VÀO GAME" : "LOAD INTO GAME";
+        return isVi(l) ? "Nạp vào Game" : "Load into Game";
     }
 
     public static String btnExportSave(String l) {
-        return isVi(l) ? "XUẤT .ZIP" : "EXPORT .ZIP";
+        return isVi(l) ? "Xuất .zip" : "Export .zip";
     }
 
     public static String btnImportSave(String l) {
-        return isVi(l) ? "NHẬP SAVE (.ZIP)" : "IMPORT SAVE (.ZIP)";
+        return isVi(l) ? "Nhập .zip" : "Import .zip";
     }
 
     public static String btnExtractSave(String l) {
-        return isVi(l) ? "LẤY SAVE TỪ DAY R" : "EXTRACT FROM DAY R";
+        return isVi(l) ? "Sao lưu hiện tại" : "Back Up Current Save";
     }
 
     public static String installIntroTitle(String l) {
         return isVi(l)
-                ? "TẠO BẢN DAY R OFFLINE CHẠY SONG SONG (KHÔNG CẦN GỠ BẢN GỐC)"
-                : "STANDALONE DAY R OFFLINE CLONER (SIDE-BY-SIDE, NO UNINSTALL)";
+                ? "TẠO BẢN DAY R OFFLINE RIÊNG BIỆT (GIỮ NGUYÊN BẢN GỐC)"
+                : "CREATE SEPARATE DAY R OFFLINE APP (SAFE FOR MAIN ACCOUNT)";
     }
 
     public static String installIntroBody(String l) {
         return isVi(l)
-                ? "Sao chép từ Day R Play Store đang cài (hoặc file .xapk/.apk) sang gói riêng \"Day R Offline\" (com.gm_shaber.dayr.offline), tắt Google Play Games và chèn ModLoader v2. Bạn có thể giữ & chơi cả 2 bản trên cùng 1 điện thoại!"
-                : "Clones your installed Play Store Day R (or .xapk/.apk) into a separate \"Day R Offline\" app (com.gm_shaber.dayr.offline) with GPGS disabled & ModLoader v2. Both apps install and run side-by-side on the same phone — no uninstall needed!";
+                ? "Ứng dụng sẽ tạo một bản Day R Offline chạy song song với bản Play Store (tự tích hợp ModLoader v4.0, không chạm vào tài khoản chính)."
+                : "Creates a standalone Day R Offline app with ModLoader v4.0 that installs alongside Play Store Day R without touching your main account.";
     }
 
     public static String btnPatchInstalled(String l) {
-        return isVi(l) ? "1-CHẠM TẠO BẢN DAY R OFFLINE ĐỘC LẬP" : "1-TAP BUILD STANDALONE DAY R OFFLINE";
+        return isVi(l) ? "Tạo nhanh từ Day R đang cài" : "Create from Installed Day R";
     }
 
     public static String btnBuildFromFile(String l) {
-        return isVi(l) ? "TẠO TỪ FILE .XAPK / .APK..." : "BUILD FROM .XAPK / .APK...";
-    }
-
-    public static String btnUninstallOfficial(String l) {
-        return isVi(l) ? "1. GỠ BẢN PLAY STORE GỐC" : "1. UNINSTALL OFFICIAL DAY R";
+        return isVi(l) ? "Hoặc chọn file .xapk / .apk..." : "Or pick .xapk / .apk file...";
     }
 
     public static String btnInstallOffline(String l) {
-        return isVi(l) ? "CÀI / CẬP NHẬT DAY R OFFLINE APK" : "INSTALL / UPDATE DAY R OFFLINE APK";
+        return isVi(l) ? "CÀI ĐẶT / CẬP NHẬT DAY R OFFLINE" : "INSTALL / UPDATE DAY R OFFLINE";
     }
 
     public static String btnGoInstallTab(String l) {
-        return isVi(l) ? "TẠO BẢN OFFLINE NGAY" : "BUILD STANDALONE APK";
-    }
-
-    public static String btnOpenInstallerSettings(String l) {
-        return isVi(l) ? "CẤP QUYỀN CÀI APK" : "ALLOW UNKNOWN APPS";
+        return isVi(l) ? "Đi tới Cài đặt" : "Go to Setup";
     }
 
     public static String installBuiltNone(String l) {
         return isVi(l)
-                ? "Chưa có APK Day R Offline trên máy. Bấm 1-CHẠM TẠO hoặc chọn file .XAPK/.APK bên dưới."
-                : "No Standalone Day R Offline APK built yet. Tap 1-Tap Build or pick a .XAPK/.APK below.";
+                ? "Chưa tạo file cài đặt. Hãy bấm Bước 1 bên trên trước."
+                : "Not built yet — run Step 1 above first.";
     }
 
     public static String installBuiltReady(String l, double mb, String shaShort) {
         return isVi(l)
-                ? String.format(Locale.US, "APK Day R Offline sẵn sàng (%.1f MB, khóa %s...)", mb, shaShort)
-                : String.format(Locale.US, "Day R Offline APK ready (%.1f MB, key %s...)", mb, shaShort);
+                ? String.format(Locale.US, "Đã sẵn sàng cài đặt (%.1f MB)", mb)
+                : String.format(Locale.US, "Ready to install (%.1f MB)", mb);
     }
 
     public static String installStartingInstalled(String l) {
@@ -682,8 +689,8 @@ public final class Strings {
 
     public static String toastModInstalledFromGitHub(String l, String modName) {
         return isVi(l)
-                ? "Đã cài " + modName + "! Nhấn ĐỒNG BỘ & MỞ DAY R để nạp vào game."
-                : "Installed " + modName + "! Tap SYNC & LAUNCH DAY R to load it in-game.";
+                ? "Đã cài " + modName + "! Mở tab CHƠI NGAY để vào game."
+                : "Installed " + modName + "! Tap PLAY to launch with it.";
     }
 
     public static String modsDepsLine(String l, String deps) {

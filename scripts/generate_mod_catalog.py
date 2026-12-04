@@ -34,7 +34,7 @@ def should_skip_mod_rel(rel: str) -> bool:
     if parts and parts[0] == "art":
         return True
     lower = norm.lower()
-    if lower.endswith((".blend", ".blend1", ".zip", ".disabled")):
+    if lower.endswith((".blend", ".blend1", ".zip", ".disabled", ".car", ".xapk", ".apk", ".dex", ".so", ".dll", ".lu")):
         return True
     return False
 

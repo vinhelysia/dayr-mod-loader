@@ -15,12 +15,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -64,49 +67,62 @@ public final class MainActivity extends Activity {
     private static final int COL_WARN_TEXT = Color.parseColor("#F4B3A8");
 
     private enum Tab {
+        PLAY,
         MODS,
-        SAVES,
-        INSTALL
+        CATALOG,
+        SAVES
     }
 
-    private Tab activeTab = Tab.MODS;
+    private Tab activeTab = Tab.PLAY;
     private String lang = Strings.LANG_EN;
     private ModStore modStore;
     private SaveStore saveStore;
     private TargetAppInspector.InspectionResult lastInspection;
 
-    private boolean banDrawerOpen = false;
+    private boolean setupExpanded = false;
     private final Set<String> expandedSaveFiles = new HashSet<>();
 
-    private LinearLayout banDrawer;
+    private LinearLayout playTabContainer;
+    private LinearLayout readyHeroCard;
+    private TextView readyHeroTitleView;
+    private TextView readyHeroSubView;
+    private TextView tileModsValueView;
+    private TextView tileSavesValueView;
+    private LinearLayout rebuildNoticeBox;
+    private Button setupToggleBtn;
+    private LinearLayout setupWizardContainer;
+
     private LinearLayout targetCard;
     private ImageView targetStatusIcon;
     private TextView targetStatusView;
     private TextView targetDetailView;
     private TextView targetBadgeView;
-    private Button goInstallTabBtn;
 
+    private LinearLayout navPlayItem;
     private LinearLayout navModsItem;
+    private LinearLayout navCatalogItem;
     private LinearLayout navSavesItem;
-    private LinearLayout navBuildItem;
+    private ImageView navPlayIcon;
     private ImageView navModsIcon;
+    private ImageView navCatalogIcon;
     private ImageView navSavesIcon;
-    private ImageView navBuildIcon;
+    private TextView navPlayLabel;
     private TextView navModsLabel;
+    private TextView navCatalogLabel;
     private TextView navSavesLabel;
-    private TextView navBuildLabel;
 
     private LinearLayout modsTabContainer;
     private TextView diagSummaryView;
     private TextView modCountView;
-    private Button modsInstalledTabBtn;
-    private Button modsGitHubTabBtn;
-    private LinearLayout modsGitHubBar;
-    private TextView modsGitHubStatusView;
-    private Button modsGitHubRefreshBtn;
     private LinearLayout modsListContainer;
 
-    private boolean showingGitHubMods = false;
+    private LinearLayout catalogTabContainer;
+    private EditText catalogSearchInput;
+    private String catalogSearchQuery = "";
+    private TextView catalogStatusView;
+    private Button catalogRefreshBtn;
+    private LinearLayout catalogListContainer;
+
     private final List<GitHubModCatalog.RemoteMod> remoteMods = new ArrayList<>();
     private String remoteCatalogStatus = "";
     private String remoteCatalogError = "";
@@ -119,7 +135,6 @@ public final class MainActivity extends Activity {
     private TextView saveStatusView;
     private LinearLayout savesListContainer;
 
-    private LinearLayout installTabContainer;
     private TextView installBuiltStatusView;
     private ProgressBar installProgressBar;
     private TextView installProgressView;
@@ -210,7 +225,7 @@ public final class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Android  ·  v" + getAppVersionName() + "  ·  GPLv3");
+        subtitle.setText("Android  ·  v" + getAppVersionName() + "  ·  ModLoader v4.0");
         subtitle.setTextColor(COL_MUTED);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         subtitle.setSingleLine(true);
@@ -226,18 +241,13 @@ public final class MainActivity extends Activity {
         upLp.rightMargin = dp(6);
         topBar.addView(updatePillBtn, upLp);
 
-        Button banPillBtn = makePillButton(Strings.banPill(lang), Color.parseColor("#251C19"), Color.parseColor("#6E352C"), COL_WARN_TEXT);
-        setButtonIcon(banPillBtn, R.drawable.ic_shield_alert, 13, COL_WARN_TEXT);
-        banPillBtn.setOnClickListener(v -> {
-            banDrawerOpen = !banDrawerOpen;
-            if (banDrawer != null) {
-                banDrawer.setVisibility(banDrawerOpen ? View.VISIBLE : View.GONE);
-            }
-        });
-        LinearLayout.LayoutParams bpLp = new LinearLayout.LayoutParams(
+        Button logPillBtn = makePillButton(Strings.btnViewLog(lang), Color.parseColor("#24211A"), COL_BORDER, COL_MUTED);
+        setButtonIcon(logPillBtn, R.drawable.ic_terminal, 13, COL_MUTED);
+        logPillBtn.setOnClickListener(v -> showModReportDialog());
+        LinearLayout.LayoutParams lpLog = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bpLp.rightMargin = dp(6);
-        topBar.addView(banPillBtn, bpLp);
+        lpLog.rightMargin = dp(6);
+        topBar.addView(logPillBtn, lpLog);
 
         Button langBtn = makePillButton(Strings.isVi(lang) ? "VI" : "EN", Color.parseColor("#24211A"), COL_BORDER, COL_SAND);
         setButtonIcon(langBtn, R.drawable.ic_globe, 13, COL_SAND);
@@ -254,19 +264,6 @@ public final class MainActivity extends Activity {
         View topDivider = new View(this);
         topDivider.setBackgroundColor(Color.parseColor("#2B2820"));
         root.addView(topDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
-
-        // Collapsible Ban Drawer (hidden when Offline Ready unless user opens it)
-        banDrawer = new LinearLayout(this);
-        banDrawer.setOrientation(LinearLayout.VERTICAL);
-        banDrawer.setBackgroundColor(Color.parseColor("#2B1411"));
-        banDrawer.setPadding(dp(14), dp(8), dp(14), dp(8));
-        TextView banBody = new TextView(this);
-        banBody.setText(Strings.banShortBody(lang));
-        banBody.setTextColor(COL_WARN_TEXT);
-        banBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        banDrawer.addView(banBody);
-        banDrawer.setVisibility(banDrawerOpen ? View.VISIBLE : View.GONE);
-        root.addView(banDrawer);
 
         // Padded Content Area
         LinearLayout contentWrap = new LinearLayout(this);
@@ -330,7 +327,108 @@ public final class MainActivity extends Activity {
         appUpdateBanner.setVisibility(View.GONE);
         contentWrap.addView(appUpdateBanner, lpWithBottomMargin(8));
 
-        // Compact Target Status Strip
+        // --- TAB 1: PLAY / HOME DASHBOARD ---
+        playTabContainer = new LinearLayout(this);
+        playTabContainer.setOrientation(LinearLayout.VERTICAL);
+
+        ScrollView playScroll = new ScrollView(this);
+        LinearLayout playInner = new LinearLayout(this);
+        playInner.setOrientation(LinearLayout.VERTICAL);
+
+        // Ready Hero Card (shown when Day R Offline is installed)
+        readyHeroCard = makeBox(Color.parseColor("#171E16"), Color.parseColor("#4E6B3D"));
+        LinearLayout heroTopRow = new LinearLayout(this);
+        heroTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroTopRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView heroShield = new ImageView(this);
+        heroShield.setImageDrawable(makeTintedIcon(R.drawable.ic_shield_check, 20, Color.parseColor("#8EC26F")));
+        LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        hsLp.rightMargin = dp(10);
+        heroTopRow.addView(heroShield, hsLp);
+
+        LinearLayout heroTitleCol = new LinearLayout(this);
+        heroTitleCol.setOrientation(LinearLayout.VERTICAL);
+        readyHeroTitleView = new TextView(this);
+        readyHeroTitleView.setTextColor(Color.parseColor("#8EC26F"));
+        readyHeroTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        readyHeroTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        heroTitleCol.addView(readyHeroTitleView);
+
+        readyHeroSubView = new TextView(this);
+        readyHeroSubView.setTextColor(COL_MUTED);
+        readyHeroSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        heroTitleCol.addView(readyHeroSubView);
+        heroTopRow.addView(heroTitleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        readyHeroCard.addView(heroTopRow, lpWithBottomMargin(10));
+
+        // 2 Summary Tiles (Active Mods + Backups)
+        LinearLayout tilesRow = new LinearLayout(this);
+        tilesRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout modsTile = makeBox(Color.parseColor("#181A1F"), COL_BORDER);
+        TextView modsTileLbl = new TextView(this);
+        modsTileLbl.setText(Strings.tileModsLabel(lang));
+        modsTileLbl.setTextColor(COL_MUTED);
+        modsTileLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        modsTileLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        modsTile.addView(modsTileLbl);
+        tileModsValueView = new TextView(this);
+        tileModsValueView.setTextColor(COL_SAND);
+        tileModsValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tileModsValueView.setTypeface(Typeface.DEFAULT_BOLD);
+        tileModsValueView.setPadding(0, dp(2), 0, 0);
+        modsTile.addView(tileModsValueView);
+        modsTile.setOnClickListener(v -> switchTab(Tab.MODS));
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mtLp.rightMargin = dp(8);
+        tilesRow.addView(modsTile, mtLp);
+
+        LinearLayout savesTile = makeBox(Color.parseColor("#181A1F"), COL_BORDER);
+        TextView savesTileLbl = new TextView(this);
+        savesTileLbl.setText(Strings.tileSavesLabel(lang));
+        savesTileLbl.setTextColor(COL_MUTED);
+        savesTileLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        savesTileLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        savesTile.addView(savesTileLbl);
+        tileSavesValueView = new TextView(this);
+        tileSavesValueView.setTextColor(COL_BONE);
+        tileSavesValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tileSavesValueView.setTypeface(Typeface.DEFAULT_BOLD);
+        tileSavesValueView.setPadding(0, dp(2), 0, 0);
+        savesTile.addView(tileSavesValueView);
+        savesTile.setOnClickListener(v -> switchTab(Tab.SAVES));
+        tilesRow.addView(savesTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        readyHeroCard.addView(tilesRow, lpWithBottomMargin(12));
+
+        rebuildNoticeBox = makeBox(Color.parseColor("#2A2016"), COL_SAND);
+        TextView rebuildNoticeTv = new TextView(this);
+        rebuildNoticeTv.setText(Strings.rebuildRequiredNote(lang));
+        rebuildNoticeTv.setTextColor(COL_SAND);
+        rebuildNoticeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        rebuildNoticeBox.addView(rebuildNoticeTv);
+        rebuildNoticeBox.setVisibility(View.GONE);
+        readyHeroCard.addView(rebuildNoticeBox, lpWithBottomMargin(10));
+
+        Button bigPlayBtn = makeActionButton(Strings.btnPlayDayR(lang), COL_SAND, Color.parseColor("#14130F"));
+        bigPlayBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        setButtonIcon(bigPlayBtn, R.drawable.ic_play, 18, Color.parseColor("#14130F"));
+        bigPlayBtn.setOnClickListener(v -> onLaunchModsClicked());
+        readyHeroCard.addView(bigPlayBtn, makeButtonLp(56, 0));
+
+        playInner.addView(readyHeroCard, lpWithBottomMargin(8));
+
+        setupToggleBtn = makeSmallButton(Strings.btnSetupOptionsToggle(lang, setupExpanded), COL_MUTED);
+        setupToggleBtn.setOnClickListener(v -> {
+            setupExpanded = !setupExpanded;
+            renderInstallStatus();
+        });
+        playInner.addView(setupToggleBtn, makeButtonLp(36, 8));
+
+        // Guided 2-Step Setup Wizard
+        setupWizardContainer = new LinearLayout(this);
+        setupWizardContainer.setOrientation(LinearLayout.VERTICAL);
+
         targetCard = makeBox(COL_PANEL, COL_BORDER);
         LinearLayout targetRow = new LinearLayout(this);
         targetRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -344,18 +442,14 @@ public final class MainActivity extends Activity {
         LinearLayout targetTextCol = new LinearLayout(this);
         targetTextCol.setOrientation(LinearLayout.VERTICAL);
         targetStatusView = new TextView(this);
-        targetStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        targetStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         targetStatusView.setTypeface(Typeface.DEFAULT_BOLD);
-        targetStatusView.setSingleLine(true);
-        targetStatusView.setEllipsize(TextUtils.TruncateAt.END);
         targetTextCol.addView(targetStatusView);
 
         targetDetailView = new TextView(this);
         targetDetailView.setTextColor(COL_MUTED);
-        targetDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        targetDetailView.setMaxLines(2);
-        targetDetailView.setEllipsize(TextUtils.TruncateAt.END);
-        targetDetailView.setPadding(0, dp(2), 0, 0);
+        targetDetailView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        targetDetailView.setPadding(0, dp(3), 0, 0);
         targetTextCol.addView(targetDetailView);
         targetRow.addView(targetTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -374,18 +468,6 @@ public final class MainActivity extends Activity {
         tbLp.leftMargin = dp(8);
         targetRow.addView(targetBadgeView, tbLp);
 
-        goInstallTabBtn = makeSmallButton(Strings.isVi(lang) ? "Tạo" : "Build", Color.parseColor("#14130F"));
-        GradientDrawable goBg = new GradientDrawable();
-        goBg.setColor(COL_SAND);
-        goBg.setCornerRadius(dp(4));
-        goInstallTabBtn.setBackground(goBg);
-        goInstallTabBtn.setOnClickListener(v -> switchTab(Tab.INSTALL));
-        goInstallTabBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        goLp.leftMargin = dp(8);
-        targetRow.addView(goInstallTabBtn, goLp);
-
         ImageView refreshIconBtn = new ImageView(this);
         refreshIconBtn.setImageDrawable(makeTintedIcon(R.drawable.ic_refresh, 16, COL_MUTED));
         refreshIconBtn.setPadding(dp(8), dp(6), dp(2), dp(6));
@@ -393,176 +475,9 @@ public final class MainActivity extends Activity {
         targetRow.addView(refreshIconBtn);
 
         targetCard.addView(targetRow);
-        contentWrap.addView(targetCard, lpWithBottomMargin(8));
+        setupWizardContainer.addView(targetCard, lpWithBottomMargin(8));
 
-        // --- MODS TAB ---
-        modsTabContainer = new LinearLayout(this);
-        modsTabContainer.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout modsHeaderRow = new LinearLayout(this);
-        modsHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-        modsHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        modsHeaderRow.setPadding(0, 0, 0, dp(6));
-
-        ImageView modsHdrIcon = new ImageView(this);
-        modsHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_mods, 14, COL_SAND));
-        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        mhLp.rightMargin = dp(6);
-        modsHeaderRow.addView(modsHdrIcon, mhLp);
-
-        modCountView = new TextView(this);
-        modCountView.setTextColor(COL_SAND);
-        modCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        modCountView.setTypeface(Typeface.DEFAULT_BOLD);
-        modsHeaderRow.addView(modCountView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button logBtn = makeSmallButton(Strings.btnViewLog(lang), COL_SAND);
-        setButtonIcon(logBtn, R.drawable.ic_terminal, 12, COL_SAND);
-        logBtn.setOnClickListener(v -> showModReportDialog());
-        modsHeaderRow.addView(logBtn);
-        modsTabContainer.addView(modsHeaderRow);
-
-        diagSummaryView = new TextView(this);
-        diagSummaryView.setTextColor(COL_MUTED);
-        diagSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        diagSummaryView.setSingleLine(true);
-        diagSummaryView.setEllipsize(TextUtils.TruncateAt.END);
-        diagSummaryView.setPadding(0, 0, 0, dp(6));
-        modsTabContainer.addView(diagSummaryView);
-
-        LinearLayout modsSubSwitchRow = new LinearLayout(this);
-        modsSubSwitchRow.setOrientation(LinearLayout.HORIZONTAL);
-        modsSubSwitchRow.setPadding(0, 0, 0, dp(6));
-
-        modsInstalledTabBtn = makeSmallButton(Strings.modsSubInstalled(lang, 0), COL_SAND);
-        modsInstalledTabBtn.setOnClickListener(v -> {
-            showingGitHubMods = false;
-            renderModsList();
-        });
-        LinearLayout.LayoutParams subL = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        subL.rightMargin = dp(6);
-        modsSubSwitchRow.addView(modsInstalledTabBtn, subL);
-
-        modsGitHubTabBtn = makeSmallButton(Strings.modsSubGitHub(lang), COL_MUTED);
-        setButtonIcon(modsGitHubTabBtn, R.drawable.ic_globe, 12, COL_MUTED);
-        modsGitHubTabBtn.setOnClickListener(v -> {
-            showingGitHubMods = true;
-            if (!remoteModsLoadedOnce && !isFetchingRemoteMods) {
-                startFetchRemoteMods();
-            } else {
-                renderModsList();
-            }
-        });
-        modsSubSwitchRow.addView(modsGitHubTabBtn, new LinearLayout.LayoutParams(0, dp(34), 1f));
-        modsTabContainer.addView(modsSubSwitchRow);
-
-        modsGitHubBar = new LinearLayout(this);
-        modsGitHubBar.setOrientation(LinearLayout.HORIZONTAL);
-        modsGitHubBar.setGravity(Gravity.CENTER_VERTICAL);
-        modsGitHubBar.setPadding(0, 0, 0, dp(6));
-        modsGitHubBar.setVisibility(View.GONE);
-
-        modsGitHubStatusView = new TextView(this);
-        modsGitHubStatusView.setTextColor(COL_MUTED);
-        modsGitHubStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        modsGitHubStatusView.setSingleLine(true);
-        modsGitHubStatusView.setEllipsize(TextUtils.TruncateAt.END);
-        modsGitHubBar.addView(modsGitHubStatusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        modsGitHubRefreshBtn = makeSmallButton(Strings.btnRefresh(lang), COL_SAND);
-        setButtonIcon(modsGitHubRefreshBtn, R.drawable.ic_refresh, 11, COL_SAND);
-        modsGitHubRefreshBtn.setOnClickListener(v -> startFetchRemoteMods());
-        LinearLayout.LayoutParams ghRefLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ghRefLp.leftMargin = dp(6);
-        modsGitHubBar.addView(modsGitHubRefreshBtn, ghRefLp);
-        modsTabContainer.addView(modsGitHubBar);
-
-        ScrollView modsScroll = new ScrollView(this);
-        modsListContainer = new LinearLayout(this);
-        modsListContainer.setOrientation(LinearLayout.VERTICAL);
-        modsScroll.addView(modsListContainer);
-        modsTabContainer.addView(modsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout modsBottom = new LinearLayout(this);
-        modsBottom.setOrientation(LinearLayout.HORIZONTAL);
-        modsBottom.setPadding(0, dp(8), 0, 0);
-        Button importModBtn = makeActionButton(Strings.isVi(lang) ? "Nhập Mod" : "Import Mod", Color.parseColor("#2A2822"), COL_BONE);
-        setButtonIcon(importModBtn, R.drawable.ic_upload, 14, COL_BONE);
-        importModBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_MOD));
-        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        ml.rightMargin = dp(8);
-        modsBottom.addView(importModBtn, ml);
-
-        Button launchBtn = makeActionButton(Strings.btnSyncLaunch(lang), COL_SAND, Color.parseColor("#14130F"));
-        setButtonIcon(launchBtn, R.drawable.ic_play, 14, Color.parseColor("#14130F"));
-        launchBtn.setOnClickListener(v -> onLaunchModsClicked());
-        modsBottom.addView(launchBtn, new LinearLayout.LayoutParams(0, dp(46), 1.25f));
-        modsTabContainer.addView(modsBottom);
-        contentWrap.addView(modsTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // --- OFFLINE SAVES TAB ---
-        savesTabContainer = new LinearLayout(this);
-        savesTabContainer.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout savesHdrRow = new LinearLayout(this);
-        savesHdrRow.setOrientation(LinearLayout.HORIZONTAL);
-        savesHdrRow.setGravity(Gravity.CENTER_VERTICAL);
-        savesHdrRow.setPadding(0, 0, 0, dp(4));
-
-        ImageView savesHdrIcon = new ImageView(this);
-        savesHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_saves, 14, COL_SAND));
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        shLp.rightMargin = dp(6);
-        savesHdrRow.addView(savesHdrIcon, shLp);
-
-        TextView savesHdrTitle = new TextView(this);
-        savesHdrTitle.setText(Strings.tabSaves(lang));
-        savesHdrTitle.setTextColor(COL_SAND);
-        savesHdrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        savesHdrTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        savesHdrRow.addView(savesHdrTitle);
-        savesTabContainer.addView(savesHdrRow);
-
-        saveStatusView = new TextView(this);
-        saveStatusView.setTextColor(COL_SAND);
-        saveStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        saveStatusView.setPadding(0, 0, 0, dp(6));
-        savesTabContainer.addView(saveStatusView);
-
-        ScrollView savesScroll = new ScrollView(this);
-        savesListContainer = new LinearLayout(this);
-        savesListContainer.setOrientation(LinearLayout.VERTICAL);
-        savesScroll.addView(savesListContainer);
-        savesTabContainer.addView(savesScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout savesBottom = new LinearLayout(this);
-        savesBottom.setOrientation(LinearLayout.HORIZONTAL);
-        savesBottom.setPadding(0, dp(8), 0, 0);
-
-        Button importSaveBtn = makeActionButton(Strings.isVi(lang) ? "Nhập .zip" : "Import .zip", Color.parseColor("#2A2822"), COL_BONE);
-        setButtonIcon(importSaveBtn, R.drawable.ic_upload, 14, COL_BONE);
-        importSaveBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_SAVE));
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        sl.rightMargin = dp(8);
-        savesBottom.addView(importSaveBtn, sl);
-
-        Button extractBtn = makeActionButton(Strings.btnExtractSave(lang), COL_SAND, Color.parseColor("#14130F"));
-        setButtonIcon(extractBtn, R.drawable.ic_download, 14, Color.parseColor("#14130F"));
-        extractBtn.setOnClickListener(v -> onExtractSaveClicked());
-        savesBottom.addView(extractBtn, new LinearLayout.LayoutParams(0, dp(46), 1.25f));
-        savesTabContainer.addView(savesBottom);
-        contentWrap.addView(savesTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // --- INSTALL BASE TAB (3-STEP FLOW) ---
-        installTabContainer = new LinearLayout(this);
-        installTabContainer.setOrientation(LinearLayout.VERTICAL);
-
-        ScrollView installScroll = new ScrollView(this);
-        LinearLayout installInner = new LinearLayout(this);
-        installInner.setOrientation(LinearLayout.VERTICAL);
-
-        // Step 1: Patch Options
+        // Optional Bonuses Card
         LinearLayout optsBox = makeBox(COL_PANEL, COL_BORDER);
         LinearLayout step1Hdr = new LinearLayout(this);
         step1Hdr.setOrientation(LinearLayout.HORIZONTAL);
@@ -585,7 +500,6 @@ public final class MainActivity extends Activity {
         capsRow.setOrientation(LinearLayout.HORIZONTAL);
         capsRow.setGravity(Gravity.CENTER_VERTICAL);
         capsRow.setPadding(0, dp(8), 0, 0);
-
         capsRow.addView(makeIconChip(R.drawable.ic_coins, COL_SAND));
 
         LinearLayout capsTextCol = new LinearLayout(this);
@@ -593,7 +507,7 @@ public final class MainActivity extends Activity {
         TextView capsTitle = new TextView(this);
         capsTitle.setText(Strings.optInfiniteCapsTitle(lang));
         capsTitle.setTextColor(COL_BONE);
-        capsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        capsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         capsTitle.setTypeface(Typeface.DEFAULT_BOLD);
         capsTextCol.addView(capsTitle);
 
@@ -624,7 +538,6 @@ public final class MainActivity extends Activity {
         LinearLayout premiumRow = new LinearLayout(this);
         premiumRow.setOrientation(LinearLayout.HORIZONTAL);
         premiumRow.setGravity(Gravity.CENTER_VERTICAL);
-
         premiumRow.addView(makeIconChip(R.drawable.ic_crown, COL_SAND));
 
         LinearLayout premTextCol = new LinearLayout(this);
@@ -632,7 +545,7 @@ public final class MainActivity extends Activity {
         TextView premTitle = new TextView(this);
         premTitle.setText(Strings.optUnlockPremiumTitle(lang));
         premTitle.setTextColor(COL_BONE);
-        premTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        premTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         premTitle.setTypeface(Typeface.DEFAULT_BOLD);
         premTextCol.addView(premTitle);
 
@@ -651,9 +564,9 @@ public final class MainActivity extends Activity {
         });
         premiumRow.addView(unlockPremiumSwitch);
         optsBox.addView(premiumRow);
-        installInner.addView(optsBox, lpWithBottomMargin(8));
+        setupWizardContainer.addView(optsBox, lpWithBottomMargin(8));
 
-        // Step 2: Build Offline APK
+        // Step 1: Create Day R Offline
         LinearLayout step2Box = makeBox(COL_PANEL, COL_BORDER);
         LinearLayout step2Hdr = new LinearLayout(this);
         step2Hdr.setOrientation(LinearLayout.HORIZONTAL);
@@ -697,15 +610,15 @@ public final class MainActivity extends Activity {
         patchInstalledBtn = makeActionButton(Strings.btnPatchInstalled(lang), COL_SAND, Color.parseColor("#14130F"));
         setButtonIcon(patchInstalledBtn, R.drawable.ic_nav_build, 14, Color.parseColor("#14130F"));
         patchInstalledBtn.setOnClickListener(v -> onPatchInstalledClicked());
-        step2Box.addView(patchInstalledBtn, makeButtonLp(46, 8));
+        step2Box.addView(patchInstalledBtn, makeButtonLp(48, 8));
 
         buildFromFileBtn = makeActionButton(Strings.btnBuildFromFile(lang), Color.parseColor("#2A2822"), COL_BONE);
         setButtonIcon(buildFromFileBtn, R.drawable.ic_folder, 14, COL_BONE);
         buildFromFileBtn.setOnClickListener(v -> openSourceApkPicker());
         step2Box.addView(buildFromFileBtn, makeButtonLp(44, 0));
-        installInner.addView(step2Box, lpWithBottomMargin(8));
+        setupWizardContainer.addView(step2Box, lpWithBottomMargin(8));
 
-        // Step 3: Install Status Card
+        // Step 2: Install App
         step3Box = makeBox(COL_PANEL, COL_OK);
         LinearLayout step3Hdr = new LinearLayout(this);
         step3Hdr.setOrientation(LinearLayout.HORIZONTAL);
@@ -725,26 +638,200 @@ public final class MainActivity extends Activity {
 
         step3StatusView = new TextView(this);
         step3StatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        step3StatusView.setPadding(0, dp(4), 0, 0);
+        step3StatusView.setPadding(0, dp(4), 0, dp(8));
         step3Box.addView(step3StatusView);
-        installInner.addView(step3Box, lpWithBottomMargin(6));
 
-        installScroll.addView(installInner);
-        installTabContainer.addView(installScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout installBottom = new LinearLayout(this);
-        installBottom.setOrientation(LinearLayout.HORIZONTAL);
-        installBottom.setPadding(0, dp(8), 0, 0);
         installOfflineBtn = makeActionButton(Strings.btnInstallOffline(lang), COL_OK, Color.parseColor("#10140D"));
         installOfflineBtn.setOnClickListener(v -> onInstallOfflineClicked());
-        installBottom.addView(installOfflineBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-        installTabContainer.addView(installBottom);
+        step3Box.addView(installOfflineBtn, makeButtonLp(48, 0));
+        setupWizardContainer.addView(step3Box, lpWithBottomMargin(8));
 
-        contentWrap.addView(installTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        playInner.addView(setupWizardContainer);
+        playScroll.addView(playInner);
+        playTabContainer.addView(playScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        contentWrap.addView(playTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // --- TAB 2: MY MODS ---
+        modsTabContainer = new LinearLayout(this);
+        modsTabContainer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout modsHeaderRow = new LinearLayout(this);
+        modsHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        modsHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        modsHeaderRow.setPadding(0, 0, 0, dp(4));
+
+        ImageView modsHdrIcon = new ImageView(this);
+        modsHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_mods, 14, COL_SAND));
+        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        mhLp.rightMargin = dp(6);
+        modsHeaderRow.addView(modsHdrIcon, mhLp);
+
+        modCountView = new TextView(this);
+        modCountView.setTextColor(COL_SAND);
+        modCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        modCountView.setTypeface(Typeface.DEFAULT_BOLD);
+        modsHeaderRow.addView(modCountView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button browseCatalogBtn = makeSmallButton(Strings.tabCatalog(lang), COL_SAND);
+        setButtonIcon(browseCatalogBtn, R.drawable.ic_globe, 12, COL_SAND);
+        browseCatalogBtn.setOnClickListener(v -> switchTab(Tab.CATALOG));
+        modsHeaderRow.addView(browseCatalogBtn);
+        modsTabContainer.addView(modsHeaderRow);
+
+        diagSummaryView = new TextView(this);
+        diagSummaryView.setTextColor(COL_MUTED);
+        diagSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        diagSummaryView.setSingleLine(true);
+        diagSummaryView.setEllipsize(TextUtils.TruncateAt.END);
+        diagSummaryView.setPadding(0, 0, 0, dp(6));
+        modsTabContainer.addView(diagSummaryView);
+
+        ScrollView modsScroll = new ScrollView(this);
+        modsListContainer = new LinearLayout(this);
+        modsListContainer.setOrientation(LinearLayout.VERTICAL);
+        modsScroll.addView(modsListContainer);
+        modsTabContainer.addView(modsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout modsBottom = new LinearLayout(this);
+        modsBottom.setOrientation(LinearLayout.HORIZONTAL);
+        modsBottom.setPadding(0, dp(8), 0, 0);
+        Button importModBtn = makeActionButton(Strings.btnImportMod(lang), Color.parseColor("#2A2822"), COL_BONE);
+        setButtonIcon(importModBtn, R.drawable.ic_upload, 14, COL_BONE);
+        importModBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_MOD));
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        ml.rightMargin = dp(8);
+        modsBottom.addView(importModBtn, ml);
+
+        Button launchBtn = makeActionButton(Strings.btnSyncLaunch(lang), COL_SAND, Color.parseColor("#14130F"));
+        setButtonIcon(launchBtn, R.drawable.ic_play, 14, Color.parseColor("#14130F"));
+        launchBtn.setOnClickListener(v -> onLaunchModsClicked());
+        modsBottom.addView(launchBtn, new LinearLayout.LayoutParams(0, dp(48), 1.15f));
+        modsTabContainer.addView(modsBottom);
+        contentWrap.addView(modsTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // --- TAB 3: GET MODS (ONLINE CATALOG) ---
+        catalogTabContainer = new LinearLayout(this);
+        catalogTabContainer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout catalogTopBar = new LinearLayout(this);
+        catalogTopBar.setOrientation(LinearLayout.HORIZONTAL);
+        catalogTopBar.setGravity(Gravity.CENTER_VERTICAL);
+        catalogTopBar.setPadding(0, 0, 0, dp(6));
+
+        catalogSearchInput = new EditText(this);
+        catalogSearchInput.setHint(Strings.catalogSearchHint(lang));
+        catalogSearchInput.setHintTextColor(COL_MUTED);
+        catalogSearchInput.setTextColor(COL_BONE);
+        catalogSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        catalogSearchInput.setSingleLine(true);
+        catalogSearchInput.setText(catalogSearchQuery);
+        catalogSearchInput.setPadding(dp(10), dp(7), dp(10), dp(7));
+        GradientDrawable searchBg = new GradientDrawable();
+        searchBg.setColor(Color.parseColor("#1B1C20"));
+        searchBg.setStroke(dp(1), COL_BORDER);
+        searchBg.setCornerRadius(dp(5));
+        catalogSearchInput.setBackground(searchBg);
+        catalogSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                catalogSearchQuery = s != null ? s.toString() : "";
+                renderGitHubModsList(modStore.listMods());
+            }
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+        catalogTopBar.addView(catalogSearchInput, new LinearLayout.LayoutParams(0, dp(38), 1f));
+
+        catalogRefreshBtn = makeSmallButton(Strings.btnRefresh(lang), COL_SAND);
+        setButtonIcon(catalogRefreshBtn, R.drawable.ic_refresh, 11, COL_SAND);
+        catalogRefreshBtn.setOnClickListener(v -> startFetchRemoteMods());
+        LinearLayout.LayoutParams ghRefLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        ghRefLp.leftMargin = dp(6);
+        catalogTopBar.addView(catalogRefreshBtn, ghRefLp);
+        catalogTabContainer.addView(catalogTopBar);
+
+        catalogStatusView = new TextView(this);
+        catalogStatusView.setTextColor(COL_MUTED);
+        catalogStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        catalogStatusView.setSingleLine(true);
+        catalogStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        catalogStatusView.setPadding(0, 0, 0, dp(6));
+        catalogTabContainer.addView(catalogStatusView);
+
+        ScrollView catalogScroll = new ScrollView(this);
+        catalogListContainer = new LinearLayout(this);
+        catalogListContainer.setOrientation(LinearLayout.VERTICAL);
+        catalogScroll.addView(catalogListContainer);
+        catalogTabContainer.addView(catalogScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        contentWrap.addView(catalogTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // --- TAB 4: OFFLINE SAVES ---
+        savesTabContainer = new LinearLayout(this);
+        savesTabContainer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout savesInfoCard = makeBox(COL_PANEL, COL_BORDER);
+        LinearLayout savesHdrRow = new LinearLayout(this);
+        savesHdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        savesHdrRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView savesHdrIcon = new ImageView(this);
+        savesHdrIcon.setImageDrawable(makeTintedIcon(R.drawable.ic_nav_saves, 14, COL_SAND));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        shLp.rightMargin = dp(6);
+        savesHdrRow.addView(savesHdrIcon, shLp);
+
+        TextView savesHdrTitle = new TextView(this);
+        savesHdrTitle.setText(Strings.tabSaves(lang));
+        savesHdrTitle.setTextColor(COL_SAND);
+        savesHdrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        savesHdrTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        savesHdrRow.addView(savesHdrTitle);
+        savesInfoCard.addView(savesHdrRow);
+
+        TextView savesNoteTv = new TextView(this);
+        savesNoteTv.setText(Strings.saveInfoNote(lang));
+        savesNoteTv.setTextColor(COL_MUTED);
+        savesNoteTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        savesNoteTv.setPadding(0, dp(3), 0, 0);
+        savesInfoCard.addView(savesNoteTv);
+        savesTabContainer.addView(savesInfoCard, lpWithBottomMargin(8));
+
+        saveStatusView = new TextView(this);
+        saveStatusView.setTextColor(COL_SAND);
+        saveStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        saveStatusView.setPadding(0, 0, 0, dp(6));
+        savesTabContainer.addView(saveStatusView);
+
+        ScrollView savesScroll = new ScrollView(this);
+        savesListContainer = new LinearLayout(this);
+        savesListContainer.setOrientation(LinearLayout.VERTICAL);
+        savesScroll.addView(savesListContainer);
+        savesTabContainer.addView(savesScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout savesBottom = new LinearLayout(this);
+        savesBottom.setOrientation(LinearLayout.HORIZONTAL);
+        savesBottom.setPadding(0, dp(8), 0, 0);
+
+        Button importSaveBtn = makeActionButton(Strings.btnImportSave(lang), Color.parseColor("#2A2822"), COL_BONE);
+        setButtonIcon(importSaveBtn, R.drawable.ic_upload, 14, COL_BONE);
+        importSaveBtn.setOnClickListener(v -> openFilePicker(REQ_IMPORT_SAVE));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        sl.rightMargin = dp(8);
+        savesBottom.addView(importSaveBtn, sl);
+
+        Button extractBtn = makeActionButton(Strings.btnExtractSave(lang), COL_SAND, Color.parseColor("#14130F"));
+        setButtonIcon(extractBtn, R.drawable.ic_download, 14, Color.parseColor("#14130F"));
+        extractBtn.setOnClickListener(v -> onExtractSaveClicked());
+        savesBottom.addView(extractBtn, new LinearLayout.LayoutParams(0, dp(48), 1.3f));
+        savesTabContainer.addView(savesBottom);
+        contentWrap.addView(savesTabContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         root.addView(contentWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom Navigation Bar
+        // 4-Tab Bottom Navigation Bar
         View navTopDiv = new View(this);
         navTopDiv.setBackgroundColor(Color.parseColor("#2B2820"));
         root.addView(navTopDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
@@ -753,20 +840,25 @@ public final class MainActivity extends Activity {
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setBackgroundColor(Color.parseColor("#0F0E0C"));
 
+        navPlayIcon = new ImageView(this);
+        navPlayLabel = new TextView(this);
+        navPlayItem = makeBottomNavItem(R.drawable.ic_play, Strings.tabPlay(lang), navPlayIcon, navPlayLabel, () -> switchTab(Tab.PLAY));
+        bottomNav.addView(navPlayItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
+
         navModsIcon = new ImageView(this);
         navModsLabel = new TextView(this);
         navModsItem = makeBottomNavItem(R.drawable.ic_nav_mods, Strings.tabMods(lang), navModsIcon, navModsLabel, () -> switchTab(Tab.MODS));
         bottomNav.addView(navModsItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
 
+        navCatalogIcon = new ImageView(this);
+        navCatalogLabel = new TextView(this);
+        navCatalogItem = makeBottomNavItem(R.drawable.ic_globe, Strings.tabCatalog(lang), navCatalogIcon, navCatalogLabel, () -> switchTab(Tab.CATALOG));
+        bottomNav.addView(navCatalogItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
+
         navSavesIcon = new ImageView(this);
         navSavesLabel = new TextView(this);
         navSavesItem = makeBottomNavItem(R.drawable.ic_nav_saves, Strings.tabSaves(lang), navSavesIcon, navSavesLabel, () -> switchTab(Tab.SAVES));
         bottomNav.addView(navSavesItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
-
-        navBuildIcon = new ImageView(this);
-        navBuildLabel = new TextView(this);
-        navBuildItem = makeBottomNavItem(R.drawable.ic_nav_build, Strings.tabInstall(lang), navBuildIcon, navBuildLabel, () -> switchTab(Tab.INSTALL));
-        bottomNav.addView(navBuildItem, new LinearLayout.LayoutParams(0, dp(56), 1f));
 
         root.addView(bottomNav);
 
@@ -807,20 +899,26 @@ public final class MainActivity extends Activity {
     private void switchTab(Tab tab) {
         activeTab = tab;
         applyActiveTabVisibility();
-        refreshAll();
+        if (tab == Tab.CATALOG && !remoteModsLoadedOnce && !isFetchingRemoteMods) {
+            startFetchRemoteMods();
+        } else {
+            refreshAll();
+        }
     }
 
     private void applyActiveTabVisibility() {
+        playTabContainer.setVisibility(activeTab == Tab.PLAY ? View.VISIBLE : View.GONE);
         modsTabContainer.setVisibility(activeTab == Tab.MODS ? View.VISIBLE : View.GONE);
+        catalogTabContainer.setVisibility(activeTab == Tab.CATALOG ? View.VISIBLE : View.GONE);
         savesTabContainer.setVisibility(activeTab == Tab.SAVES ? View.VISIBLE : View.GONE);
-        installTabContainer.setVisibility(activeTab == Tab.INSTALL ? View.VISIBLE : View.GONE);
         applyTabStyling();
     }
 
     private void applyTabStyling() {
+        styleBottomNavItem(navPlayItem, navPlayIcon, navPlayLabel, R.drawable.ic_play, activeTab == Tab.PLAY);
         styleBottomNavItem(navModsItem, navModsIcon, navModsLabel, R.drawable.ic_nav_mods, activeTab == Tab.MODS);
+        styleBottomNavItem(navCatalogItem, navCatalogIcon, navCatalogLabel, R.drawable.ic_globe, activeTab == Tab.CATALOG);
         styleBottomNavItem(navSavesItem, navSavesIcon, navSavesLabel, R.drawable.ic_nav_saves, activeTab == Tab.SAVES);
-        styleBottomNavItem(navBuildItem, navBuildIcon, navBuildLabel, R.drawable.ic_nav_build, activeTab == Tab.INSTALL);
     }
 
     private void styleBottomNavItem(LinearLayout item, ImageView icon, TextView label, int iconRes, boolean selected) {
@@ -840,7 +938,6 @@ public final class MainActivity extends Activity {
                 targetStatusView.setTextColor(Color.parseColor("#8EC26F"));
                 targetDetailView.setText(Strings.targetOfflineDetail(lang));
                 targetBadgeView.setVisibility(View.VISIBLE);
-                goInstallTabBtn.setVisibility(View.GONE);
                 break;
             case OFFICIAL_OR_UNKNOWN_BAN_RISK:
                 styleBox(targetCard, Color.parseColor("#2A2016"), COL_SAND);
@@ -849,7 +946,6 @@ public final class MainActivity extends Activity {
                 targetStatusView.setTextColor(COL_SAND);
                 targetDetailView.setText(Strings.targetOfficialDetail(lang, lastInspection.versionName));
                 targetBadgeView.setVisibility(View.GONE);
-                goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
             case NOT_INSTALLED:
             default:
@@ -873,7 +969,6 @@ public final class MainActivity extends Activity {
                     targetStatusView.setTextColor(COL_SAND);
                     targetDetailView.setText(Strings.targetNotInstalledDetail(lang));
                 }
-                goInstallTabBtn.setVisibility(View.VISIBLE);
                 break;
         }
 
@@ -899,17 +994,11 @@ public final class MainActivity extends Activity {
             if (m.enabled) enabledCount++;
         }
         modCountView.setText(Strings.modsCount(lang, enabledCount, mods.size()));
-
-        modsInstalledTabBtn.setText(Strings.modsSubInstalled(lang, mods.size()));
-        styleSubTabButton(modsInstalledTabBtn, !showingGitHubMods);
-        styleSubTabButton(modsGitHubTabBtn, showingGitHubMods);
-        setButtonIcon(modsGitHubTabBtn, R.drawable.ic_globe, 12, showingGitHubMods ? COL_SAND : COL_MUTED);
-        modsGitHubBar.setVisibility(showingGitHubMods ? View.VISIBLE : View.GONE);
-
-        if (showingGitHubMods) {
-            renderGitHubModsList(mods);
-            return;
+        if (tileModsValueView != null) {
+            tileModsValueView.setText(Strings.tileModsValue(lang, enabledCount, mods.size()));
         }
+
+        renderGitHubModsList(mods);
 
         modsListContainer.removeAllViews();
         if (mods.isEmpty()) {
@@ -987,7 +1076,7 @@ public final class MainActivity extends Activity {
             actions.addView(delBtn, delLp);
 
             card.addView(actions);
-            modsListContainer.addView(card, lpWithBottomMargin(8));
+            catalogListContainer.addView(card, lpWithBottomMargin(8));
         }
     }
 
@@ -1085,23 +1174,30 @@ public final class MainActivity extends Activity {
     }
 
     private void renderGitHubModsList(List<ModEntry> installedMods) {
-        modsGitHubRefreshBtn.setEnabled(!isFetchingRemoteMods);
-        if (isFetchingRemoteMods) {
-            modsGitHubStatusView.setText(Strings.modsGitHubLoading(lang));
-        } else if (!remoteCatalogStatus.isEmpty()) {
-            modsGitHubStatusView.setText(remoteCatalogStatus);
-        } else {
-            modsGitHubStatusView.setText(GitHubModCatalog.GITHUB_REPO_OWNER + "/" + GitHubModCatalog.GITHUB_REPO_NAME);
+        if (catalogRefreshBtn != null) {
+            catalogRefreshBtn.setEnabled(!isFetchingRemoteMods);
+        }
+        if (catalogStatusView != null) {
+            if (isFetchingRemoteMods) {
+                catalogStatusView.setText(Strings.modsGitHubLoading(lang));
+            } else if (!remoteCatalogStatus.isEmpty()) {
+                catalogStatusView.setText(remoteCatalogStatus);
+            } else {
+                catalogStatusView.setText(GitHubModCatalog.GITHUB_REPO_OWNER + "/" + GitHubModCatalog.GITHUB_REPO_NAME);
+            }
         }
 
-        modsListContainer.removeAllViews();
+        if (catalogListContainer == null) {
+            return;
+        }
+        catalogListContainer.removeAllViews();
         if (isFetchingRemoteMods && remoteMods.isEmpty()) {
             TextView loading = new TextView(this);
             loading.setText(Strings.modsGitHubLoading(lang));
             loading.setTextColor(COL_SAND);
             loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             loading.setPadding(dp(4), dp(12), dp(4), dp(12));
-            modsListContainer.addView(loading);
+            catalogListContainer.addView(loading);
             return;
         }
 
@@ -1119,7 +1215,7 @@ public final class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rLp.topMargin = dp(8);
             errCard.addView(retryBtn, rLp);
-            modsListContainer.addView(errCard, lpWithBottomMargin(8));
+            catalogListContainer.addView(errCard, lpWithBottomMargin(8));
             if (remoteMods.isEmpty()) {
                 return;
             }
@@ -1131,7 +1227,7 @@ public final class MainActivity extends Activity {
             empty.setTextColor(COL_MUTED);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             empty.setPadding(dp(4), dp(12), dp(4), dp(12));
-            modsListContainer.addView(empty);
+            catalogListContainer.addView(empty);
             return;
         }
 
@@ -1144,7 +1240,17 @@ public final class MainActivity extends Activity {
             }
         }
 
+        String q = catalogSearchQuery != null ? catalogSearchQuery.trim().toLowerCase(Locale.US) : "";
         for (GitHubModCatalog.RemoteMod rmod : remoteMods) {
+            if (!q.isEmpty()) {
+                boolean match = rmod.name.toLowerCase(Locale.US).contains(q)
+                        || rmod.id.toLowerCase(Locale.US).contains(q)
+                        || rmod.author.toLowerCase(Locale.US).contains(q)
+                        || rmod.description.toLowerCase(Locale.US).contains(q);
+                if (!match) {
+                    continue;
+                }
+            }
             ModEntry installed = installedById.get(rmod.id);
             boolean hasUpdate = installed != null && AppUpdater.isVersionNewer(rmod.version, installed.version);
 
@@ -1230,7 +1336,7 @@ public final class MainActivity extends Activity {
             actions.addView(ghBtn, ghLp);
 
             card.addView(actions);
-            modsListContainer.addView(card, lpWithBottomMargin(8));
+            catalogListContainer.addView(card, lpWithBottomMargin(8));
         }
     }
 
@@ -1309,6 +1415,9 @@ public final class MainActivity extends Activity {
         }
 
         List<SaveStore.SaveSnapshot> snaps = saveStore.listSnapshots();
+        if (tileSavesValueView != null) {
+            tileSavesValueView.setText(Strings.tileSavesValue(lang, snaps.size()));
+        }
         savesListContainer.removeAllViews();
         if (snaps.isEmpty()) {
             TextView empty = new TextView(this);
@@ -1472,6 +1581,30 @@ public final class MainActivity extends Activity {
         installProgressView.setText(lastInstallProgressMsg);
 
         boolean needsRebuild = Strings.needsRebuildForOptions(this, apkExists);
+        boolean offlineReady = (lastInspection != null
+                && lastInspection.status == TargetAppInspector.Status.OFFLINE_BASE_OK);
+
+        if (readyHeroCard != null) {
+            if (offlineReady) {
+                readyHeroCard.setVisibility(View.VISIBLE);
+                readyHeroTitleView.setText(Strings.targetOfflineReady(lang, lastInspection.versionName));
+                readyHeroSubView.setText(Strings.targetOfflineDetail(lang));
+                if (rebuildNoticeBox != null) {
+                    rebuildNoticeBox.setVisibility(needsRebuild ? View.VISIBLE : View.GONE);
+                }
+            } else {
+                readyHeroCard.setVisibility(View.GONE);
+            }
+        }
+        if (setupToggleBtn != null) {
+            setupToggleBtn.setVisibility(offlineReady ? View.VISIBLE : View.GONE);
+            setupToggleBtn.setText(Strings.btnSetupOptionsToggle(lang, setupExpanded));
+        }
+        if (setupWizardContainer != null) {
+            boolean showWizard = !offlineReady || setupExpanded || needsRebuild || isBuildingApk;
+            setupWizardContainer.setVisibility(showWizard ? View.VISIBLE : View.GONE);
+        }
+
         if (step3Box != null && step3StatusView != null && step3Icon != null) {
             if (!apkExists) {
                 styleBox(step3Box, COL_PANEL, COL_BORDER);
@@ -1542,7 +1675,10 @@ public final class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle(Strings.dlgNotInstalledTitle(lang))
                     .setMessage(Strings.dlgNotInstalledMsg(lang))
-                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> switchTab(Tab.INSTALL))
+                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> {
+                        setupExpanded = true;
+                        switchTab(Tab.PLAY);
+                    })
                     .setNegativeButton(Strings.dlgOk(lang), null)
                     .show();
             return false;
@@ -1551,7 +1687,10 @@ public final class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle(Strings.dlgBanRiskTitle(lang))
                     .setMessage(Strings.dlgBanRiskMsg(lang, lastInspection.versionName))
-                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> switchTab(Tab.INSTALL))
+                    .setPositiveButton(Strings.btnGoInstallTab(lang), (d, w) -> {
+                        setupExpanded = true;
+                        switchTab(Tab.PLAY);
+                    })
                     .setNegativeButton(Strings.dlgStaySafe(lang), null)
                     .show();
             return false;
@@ -1567,20 +1706,10 @@ public final class MainActivity extends Activity {
         for (ModEntry m : modStore.listMods()) {
             if (m.enabled) enabledCount++;
         }
-        final int activeMods = enabledCount;
-        if (activeMods == 0) {
-            startSyncAndLaunch(ModSyncService.SAVE_MODE_NONE, null, "Syncing 0 mods & launching Day R...");
-            return;
-        }
-
-        new AlertDialog.Builder(this)
-                .setTitle(Strings.banTitle(lang))
-                .setMessage(Strings.dlgLaunchModsMsg(lang, activeMods))
-                .setPositiveButton(Strings.dlgConfirmLaunch(lang), (d, w) ->
-                        startSyncAndLaunch(ModSyncService.SAVE_MODE_NONE, null,
-                                "Sync server active (" + activeMods + " mods) — launching Day R..."))
-                .setNegativeButton(Strings.dlgCancel(lang), null)
-                .show();
+        String msg = Strings.isVi(lang)
+                ? "Đang mở Day R Offline (" + enabledCount + " mod)..."
+                : "Launching Day R Offline (" + enabledCount + " mods)...";
+        startSyncAndLaunch(ModSyncService.SAVE_MODE_NONE, null, msg);
     }
 
     private void onExtractSaveClicked() {
@@ -1839,7 +1968,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.4.2";
+        return "1.5.0";
     }
 
     private void onCheckAppUpdateClicked() {

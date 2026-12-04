@@ -1,0 +1,9 @@
+{
+  "id": "zone_overhaul_template",
+  "name": "Zone Overhaul Starter (ModLoader v4)",
+  "version": "1.0.0",
+  "author": "VinhElysia",
+  "game_version": "1.920.1.2+",
+  "description": "Clean-room ModLoader v4.0 (Forge Core) total-conversion starter template demonstrating custom Lua modules, stats, formulas, cancellable events, Solar2D HUD widgets, windows, class method wrappers, persistent mod save data, and sandbox world overhaul.",
+  "entry": "init.lua"
+}

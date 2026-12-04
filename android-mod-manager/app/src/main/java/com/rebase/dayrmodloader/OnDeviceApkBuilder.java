@@ -116,8 +116,8 @@ public final class OnDeviceApkBuilder {
             throw new IOException("assets/resource.car not found in selected Day R package");
         }
 
-        StringBuilder patchLabel = new StringBuilder("Patching game scripts (Offline No-GPGS + ModLoader v2");
-        if (infiniteCaps) patchLabel.append(" + Infinite Caps");
+        StringBuilder patchLabel = new StringBuilder("Preparing Day R Offline (ModLoader v4.0");
+        if (infiniteCaps) patchLabel.append(" + Unlimited Caps");
         if (unlockPremium) patchLabel.append(" + Premium");
         patchLabel.append(")...");
         cb.onProgress(22, patchLabel.toString());

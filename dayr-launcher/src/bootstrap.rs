@@ -433,9 +433,11 @@ end
 return M
 "#;
 
-pub const MODLOADER_LUA: &str = r##"-- Cross-platform Day R Mod Loader v3.2 (PC + Android)
+pub const MODLOADER_LUA: &str = r##"-- Cross-platform Day R Mod Loader v4.0 (PC + Android, Forge Core)
+local unpack = table.unpack or unpack
+
 local ModAPI = {
-    version = "3.2",
+    version = "4.0",
     platform = (system and system.getInfo and system.getInfo("platform")) or "unknown",
     gameVersion = "unknown",
     loadedMods = {},
@@ -443,6 +445,25 @@ local ModAPI = {
     missingDependencies = {},
     _frameworks = {},
     _moduleHooks = {},
+    _virtualModules = {},
+    _overrideModules = {},
+    _hookedModules = {},
+    _classes = {},
+    _classHooks = {},
+    _classWrappers = {},
+    _classBridgeInstalled = false,
+    _customStats = {},
+    _statValues = {},
+    _sandboxStatValues = {},
+    _formulaOverrides = {},
+    _customBattleEffects = {},
+    _customBattleAIs = {},
+    _customWindows = {},
+    _hudWidgets = {},
+    _saveDataSpecs = {},
+    _saveStates = {},
+    _sandboxSaveStates = {},
+    _v4BridgesInstalled = false,
     _bootCallbacks = {},
     _keybinds = {},
     _keyListenerInstalled = false,
@@ -1261,24 +1282,971 @@ function ModAPI.addKeybind(keyName, fn)
     end
 end
 
-function ModAPI._applyHooks(modName, res)
-    local hooks = ModAPI._moduleHooks[modName]
-    if not hooks then
-        return res
+-- ============================================================================
+-- ModLoader v4.0 ("Forge Core"): Virtual Modules, Class Mixins, Event Bus,
+-- Custom Stats/Formulas, Battle/AI Hooks, UI Windows/HUD, Registry Filters & Save Data
+-- Scoped inside do..end blocks to stay well below Lua 5.1's 200-local limit.
+-- ============================================================================
+do
+    local function packArgs(...)
+        return { n = select("#", ...), ... }
     end
-    ModAPI._hooksFired[modName] = (ModAPI._hooksFired[modName] or 0) + 1
-    writeModLog("hook fired: " .. tostring(modName) .. " (" .. tostring(#hooks) .. " hook(s))")
-    local current = res
-    for _, fn in ipairs(hooks) do
-        local ok, out = pcall(fn, current, modName)
-        if ok then
-            if out ~= nil then
-                current = out
+
+    local function normModName(name)
+        if type(name) ~= "string" then return nil end
+        return (string.gsub(name, "/", "."))
+    end
+
+    -- A. Virtual Module & Total-Override Loader
+    function ModAPI._loadOverrideOrVirtual(norm, loadOriginalFn)
+        local ov = ModAPI._overrideModules[norm]
+        if ov ~= nil then
+            if type(ov) == "function" then
+                local loadedOrig = false
+                local origVal = nil
+                local function loadOriginal()
+                    if not loadedOrig then
+                        loadedOrig = true
+                        if type(loadOriginalFn) == "function" then
+                            origVal = loadOriginalFn()
+                        end
+                    end
+                    return origVal
+                end
+                return ov(loadOriginal, norm)
             end
-        else
-            writeModLog("hook error in `" .. tostring(modName) .. "`: " .. tostring(out))
+            return ov
+        end
+        local virt = ModAPI._virtualModules[norm]
+        if virt ~= nil then
+            if type(virt) == "function" then
+                return virt(norm)
+            end
+            return virt
+        end
+        if type(loadOriginalFn) == "function" then
+            return loadOriginalFn()
+        end
+        return nil
+    end
+
+    local function ensureFallbackRequireHook()
+        if _G.__dayr_car_loader_active or _G.__dayr_require_wrapped or _G.__dayr_v4_fallback_require then
+            return
+        end
+        if type(_G.require) ~= "function" then
+            return
+        end
+        _G.__dayr_v4_fallback_require = true
+        local origReq = _G.require
+        _G.require = function(modName)
+            local key = tostring(modName)
+            if type(package) == "table" and type(package.loaded) == "table" and package.loaded[key] ~= nil then
+                return package.loaded[key]
+            end
+            local norm = normModName(key)
+            if norm and (ModAPI._overrideModules[norm] ~= nil or ModAPI._virtualModules[norm] ~= nil) then
+                local res = ModAPI._loadOverrideOrVirtual(norm, function()
+                    return origReq(modName)
+                end)
+                res = ModAPI._applyHooks(norm, res)
+                local stored = (res ~= nil) and res or true
+                if type(package) == "table" and type(package.loaded) == "table" then
+                    package.loaded[key] = stored
+                    package.loaded[norm] = stored
+                end
+                return stored
+            end
+            return origReq(modName)
         end
     end
+
+    function ModAPI.registerModule(modName, factoryOrTable)
+        local norm = normModName(modName)
+        if not norm or norm == "" or (type(factoryOrTable) ~= "function" and type(factoryOrTable) ~= "table") then
+            return false
+        end
+        ModAPI._virtualModules[norm] = factoryOrTable
+        ensureFallbackRequireHook()
+        return true
+    end
+
+    function ModAPI.overrideModule(modName, replacementFnOrTable)
+        local norm = normModName(modName)
+        if not norm or norm == "" or (type(replacementFnOrTable) ~= "function" and type(replacementFnOrTable) ~= "table") then
+            return false
+        end
+        ModAPI._overrideModules[norm] = replacementFnOrTable
+        ensureFallbackRequireHook()
+        return true
+    end
+
+    -- B. Cancellable Priority Event Bus
+    local listenersByEvent = {}
+    local nextSeq = 0
+
+    local events = {}
+    function events.on(eventName, fn, opts)
+        if type(eventName) ~= "string" or eventName == "" or type(fn) ~= "function" then
+            return nil
+        end
+        opts = type(opts) == "table" and opts or {}
+        nextSeq = nextSeq + 1
+        local id = (type(opts.id) == "string" and opts.id ~= "") and opts.id or ("ev_" .. tostring(nextSeq))
+        local list = listenersByEvent[eventName]
+        if not list then
+            list = {}
+            listenersByEvent[eventName] = list
+        end
+        list[#list + 1] = {
+            id = id,
+            fn = fn,
+            priority = tonumber(opts.priority) or 0,
+            seq = nextSeq,
+        }
+        table.sort(list, function(a, b)
+            if a.priority ~= b.priority then
+                return a.priority > b.priority
+            end
+            return a.seq < b.seq
+        end)
+        return id
+    end
+
+    function events.off(eventName, idOrFn)
+        local list = listenersByEvent[eventName]
+        if not list then return 0 end
+        local removed = 0
+        for i = #list, 1, -1 do
+            local entry = list[i]
+            if entry.id == idOrFn or entry.fn == idOrFn then
+                table.remove(list, i)
+                removed = removed + 1
+            end
+        end
+        return removed
+    end
+
+    function events.hasListeners(eventName)
+        local list = listenersByEvent[eventName]
+        return list ~= nil and #list > 0
+    end
+
+    function events.emit(eventName, ctx)
+        ctx = type(ctx) == "table" and ctx or {}
+        local list = listenersByEvent[eventName]
+        if not list or #list == 0 then
+            return ctx
+        end
+        local snap = {}
+        for i = 1, #list do
+            snap[i] = list[i]
+        end
+        for i = 1, #snap do
+            local entry = snap[i]
+            local ok, err = pcall(entry.fn, ctx)
+            if not ok then
+                writeModLog("event `" .. tostring(eventName) .. "` error: " .. tostring(err))
+            end
+            if ctx.stopPropagation == true then
+                break
+            end
+        end
+        return ctx
+    end
+
+    ModAPI.events = events
+
+    -- C. Day R Class / Prototype Mixin Engine
+    local INSTANCE_FACTORIES = { "newObj", "newObjForHero", "newHeroObj", "newHeroDopplerObj" }
+    local INSTANCE_METHODS = {
+        afterAttack = true,
+        afterAttackDamage = true,
+        afterKill = true,
+        afterMove = true,
+        afterDeath = true,
+        afterDestroy = true,
+        useCell = true,
+    }
+
+    local function wrapFnPreserve(tbl, methodName, wrapperFn)
+        if type(tbl) ~= "table" or type(tbl[methodName]) ~= "function" then
+            return false
+        end
+        tbl.__modapi_wrappers = tbl.__modapi_wrappers or {}
+        tbl.__modapi_wrappers[methodName] = tbl.__modapi_wrappers[methodName] or {}
+        if tbl.__modapi_wrappers[methodName][wrapperFn] then
+            return true
+        end
+        tbl.__modapi_wrappers[methodName][wrapperFn] = true
+        local orig = tbl[methodName]
+        tbl[methodName] = function(...)
+            return wrapperFn(orig, ...)
+        end
+        return true
+    end
+
+    local function applyClassWrappersToInstance(classId, inst)
+        if type(inst) ~= "table" then return end
+        local map = ModAPI._classWrappers[classId]
+        if not map then return end
+        for methodName, wrappers in pairs(map) do
+            for _, wrapperFn in ipairs(wrappers) do
+                wrapFnPreserve(inst, methodName, wrapperFn)
+                if type(inst.defaultMethod) == "table" then
+                    wrapFnPreserve(inst.defaultMethod, methodName, wrapperFn)
+                end
+                if INSTANCE_METHODS[methodName] then
+                    for _, facName in ipairs(INSTANCE_FACTORIES) do
+                        if type(inst[facName]) == "function" then
+                            inst.__modapi_fac_hooked = inst.__modapi_fac_hooked or {}
+                            if not inst.__modapi_fac_hooked[facName] then
+                                inst.__modapi_fac_hooked[facName] = true
+                                local origFac = inst[facName]
+                                inst[facName] = function(...)
+                                    local res = packArgs(origFac(...))
+                                    local created = res[1]
+                                    if type(created) == "table" then
+                                        local curMap = ModAPI._classWrappers[classId]
+                                        if curMap then
+                                            for mName, wList in pairs(curMap) do
+                                                if INSTANCE_METHODS[mName] then
+                                                    for _, wFn in ipairs(wList) do
+                                                        wrapFnPreserve(created, mName, wFn)
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                    return unpack(res, 1, res.n)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function registerClassInstance(classId, inst)
+        if type(classId) ~= "string" or classId == "" or type(inst) ~= "table" then
+            return
+        end
+        ModAPI._classes[classId] = inst
+        applyClassWrappersToInstance(classId, inst)
+        local cbs = ModAPI._classHooks[classId]
+        if cbs then
+            inst.__modapi_class_cbs = inst.__modapi_class_cbs or {}
+            for _, cb in ipairs(cbs) do
+                if not inst.__modapi_class_cbs[cb] then
+                    inst.__modapi_class_cbs[cb] = true
+                    local ok, err = pcall(cb, inst, classId)
+                    if not ok then
+                        writeModLog("onClass `" .. classId .. "` error: " .. tostring(err))
+                    end
+                end
+            end
+        end
+    end
+
+    function ModAPI._refreshAllClassWrappers()
+        for classId, inst in pairs(ModAPI._classes) do
+            applyClassWrappersToInstance(classId, inst)
+        end
+    end
+
+    local function ensureClassBridgeInstalled()
+        if ModAPI._classBridgeInstalled then
+            return
+        end
+        ModAPI._classBridgeInstalled = true
+        for _, clsMod in ipairs({ "lib.utils.class", "lib.utils.class_graphic" }) do
+            ModAPI.onModule(clsMod, function(clsTbl)
+                if type(clsTbl) ~= "table" or type(clsTbl.new) ~= "function" or clsTbl.__modapi_cls_wrapped then
+                    return clsTbl
+                end
+                clsTbl.__modapi_cls_wrapped = true
+                local origNew = clsTbl.new
+                clsTbl.new = function(selfCls, a, b, ...)
+                    local args = packArgs(a, b, ...)
+                    local res = packArgs(origNew(selfCls, unpack(args, 1, args.n)))
+                    local inst = res[1]
+                    local classId = nil
+                    if type(a) == "string" and a ~= "" then
+                        classId = a
+                    elseif type(a) == "table" and type(a.id) == "string" and a.id ~= "" then
+                        classId = a.id
+                    elseif type(inst) == "table" and type(inst.id) == "string" and inst.id ~= "" then
+                        classId = inst.id
+                    end
+                    if classId and type(inst) == "table" then
+                        registerClassInstance(classId, inst)
+                    end
+                    return unpack(res, 1, res.n)
+                end
+                return clsTbl
+            end)
+        end
+    end
+
+    function ModAPI.getClass(classId)
+        return ModAPI._classes[classId]
+    end
+
+    function ModAPI.onClass(classId, fn)
+        if type(classId) ~= "string" or classId == "" or type(fn) ~= "function" then
+            return false
+        end
+        ensureClassBridgeInstalled()
+        local list = ModAPI._classHooks[classId]
+        if not list then
+            list = {}
+            ModAPI._classHooks[classId] = list
+        end
+        list[#list + 1] = fn
+        local existing = ModAPI._classes[classId]
+        if type(existing) == "table" then
+            registerClassInstance(classId, existing)
+        end
+        return true
+    end
+
+    function ModAPI.wrapClassMethod(classId, methodName, wrapperFn)
+        if type(classId) ~= "string" or classId == "" or type(methodName) ~= "string" or type(wrapperFn) ~= "function" then
+            return false
+        end
+        ensureClassBridgeInstalled()
+        local map = ModAPI._classWrappers[classId]
+        if not map then
+            map = {}
+            ModAPI._classWrappers[classId] = map
+        end
+        local list = map[methodName]
+        if not list then
+            list = {}
+            map[methodName] = list
+        end
+        for _, w in ipairs(list) do
+            if w == wrapperFn then
+                return true
+            end
+        end
+        list[#list + 1] = wrapperFn
+        local existing = ModAPI._classes[classId]
+        if type(existing) == "table" then
+            applyClassWrappersToInstance(classId, existing)
+        end
+        return true
+    end
+
+    -- D. Custom Survival Stats, Formulas & Content Helpers
+    local function getStatStore()
+        if ModAPI.isSandboxMode() then
+            return ModAPI._sandboxStatValues
+        end
+        return ModAPI._statValues
+    end
+
+    local function clampStat(def, val)
+        local n = tonumber(val)
+        if not n then n = def.default end
+        if def.min ~= nil and n < def.min then n = def.min end
+        if def.max ~= nil and n > def.max then n = def.max end
+        return n
+    end
+
+    function ModAPI.registerStat(def)
+        if type(def) ~= "table" or type(def.id) ~= "string" or def.id == "" then
+            return false
+        end
+        local norm = {
+            id = def.id,
+            default = tonumber(def.default) or 100,
+            min = tonumber(def.min) or 0,
+            max = tonumber(def.max) or 100,
+            perHour = tonumber(def.perHour) or 0,
+            onChange = type(def.onChange) == "function" and def.onChange or nil,
+            onZero = type(def.onZero) == "function" and def.onZero or nil,
+        }
+        ModAPI._customStats[norm.id] = norm
+        local store = getStatStore()
+        if store[norm.id] == nil then
+            store[norm.id] = clampStat(norm, norm.default)
+        end
+        return true
+    end
+
+    function ModAPI.getStat(id)
+        local def = ModAPI._customStats[id]
+        local store = getStatStore()
+        if store[id] ~= nil then
+            return store[id]
+        end
+        return def and def.default or nil
+    end
+
+    function ModAPI.setStat(id, value)
+        local def = ModAPI._customStats[id]
+        if not def then return nil end
+        local store = getStatStore()
+        local prev = store[id]
+        if prev == nil then prev = def.default end
+        local nextVal = clampStat(def, value)
+        store[id] = nextVal
+        if nextVal ~= prev then
+            if def.onChange then
+                pcall(def.onChange, nextVal, prev, def)
+            end
+            events.emit("stat:changed", { id = id, value = nextVal, prev = prev, def = def })
+            if nextVal <= def.min and prev > def.min and def.onZero then
+                pcall(def.onZero, nextVal, prev, def)
+            end
+        end
+        return nextVal
+    end
+
+    function ModAPI.addStat(id, delta)
+        local cur = ModAPI.getStat(id)
+        if cur == nil then return nil end
+        return ModAPI.setStat(id, cur + (tonumber(delta) or 0))
+    end
+
+    function ModAPI.overrideFormula(key, fn)
+        if type(key) ~= "string" or key == "" or type(fn) ~= "function" then
+            return false
+        end
+        local list = ModAPI._formulaOverrides[key]
+        if not list then
+            list = {}
+            ModAPI._formulaOverrides[key] = list
+        end
+        list[#list + 1] = fn
+        return true
+    end
+
+    function ModAPI.registerDisease(entries)
+        ModAPI.appendUniqueById("lib.disease.obj_list.disease_list", entries)
+    end
+
+    function ModAPI.registerWeather(entries)
+        ModAPI.appendUniqueById("lib.weather.obj_list.weather_list", entries)
+    end
+
+    function ModAPI.registerPerk(entries)
+        ModAPI.appendUniqueById("lib.perk.obj_list.perk_list", entries)
+    end
+
+    -- E. Battle Effects & Pluggable AI
+    function ModAPI.registerBattleEffect(def)
+        if type(def) ~= "table" or type(def.id) ~= "string" or def.id == "" then
+            return false
+        end
+        local metaCopy = deepCopy(def)
+        metaCopy.onBeginRound = nil
+        metaCopy.onEndRound = nil
+        metaCopy.onMoveEnd = nil
+        ModAPI.appendUniqueById("lib.battle.obj_list.effect_list", metaCopy)
+        ModAPI._customBattleEffects[def.id] = {
+            onBeginRound = type(def.onBeginRound) == "function" and def.onBeginRound or nil,
+            onEndRound = type(def.onEndRound) == "function" and def.onEndRound or nil,
+            onMoveEnd = type(def.onMoveEnd) == "function" and def.onMoveEnd or nil,
+        }
+        return true
+    end
+
+    function ModAPI.registerBattleAI(archetypeIdOrDef, handlerFn)
+        local id = archetypeIdOrDef
+        if type(archetypeIdOrDef) == "table" then
+            id = archetypeIdOrDef.id
+            if type(id) == "string" and id ~= "" then
+                ModAPI.appendUniqueById("lib.battle.obj_list.ai_archetype_list", archetypeIdOrDef)
+            end
+            handlerFn = handlerFn or archetypeIdOrDef.onStep or archetypeIdOrDef.handler
+        end
+        if type(id) ~= "string" or id == "" or type(handlerFn) ~= "function" then
+            return false
+        end
+        ModAPI._customBattleAIs[id] = handlerFn
+        return true
+    end
+
+    -- F. Native Custom UI Windows & HUD Widgets
+    function ModAPI.registerWindow(id, builderOrDef)
+        if type(id) ~= "string" or id == "" or (type(builderOrDef) ~= "table" and type(builderOrDef) ~= "function") then
+            return false
+        end
+        ModAPI._customWindows[id] = builderOrDef
+        local function buildForIface(ifaceObj)
+            local built = type(builderOrDef) == "function" and builderOrDef(ifaceObj) or deepCopy(builderOrDef)
+            if type(built) == "table" and built.id == nil then
+                built.id = id
+            end
+            return built
+        end
+        ModAPI.registerModule("lib.interface.list.ui_" .. id, function()
+            if type(main) == "table" and type(main.interface) == "table" and type(main.interface.init) == "function" then
+                local built = buildForIface(main.interface)
+                if type(built) == "table" then
+                    main.interface:init(built)
+                end
+            end
+            return true
+        end)
+        if type(main) == "table" and type(main.interface) == "table" and type(main.interface.init) == "function" then
+            local built = buildForIface(main.interface)
+            if type(built) == "table" then
+                pcall(main.interface.init, main.interface, built)
+            end
+        end
+        return true
+    end
+
+    function ModAPI.openWindow(id, param)
+        if type(main) == "table" and type(main.interface) == "table" and type(main.interface.open) == "function" then
+            return pcall(main.interface.open, main.interface, id, param)
+        end
+        return false
+    end
+
+    function ModAPI.closeWindow(id)
+        if type(main) == "table" and type(main.interface) == "table" and type(main.interface.close) == "function" then
+            return pcall(main.interface.close, main.interface, id)
+        end
+        return false
+    end
+
+    function ModAPI.registerHudWidget(id, def)
+        if type(id) ~= "string" or id == "" or type(def) ~= "table" or type(def.build) ~= "function" then
+            return false
+        end
+        ModAPI._hudWidgets[id] = {
+            id = id,
+            build = def.build,
+            update = type(def.update) == "function" and def.update or nil,
+            hideInMenu = (def.hideInMenu ~= false),
+            group = nil,
+            state = {},
+        }
+        return true
+    end
+
+    function ModAPI._updateHudWidgets()
+        local layer = nil
+        local inGame = (type(main) == "table" and type(main.character) == "table" and type(main.character.table) == "table")
+        for id, w in pairs(ModAPI._hudWidgets) do
+            if w.group == nil and type(display) == "table" and type(display.newGroup) == "function" then
+                layer = layer or ModAPI.getOverlayLayer()
+                if layer then
+                    local grp = display.newGroup()
+                    layer:insert(grp)
+                    local okB, errB = pcall(w.build, grp, w.state)
+                    if okB then
+                        w.group = grp
+                    else
+                        writeModLog("hudWidget `" .. id .. "` build error: " .. tostring(errB))
+                        pcall(grp.removeSelf, grp)
+                    end
+                end
+            end
+            if w.group ~= nil then
+                if w.hideInMenu then
+                    w.group.isVisible = inGame
+                end
+                if w.update and (not w.hideInMenu or inGame) then
+                    local okU, errU = pcall(w.update, w.state, w.group)
+                    if not okU then
+                        writeModLog("hudWidget `" .. id .. "` update error: " .. tostring(errU))
+                    end
+                end
+            end
+        end
+    end
+
+    -- G. Registry Filters & Per-Save Mod State
+    function ModAPI.filterRegistry(modName, predicateFn)
+        if type(modName) ~= "string" or type(predicateFn) ~= "function" then
+            return false
+        end
+        ModAPI.onModule(modName, function(tbl)
+            if type(tbl) ~= "table" then return tbl end
+            local origLen = #tbl
+            local writeIdx = 0
+            for i = 1, origLen do
+                local item = tbl[i]
+                local okKeep, keep = pcall(predicateFn, item, i)
+                if okKeep and keep then
+                    writeIdx = writeIdx + 1
+                    if writeIdx ~= i then
+                        tbl[writeIdx] = item
+                    end
+                end
+            end
+            for i = writeIdx + 1, origLen do
+                tbl[i] = nil
+            end
+            return tbl
+        end)
+        return true
+    end
+
+    function ModAPI.clearRegistry(modName, keepIds)
+        local keepSet = {}
+        if type(keepIds) == "table" then
+            if keepIds[1] ~= nil then
+                for _, id in ipairs(keepIds) do
+                    keepSet[id] = true
+                end
+            else
+                for k, v in pairs(keepIds) do
+                    if v then keepSet[k] = true end
+                end
+            end
+        end
+        return ModAPI.filterRegistry(modName, function(item)
+            return type(item) == "table" and item.id ~= nil and keepSet[item.id] == true
+        end)
+    end
+
+    function ModAPI.registerSaveData(modId, spec)
+        local safeId = sanitizeModDataId(modId)
+        if not safeId or type(spec) ~= "table" then
+            return false
+        end
+        ModAPI._saveDataSpecs[safeId] = {
+            id = safeId,
+            default = type(spec.default) == "table" and spec.default or {},
+            onSave = type(spec.onSave) == "function" and spec.onSave or nil,
+            onLoad = type(spec.onLoad) == "function" and spec.onLoad or nil,
+        }
+        if ModAPI._saveStates[safeId] == nil then
+            ModAPI._saveStates[safeId] = ModAPI.loadData(safeId, ModAPI._saveDataSpecs[safeId].default)
+        end
+        return true
+    end
+
+    function ModAPI.getSaveData(modId)
+        local safeId = sanitizeModDataId(modId)
+        if not safeId then return nil end
+        if ModAPI.isSandboxMode() then
+            if ModAPI._sandboxSaveStates[safeId] == nil then
+                local spec = ModAPI._saveDataSpecs[safeId]
+                ModAPI._sandboxSaveStates[safeId] = deepCopy(spec and spec.default or {})
+            end
+            return ModAPI._sandboxSaveStates[safeId]
+        end
+        return ModAPI._saveStates[safeId]
+    end
+
+    function ModAPI._resetSaveDataForNewGame(isSandbox)
+        for safeId, spec in pairs(ModAPI._saveDataSpecs) do
+            local fresh = deepCopy(spec.default)
+            if isSandbox then
+                ModAPI._sandboxSaveStates[safeId] = fresh
+            else
+                ModAPI._saveStates[safeId] = fresh
+            end
+            if spec.onLoad then
+                pcall(spec.onLoad, fresh, true)
+            end
+        end
+        for statId, sdef in pairs(ModAPI._customStats) do
+            local store = isSandbox and ModAPI._sandboxStatValues or ModAPI._statValues
+            store[statId] = clampStat(sdef, sdef.default)
+        end
+    end
+
+    function ModAPI._reloadAllSaveData()
+        if ModAPI.isSandboxMode() then return end
+        for safeId, spec in pairs(ModAPI._saveDataSpecs) do
+            local loaded = ModAPI.loadData(safeId, spec.default)
+            ModAPI._saveStates[safeId] = loaded
+            if spec.onLoad then
+                pcall(spec.onLoad, loaded, false)
+            end
+        end
+        local statSnap = ModAPI.loadData("__modapi_stats", {})
+        if type(statSnap) == "table" then
+            for statId, sdef in pairs(ModAPI._customStats) do
+                if statSnap[statId] ~= nil then
+                    ModAPI._statValues[statId] = clampStat(sdef, statSnap[statId])
+                end
+            end
+        end
+    end
+
+    function ModAPI._flushAllSaveData()
+        if ModAPI.isSandboxMode() then return end
+        for safeId, spec in pairs(ModAPI._saveDataSpecs) do
+            local st = ModAPI._saveStates[safeId]
+            if type(st) ~= "table" then
+                st = deepCopy(spec.default)
+                ModAPI._saveStates[safeId] = st
+            end
+            if spec.onSave then
+                pcall(spec.onSave, st)
+            end
+            ModAPI.saveData(safeId, st)
+        end
+        if next(ModAPI._customStats) ~= nil then
+            ModAPI.saveData("__modapi_stats", ModAPI._statValues)
+        end
+    end
+
+    -- Engine Event & Subsystem Bridges
+    function ModAPI._installV4Bridges()
+        if ModAPI._v4BridgesInstalled then
+            return
+        end
+        ModAPI._v4BridgesInstalled = true
+        ensureClassBridgeInstalled()
+
+        -- lib.game hooks
+        ModAPI.wrapMethod("lib.game", "start", function(orig, selfObj, opts, ...)
+            local ctx = events.emit("game:start:pre", { game = selfObj, opts = opts, cancel = false })
+            if ctx.cancel == true then
+                return false
+            end
+            if type(opts) == "table" and opts.isNew == true then
+                ModAPI._resetSaveDataForNewGame(ModAPI.isSandboxMode())
+            end
+            local res = packArgs(orig(selfObj, opts, ...))
+            events.emit("game:start:post", { game = selfObj, opts = opts, result = res[1] })
+            ModAPI._updateHudWidgets()
+            return unpack(res, 1, res.n)
+        end)
+
+        for _, tickName in ipairs({ "tick10", "tick50", "tick100", "tick250", "tick500" }) do
+            local evName = "game:" .. tickName
+            ModAPI.wrapMethod("lib.game", tickName, function(orig, selfObj, ...)
+                local res = packArgs(orig(selfObj, ...))
+                if tickName == "tick50" and next(ModAPI._hudWidgets) ~= nil then
+                    ModAPI._updateHudWidgets()
+                end
+                if events.hasListeners(evName) then
+                    events.emit(evName, { game = selfObj })
+                end
+                return unpack(res, 1, res.n)
+            end)
+        end
+
+        ModAPI.wrapMethod("lib.game", "savePlayerFile", function(orig, selfObj, ...)
+            local ctx = events.emit("game:save:pre", { game = selfObj, cancel = false })
+            if ctx.cancel == true then
+                return false
+            end
+            ModAPI._flushAllSaveData()
+            local res = packArgs(orig(selfObj, ...))
+            events.emit("game:save:post", { game = selfObj, result = res[1] })
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapMethod("lib.game", "loadPlayerFile", function(orig, selfObj, ...)
+            local res = packArgs(orig(selfObj, ...))
+            ModAPI._reloadAllSaveData()
+            events.emit("game:load:post", { game = selfObj, result = res[1] })
+            return unpack(res, 1, res.n)
+        end)
+
+        -- lib.character hooks
+        ModAPI.wrapMethod("lib.character", "changeStat", function(orig, selfObj, statId, delta, ...)
+            local ctx = events.emit("character:changeStat:pre", {
+                character = selfObj,
+                stat = statId,
+                value = delta,
+                cancel = false,
+            })
+            if ctx.cancel == true then
+                return false
+            end
+            local res = packArgs(orig(selfObj, ctx.stat, ctx.value, ...))
+            events.emit("character:changeStat:post", {
+                character = selfObj,
+                stat = ctx.stat,
+                value = ctx.value,
+                result = res[1],
+            })
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapMethod("lib.character", "tickStats", function(orig, selfObj, dt, ...)
+            local res = packArgs(orig(selfObj, dt, ...))
+            local secs = tonumber(dt)
+            if secs and secs > 0 and next(ModAPI._customStats) ~= nil then
+                local hrs = secs / 3600
+                for statId, def in pairs(ModAPI._customStats) do
+                    if def.perHour ~= 0 then
+                        ModAPI.addStat(statId, def.perHour * hrs)
+                    end
+                end
+            end
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapMethod("lib.character", "enterToArea", function(orig, selfObj, area, ...)
+            local res = packArgs(orig(selfObj, area, ...))
+            events.emit("character:enterArea", { character = selfObj, area = area })
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapMethod("lib.character", "exitFromArea", function(orig, selfObj, area, ...)
+            local res = packArgs(orig(selfObj, area, ...))
+            events.emit("character:exitArea", { character = selfObj, area = area })
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapMethod("lib.character", "newDay", function(orig, selfObj, ...)
+            local res = packArgs(orig(selfObj, ...))
+            events.emit("character:newDay", { character = selfObj })
+            return unpack(res, 1, res.n)
+        end)
+
+        -- lib.calculate formula override bridges
+        for _, fnName in ipairs({ "get", "getUnitValue" }) do
+            ModAPI.wrapMethod("lib.calculate", fnName, function(orig, selfObj, arg1, arg2, ...)
+                local res = packArgs(orig(selfObj, arg1, arg2, ...))
+                local key = (fnName == "get") and arg1 or arg2
+                if type(key) == "string" then
+                    local val = res[1]
+                    local matched = false
+                    for _, list in ipairs({ ModAPI._formulaOverrides[key], ModAPI._formulaOverrides["*"] }) do
+                        if list then
+                            for _, fn in ipairs(list) do
+                                local ok, ov = pcall(fn, val, key, selfObj, arg1, arg2, ...)
+                                if ok and ov ~= nil then
+                                    val = ov
+                                    matched = true
+                                elseif not ok then
+                                    writeModLog("overrideFormula `" .. key .. "` error: " .. tostring(ov))
+                                end
+                            end
+                        end
+                    end
+                    if matched then
+                        res[1] = val
+                        if res.n < 1 then res.n = 1 end
+                    end
+                end
+                return unpack(res, 1, res.n)
+            end)
+        end
+
+        -- lib.battle.battle_logic & battle class bridges
+        ModAPI.wrapMethod("lib.battle.battle_logic", "initAll", function(orig, selfObj, ...)
+            local res = packArgs(orig(selfObj, ...))
+            events.emit("battle:init", { battle = selfObj })
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapClassMethod("battle_effect", "checkAdd", function(orig, selfObj, unitObj, eff, ...)
+            local ctx = events.emit("battle:effect:add:pre", {
+                manager = selfObj,
+                unit = unitObj,
+                effect = eff,
+                cancel = false,
+            })
+            if ctx.cancel == true then
+                return false
+            end
+            return orig(selfObj, unitObj, eff, ...)
+        end)
+
+        ModAPI.wrapClassMethod("battle_effect", "beginRound", function(orig, selfObj, unitObj, ...)
+            local res = packArgs(orig(selfObj, unitObj, ...))
+            if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
+                for _, eff in ipairs(unitObj.effectList) do
+                    local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
+                    if handler and handler.onBeginRound then
+                        pcall(handler.onBeginRound, unitObj, eff, selfObj)
+                    end
+                end
+            end
+            if events.hasListeners("battle:round:begin") then
+                events.emit("battle:round:begin", { manager = selfObj, unit = unitObj })
+            end
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapClassMethod("battle_effect", "endingRound", function(orig, selfObj, unitObj, ...)
+            local res = packArgs(orig(selfObj, unitObj, ...))
+            if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
+                for _, eff in ipairs(unitObj.effectList) do
+                    local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
+                    if handler and handler.onEndRound then
+                        pcall(handler.onEndRound, unitObj, eff, selfObj)
+                    end
+                end
+            end
+            if events.hasListeners("battle:round:end") then
+                events.emit("battle:round:end", { manager = selfObj, unit = unitObj })
+            end
+            return unpack(res, 1, res.n)
+        end)
+
+        ModAPI.wrapClassMethod("battle_effect", "onMoveEnd", function(orig, selfObj, unitObj, ...)
+            local res = packArgs(orig(selfObj, unitObj, ...))
+            if type(unitObj) == "table" and type(unitObj.effectList) == "table" then
+                for _, eff in ipairs(unitObj.effectList) do
+                    local handler = type(eff) == "table" and eff.id and ModAPI._customBattleEffects[eff.id]
+                    if handler and handler.onMoveEnd then
+                        pcall(handler.onMoveEnd, unitObj, eff, selfObj)
+                    end
+                end
+            end
+            return unpack(res, 1, res.n)
+        end)
+
+        for _, spec in ipairs({
+            { "afterAttack", "battle:attack:after" },
+            { "afterAttackDamage", "battle:damage:after" },
+            { "afterKill", "battle:kill:after" },
+        }) do
+            local mName, evName = spec[1], spec[2]
+            ModAPI.wrapClassMethod("battle_weapon", mName, function(orig, selfObj, ...)
+                local args = packArgs(...)
+                local res = packArgs(orig(selfObj, ...))
+                if events.hasListeners(evName) then
+                    events.emit(evName, { weapon = selfObj, args = args })
+                end
+                return unpack(res, 1, res.n)
+            end)
+        end
+
+        ModAPI.wrapClassMethod("ai_new", "unitStep", function(orig, selfObj, unitObj, ...)
+            if type(unitObj) == "table" and next(ModAPI._customBattleAIs) ~= nil then
+                local archId = unitObj.aiArchetype or unitObj.archetype or unitObj.id
+                local handler = archId and ModAPI._customBattleAIs[archId]
+                if handler then
+                    local ok, handled, r2, r3 = pcall(handler, unitObj, selfObj, orig, ...)
+                    if ok and handled ~= nil then
+                        return handled, r2, r3
+                    elseif not ok then
+                        writeModLog("registerBattleAI `" .. tostring(archId) .. "` error: " .. tostring(handled))
+                    end
+                end
+            end
+            return orig(selfObj, unitObj, ...)
+        end)
+    end
+end
+
+function ModAPI._applyHooks(modName, res)
+    local hooks = ModAPI._moduleHooks[modName]
+    local current = res
+    if hooks then
+        ModAPI._hooksFired[modName] = (ModAPI._hooksFired[modName] or 0) + 1
+        writeModLog("hook fired: " .. tostring(modName) .. " (" .. tostring(#hooks) .. " hook(s))")
+        for _, fn in ipairs(hooks) do
+            local ok, out = pcall(fn, current, modName)
+            if ok then
+                if out ~= nil then
+                    current = out
+                end
+            else
+                writeModLog("hook error in `" .. tostring(modName) .. "`: " .. tostring(out))
+            end
+        end
+    end
+    ModAPI._refreshAllClassWrappers()
     return current
 end
 
@@ -1366,6 +2334,9 @@ function ModAPI._fireGameBoot()
         if not ok then
             writeModLog("onGameBoot error: " .. tostring(err))
         end
+    end
+    if type(ModAPI._updateHudWidgets) == "function" then
+        pcall(ModAPI._updateHudWidgets)
     end
     pcall(ModAPI._sendDiagReport, "boot")
 end
@@ -2063,17 +3034,30 @@ do
             ModAPI.loadedMods[#ModAPI.loadedMods + 1] = info
         end
 
+        ModAPI._installV4Bridges()
         for _, mod in ipairs(order) do visit(mod) end
         pcall(ModAPI._sendDiagReport, "discover", opts)
     end
 end
 
 -- ============================================================================
--- ModLoader v3.1 Behavioral Wrapping & Main Menu Extensibility
+-- ModLoader v3.1 / v4.0 Behavioral Wrapping & Main Menu Extensibility
 -- ============================================================================
+local MODULE_TO_CLASS_ID = {
+    ["lib.battle.weapon_logic"] = "battle_weapon",
+    ["lib.battle.effect_logic"] = "battle_effect",
+    ["lib.battle.unit.unit_logic"] = "battle_unit",
+    ["lib.battle.ai.ai_new"] = "ai_new",
+    ["lib.camp.camp_bench_logic"] = "camp_bench",
+}
+
 function ModAPI.wrapMethod(modName, methodName, wrapperFn)
     if type(modName) ~= "string" or type(methodName) ~= "string" or type(wrapperFn) ~= "function" then
         return false
+    end
+    local mappedClass = MODULE_TO_CLASS_ID[modName]
+    if mappedClass and type(ModAPI.wrapClassMethod) == "function" then
+        ModAPI.wrapClassMethod(mappedClass, methodName, wrapperFn)
     end
     local key = modName .. "::" .. methodName
     local reg = ModAPI._wrappedMethods[key]
@@ -3177,6 +4161,19 @@ do
                             writeModLog("sandbox: failed building sandbox_map_select UI: " .. tostring(selectDef))
                         end
                     end
+
+                    if type(ModAPI._customWindows) == "table" then
+                        for winId, builderOrDef in pairs(ModAPI._customWindows) do
+                            local built = type(builderOrDef) == "function" and builderOrDef(selfObj) or deepCopy(builderOrDef)
+                            if type(built) == "table" then
+                                if built.id == nil then built.id = winId end
+                                local okWin, errWin = pcall(origInit, selfObj, built)
+                                if not okWin then
+                                    writeModLog("registerWindow `" .. tostring(winId) .. "` init error: " .. tostring(errWin))
+                                end
+                            end
+                        end
+                    end
                 end
                 return origInit(selfObj, def, ...)
             end
@@ -3587,18 +4584,27 @@ if ModAPI and type(ModAPI.onModule) == "function" then
     end)
 end
 
+_G.__dayr_car_loader_active = true
 table.insert(package.loaders, 2, function(modName)
-    local entryName = modName .. ".lu"
-    if not carIndex[entryName] then
+    local norm = string.gsub(tostring(modName), "/", ".")
+    local entryName = norm .. ".lu"
+    local hasOverride = (ModAPI._overrideModules and ModAPI._overrideModules[norm] ~= nil)
+    local hasVirtual = (ModAPI._virtualModules and ModAPI._virtualModules[norm] ~= nil)
+    if not hasOverride and not hasVirtual and not carIndex[entryName] then
         return "\n\tno entry '" .. entryName .. "' in dayr_patched.car"
     end
     return function(name)
-        local fn, err = loadCarChunk(entryName)
-        if not fn then
-            error(err)
-        end
-        local res = fn(name)
-        return ModAPI._applyHooks(modName, res)
+        local res = ModAPI._loadOverrideOrVirtual(norm, function()
+            if not carIndex[entryName] then
+                return nil
+            end
+            local fn, err = loadCarChunk(entryName)
+            if not fn then
+                error(err)
+            end
+            return fn(name)
+        end)
+        return ModAPI._applyHooks(norm, res)
     end
 end)
 
@@ -3846,14 +4852,29 @@ local ModAPI = require("dayr_modloader")
 ModAPI._discoverAndLoad()
 {offline_iap_hooks}
 
--- Wrap _G.require directly so hooks fire regardless of Corona's internal loader slot order
+-- Wrap _G.require directly so hooks, overrides, and virtual modules fire regardless of Corona's internal loader slot order
+_G.__dayr_require_wrapped = true
 local origRequire = _G.require
 _G.require = function(modName)
     local key = tostring(modName)
+    if package.loaded[key] ~= nil then
+        return package.loaded[key]
+    end
+    local norm = string.gsub(key, "/", ".")
+    if (ModAPI._overrideModules and ModAPI._overrideModules[norm] ~= nil)
+        or (ModAPI._virtualModules and ModAPI._virtualModules[norm] ~= nil) then
+        local res = ModAPI._loadOverrideOrVirtual(norm, function()
+            return origRequire(modName)
+        end)
+        res = ModAPI._applyHooks(norm, res)
+        local stored = (res ~= nil) and res or true
+        package.loaded[key] = stored
+        package.loaded[norm] = stored
+        return stored
+    end
     local wasLoaded = package.loaded[key] ~= nil
     local res = origRequire(modName)
     if not wasLoaded then
-        local norm = string.gsub(key, "/", ".")
         local hooked = ModAPI._applyHooks(norm, res)
         if hooked ~= nil and hooked ~= res then
             package.loaded[key] = hooked
@@ -4478,8 +5499,8 @@ mod tests {
     }
 
     #[test]
-    fn modloader_v32_preserves_behavioral_apis_and_adds_dependencies() {
-        assert!(MODLOADER_LUA.contains("version = \"3.2\""));
+    fn modloader_v4_preserves_behavioral_apis_and_adds_forge_core() {
+        assert!(MODLOADER_LUA.contains("version = \"4.0\""));
         assert!(MODLOADER_LUA.contains("function ModAPI.compareVersions("));
         assert!(MODLOADER_LUA.contains("function ModAPI.hasMod("));
         assert!(MODLOADER_LUA.contains("function ModAPI.provide("));
@@ -4494,5 +5515,36 @@ mod tests {
         assert!(MODLOADER_LUA.contains("sandbox_map_select"));
         assert!(MODLOADER_LUA.contains("sandbox_relics_city"));
         assert!(MODLOADER_LUA.contains("mm_sandbox_map"));
+
+        // ModLoader v4.0 ("Forge Core") APIs
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerModule("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.overrideModule("));
+        assert!(MODLOADER_LUA.contains("function ModAPI._loadOverrideOrVirtual("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getClass("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.onClass("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.wrapClassMethod("));
+        assert!(MODLOADER_LUA.contains("ModAPI.events = events"));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerStat("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getStat("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.setStat("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.addStat("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.overrideFormula("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerDisease("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerWeather("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerPerk("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerBattleEffect("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerBattleAI("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerWindow("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.openWindow("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.closeWindow("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerHudWidget("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.filterRegistry("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.clearRegistry("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.registerSaveData("));
+        assert!(MODLOADER_LUA.contains("function ModAPI.getSaveData("));
+
+        let android_main = render_android_main_lua(true);
+        assert!(android_main.contains("_loadOverrideOrVirtual"));
+        assert!(MAIN_LUA.contains("_loadOverrideOrVirtual"));
     }
 }
