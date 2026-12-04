@@ -1,4 +1,4 @@
-# 9x39mm Spec-Ops Arsenal (`arsenal_9x39` v1.4.0)
+# 9x39mm Spec-Ops Arsenal (`arsenal_9x39` v1.4.1)
 
 Cross-platform **ModLoader v2+** expansion for **Day R Survival (`1.920.1.2+`)** with six rifles that share **9x39mm SP-6** ammo. Includes inventory and battle icons, custom weapon audio (including Escape from Tarkov AS VAL MOD.4 burst audio), ammo drops, and stock in the Caps Shop and at Settlement Traders.
 
