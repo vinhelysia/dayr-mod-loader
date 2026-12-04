@@ -1286,6 +1286,461 @@
       "icon": "icon.png"
     },
     {
+      "id": "nato_us_arsenal",
+      "name": "NATO & US Firearms Arsenal",
+      "version": "3.1.0",
+      "author": "VinhElysia",
+      "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers with reloadable casings, authentic Tarkov firing/explosion/reload audio, and dual-ammo shotguns (instant switch between 12G Rifled Slugs and vanilla 12G Buckshot).",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 2173181,
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/nato_us_arsenal/README.md",
+          "size": 2399
+        },
+        {
+          "path": "assets/ammo_12g_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_12g_nato.png",
+          "size": 23692
+        },
+        {
+          "path": "assets/ammo_357_magnum.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_357_magnum.png",
+          "size": 19609
+        },
+        {
+          "path": "assets/ammo_40x46_he.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_40x46_he.png",
+          "size": 29840
+        },
+        {
+          "path": "assets/ammo_45_acp.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_45_acp.png",
+          "size": 27396
+        },
+        {
+          "path": "assets/ammo_50_bmg_m21.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_50_bmg_m21.png",
+          "size": 15352
+        },
+        {
+          "path": "assets/ammo_556x45_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_556x45_nato.png",
+          "size": 17113
+        },
+        {
+          "path": "assets/ammo_57x28_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_57x28_nato.png",
+          "size": 18727
+        },
+        {
+          "path": "assets/ammo_762x51_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_762x51_nato.png",
+          "size": 17297
+        },
+        {
+          "path": "assets/ammo_9x19_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/ammo_9x19_nato.png",
+          "size": 26110
+        },
+        {
+          "path": "assets/barrett_m82a1.png",
+          "repo_path": "mods/nato_us_arsenal/assets/barrett_m82a1.png",
+          "size": 18778
+        },
+        {
+          "path": "assets/barrett_m82a1_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/barrett_m82a1_battle.png",
+          "size": 4228
+        },
+        {
+          "path": "assets/benelli_m4.png",
+          "repo_path": "mods/nato_us_arsenal/assets/benelli_m4.png",
+          "size": 15555
+        },
+        {
+          "path": "assets/benelli_m4_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/benelli_m4_battle.png",
+          "size": 3194
+        },
+        {
+          "path": "assets/colt_python.png",
+          "repo_path": "mods/nato_us_arsenal/assets/colt_python.png",
+          "size": 24871
+        },
+        {
+          "path": "assets/colt_python_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/colt_python_battle.png",
+          "size": 3032
+        },
+        {
+          "path": "assets/fn_five_seven.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_five_seven.png",
+          "size": 28372
+        },
+        {
+          "path": "assets/fn_five_seven_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_five_seven_battle.png",
+          "size": 1995
+        },
+        {
+          "path": "assets/fn_m240b.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_m240b.png",
+          "size": 19528
+        },
+        {
+          "path": "assets/fn_m240b_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_m240b_battle.png",
+          "size": 3758
+        },
+        {
+          "path": "assets/fn_p90.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_p90.png",
+          "size": 27749
+        },
+        {
+          "path": "assets/fn_p90_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/fn_p90_battle.png",
+          "size": 3205
+        },
+        {
+          "path": "assets/hk416d_rifle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk416d_rifle.png",
+          "size": 21950
+        },
+        {
+          "path": "assets/hk416d_rifle_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk416d_rifle_battle.png",
+          "size": 3200
+        },
+        {
+          "path": "assets/hk_mp5a3.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk_mp5a3.png",
+          "size": 21432
+        },
+        {
+          "path": "assets/hk_mp5a3_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk_mp5a3_battle.png",
+          "size": 3084
+        },
+        {
+          "path": "assets/hk_ump45.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk_ump45.png",
+          "size": 25031
+        },
+        {
+          "path": "assets/hk_ump45_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/hk_ump45_battle.png",
+          "size": 3308
+        },
+        {
+          "path": "assets/kriss_vector.png",
+          "repo_path": "mods/nato_us_arsenal/assets/kriss_vector.png",
+          "size": 24915
+        },
+        {
+          "path": "assets/kriss_vector_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/kriss_vector_battle.png",
+          "size": 2991
+        },
+        {
+          "path": "assets/m16a4_rifle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m16a4_rifle.png",
+          "size": 18713
+        },
+        {
+          "path": "assets/m16a4_rifle_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m16a4_rifle_battle.png",
+          "size": 3799
+        },
+        {
+          "path": "assets/m1911a1_pistol.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m1911a1_pistol.png",
+          "size": 26072
+        },
+        {
+          "path": "assets/m1911a1_pistol_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m1911a1_pistol_battle.png",
+          "size": 1843
+        },
+        {
+          "path": "assets/m249_saw.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m249_saw.png",
+          "size": 20626
+        },
+        {
+          "path": "assets/m249_saw_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m249_saw_battle.png",
+          "size": 4267
+        },
+        {
+          "path": "assets/m24_sws.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m24_sws.png",
+          "size": 17132
+        },
+        {
+          "path": "assets/m24_sws_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m24_sws_battle.png",
+          "size": 4492
+        },
+        {
+          "path": "assets/m4a1_carbine.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m4a1_carbine.png",
+          "size": 21892
+        },
+        {
+          "path": "assets/m4a1_carbine_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m4a1_carbine_battle.png",
+          "size": 3976
+        },
+        {
+          "path": "assets/m79_thumper.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m79_thumper.png",
+          "size": 22867
+        },
+        {
+          "path": "assets/m79_thumper_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m79_thumper_battle.png",
+          "size": 2813
+        },
+        {
+          "path": "assets/m9_beretta.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m9_beretta.png",
+          "size": 27621
+        },
+        {
+          "path": "assets/m9_beretta_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/m9_beretta_battle.png",
+          "size": 2028
+        },
+        {
+          "path": "assets/milkor_m32_mgl.png",
+          "repo_path": "mods/nato_us_arsenal/assets/milkor_m32_mgl.png",
+          "size": 26535
+        },
+        {
+          "path": "assets/milkor_m32_mgl_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/milkor_m32_mgl_battle.png",
+          "size": 3335
+        },
+        {
+          "path": "assets/mk14_ebr.png",
+          "repo_path": "mods/nato_us_arsenal/assets/mk14_ebr.png",
+          "size": 20255
+        },
+        {
+          "path": "assets/mk14_ebr_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/mk14_ebr_battle.png",
+          "size": 5101
+        },
+        {
+          "path": "assets/mossberg_590a1.png",
+          "repo_path": "mods/nato_us_arsenal/assets/mossberg_590a1.png",
+          "size": 13694
+        },
+        {
+          "path": "assets/mossberg_590a1_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/mossberg_590a1_battle.png",
+          "size": 2823
+        },
+        {
+          "path": "assets/scar_h_rifle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/scar_h_rifle.png",
+          "size": 23827
+        },
+        {
+          "path": "assets/scar_h_rifle_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/scar_h_rifle_battle.png",
+          "size": 3428
+        },
+        {
+          "path": "assets/shell_12g_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_12g_nato.png",
+          "size": 22434
+        },
+        {
+          "path": "assets/shell_357_magnum.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_357_magnum.png",
+          "size": 18921
+        },
+        {
+          "path": "assets/shell_40x46_he.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_40x46_he.png",
+          "size": 29972
+        },
+        {
+          "path": "assets/shell_45_acp.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_45_acp.png",
+          "size": 27324
+        },
+        {
+          "path": "assets/shell_50_bmg_m21.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_50_bmg_m21.png",
+          "size": 17816
+        },
+        {
+          "path": "assets/shell_556x45_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_556x45_nato.png",
+          "size": 18770
+        },
+        {
+          "path": "assets/shell_57x28_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_57x28_nato.png",
+          "size": 21629
+        },
+        {
+          "path": "assets/shell_762x51_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_762x51_nato.png",
+          "size": 20030
+        },
+        {
+          "path": "assets/shell_9x19_nato.png",
+          "repo_path": "mods/nato_us_arsenal/assets/shell_9x19_nato.png",
+          "size": 27336
+        },
+        {
+          "path": "assets/steyr_aug_a3.png",
+          "repo_path": "mods/nato_us_arsenal/assets/steyr_aug_a3.png",
+          "size": 23654
+        },
+        {
+          "path": "assets/steyr_aug_a3_battle.png",
+          "repo_path": "mods/nato_us_arsenal/assets/steyr_aug_a3_battle.png",
+          "size": 3581
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/nato_us_arsenal/init.lua",
+          "size": 93113
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/nato_us_arsenal/mod.json",
+          "size": 780
+        },
+        {
+          "path": "sounds/barrett_m82a1_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/barrett_m82a1_shot.ogg",
+          "size": 65778
+        },
+        {
+          "path": "sounds/benelli_m4_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/benelli_m4_shot.ogg",
+          "size": 54573
+        },
+        {
+          "path": "sounds/colt_python_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/colt_python_shot.ogg",
+          "size": 51072
+        },
+        {
+          "path": "sounds/fn_five_seven_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/fn_five_seven_shot.ogg",
+          "size": 46667
+        },
+        {
+          "path": "sounds/fn_m240b_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/fn_m240b_shot.ogg",
+          "size": 60741
+        },
+        {
+          "path": "sounds/fn_p90_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/fn_p90_shot.ogg",
+          "size": 44124
+        },
+        {
+          "path": "sounds/hk416d_rifle_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/hk416d_rifle_shot.ogg",
+          "size": 37071
+        },
+        {
+          "path": "sounds/hk_mp5a3_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/hk_mp5a3_shot.ogg",
+          "size": 52423
+        },
+        {
+          "path": "sounds/hk_ump45_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/hk_ump45_shot.ogg",
+          "size": 47524
+        },
+        {
+          "path": "sounds/kriss_vector_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/kriss_vector_shot.ogg",
+          "size": 50572
+        },
+        {
+          "path": "sounds/m16a4_rifle_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m16a4_rifle_shot.ogg",
+          "size": 50148
+        },
+        {
+          "path": "sounds/m1911a1_pistol_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m1911a1_pistol_shot.ogg",
+          "size": 33366
+        },
+        {
+          "path": "sounds/m249_saw_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m249_saw_shot.ogg",
+          "size": 58752
+        },
+        {
+          "path": "sounds/m24_sws_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m24_sws_shot.ogg",
+          "size": 68657
+        },
+        {
+          "path": "sounds/m4a1_carbine_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m4a1_carbine_shot.ogg",
+          "size": 45472
+        },
+        {
+          "path": "sounds/m79_thumper_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m79_thumper_shot.ogg",
+          "size": 46863
+        },
+        {
+          "path": "sounds/m9_beretta_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/m9_beretta_shot.ogg",
+          "size": 42805
+        },
+        {
+          "path": "sounds/milkor_m32_mgl_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/milkor_m32_mgl_shot.ogg",
+          "size": 49113
+        },
+        {
+          "path": "sounds/mk14_ebr_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/mk14_ebr_shot.ogg",
+          "size": 43458
+        },
+        {
+          "path": "sounds/mossberg_590a1_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/mossberg_590a1_shot.ogg",
+          "size": 42626
+        },
+        {
+          "path": "sounds/scar_h_rifle_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/scar_h_rifle_shot.ogg",
+          "size": 43403
+        },
+        {
+          "path": "sounds/shotgun_12g_load.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/shotgun_12g_load.ogg",
+          "size": 29996
+        },
+        {
+          "path": "sounds/steyr_aug_a3_shot.ogg",
+          "repo_path": "mods/nato_us_arsenal/sounds/steyr_aug_a3_shot.ogg",
+          "size": 47767
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "assets/m4a1_carbine.png"
+    },
+    {
       "id": "pc_qol",
       "name": "PC Quality-of-Life Pack",
       "version": "1.0.0",
