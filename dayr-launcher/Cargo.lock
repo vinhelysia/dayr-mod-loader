@@ -924,7 +924,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "dayr-launcher"
-version = "1.5.2"
+version = "1.5.3"
 dependencies = [
  "anyhow",
  "cab",
