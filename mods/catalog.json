@@ -1864,6 +1864,41 @@
       ],
       "game_version": "1.920.1.2+",
       "icon": "icon.png"
+    },
+    {
+      "id": "wasteland_caps",
+      "name": "Wasteland Caps (Legitimate Offline Caps)",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Cross-platform progression mod for Windows PC and Android: earn and spend Caps legitimately throughout normal gameplay via pre-war bottled sodas, scavenging shops/banks/bunkers, cracking safes and stashes, defeating bandits and bosses, and completing settlement quests. Zero custom item IDs (100% save-safe).",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 42044,
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/wasteland_caps/README.md",
+          "size": 2488
+        },
+        {
+          "path": "icon.png",
+          "repo_path": "mods/wasteland_caps/icon.png",
+          "size": 13759
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/wasteland_caps/init.lua",
+          "size": 25219
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/wasteland_caps/mod.json",
+          "size": 578
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "icon.png"
     }
   ]
 }
