@@ -56,18 +56,18 @@
     {
       "id": "arsenal_9x39",
       "name": "9x39mm Spec-Ops Arsenal",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "author": "VinhElysia",
-      "description": "Adds 9x39mm SP-6 ammo and five rifles: AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
+      "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, Tarkov-sourced AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 280362,
+      "total_bytes": 342538,
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/arsenal_9x39/README.md",
-          "size": 3263
+          "size": 3693
         },
         {
           "path": "assets/ammo_9x39.png",
@@ -83,6 +83,16 @@
           "path": "assets/as_val_battle.png",
           "repo_path": "mods/arsenal_9x39/assets/as_val_battle.png",
           "size": 4115
+        },
+        {
+          "path": "assets/as_val_mod4.png",
+          "repo_path": "mods/arsenal_9x39/assets/as_val_mod4.png",
+          "size": 24050
+        },
+        {
+          "path": "assets/as_val_mod4_battle.png",
+          "repo_path": "mods/arsenal_9x39/assets/as_val_mod4_battle.png",
+          "size": 3557
         },
         {
           "path": "assets/kbp_9a91.png",
@@ -122,12 +132,12 @@
         {
           "path": "init.lua",
           "repo_path": "mods/arsenal_9x39/init.lua",
-          "size": 36012
+          "size": 39809
         },
         {
           "path": "mod.json",
           "repo_path": "mods/arsenal_9x39/mod.json",
-          "size": 439
+          "size": 499
         },
         {
           "path": "sounds/9a91_9x39_shot.ogg",
@@ -145,13 +155,18 @@
           "size": 29449
         },
         {
+          "path": "sounds/val_mod4_9x39_shot.ogg",
+          "repo_path": "mods/arsenal_9x39/sounds/val_mod4_9x39_shot.ogg",
+          "size": 30282
+        },
+        {
           "path": "sounds/vsk94_9x39_shot.ogg",
           "repo_path": "mods/arsenal_9x39/sounds/vsk94_9x39_shot.ogg",
           "size": 31069
         }
       ],
       "game_version": "1.920.1.2+",
-      "icon": "assets/as_val.png"
+      "icon": "assets/as_val_mod4.png"
     },
     {
       "id": "ash12_127x55",

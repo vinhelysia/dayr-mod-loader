@@ -30,14 +30,17 @@ end
 local ASSET_MAP = {
     ["image/items/ammo_9x39.png"] = "mods/arsenal_9x39/assets/ammo_9x39.png",
     ["image/items/shell_9x39.png"] = "mods/arsenal_9x39/assets/shell_9x39.png",
+    ["image/items/as_val_mod4.png"] = "mods/arsenal_9x39/assets/as_val_mod4.png",
     ["image/items/as_val.png"] = "mods/arsenal_9x39/assets/as_val.png",
     ["image/items/sr3m_vikhr.png"] = "mods/arsenal_9x39/assets/sr3m_vikhr.png",
     ["image/items/kbp_9a91.png"] = "mods/arsenal_9x39/assets/kbp_9a91.png",
     ["image/items/kbp_vsk94.png"] = "mods/arsenal_9x39/assets/kbp_vsk94.png",
+    ["image/battle/weapon_icon/as_val_mod4_battle.png"] = "mods/arsenal_9x39/assets/as_val_mod4_battle.png",
     ["image/battle/weapon_icon/as_val_battle.png"] = "mods/arsenal_9x39/assets/as_val_battle.png",
     ["image/battle/weapon_icon/sr3m_vikhr_battle.png"] = "mods/arsenal_9x39/assets/sr3m_vikhr_battle.png",
     ["image/battle/weapon_icon/kbp_9a91_battle.png"] = "mods/arsenal_9x39/assets/kbp_9a91_battle.png",
     ["image/battle/weapon_icon/kbp_vsk94_battle.png"] = "mods/arsenal_9x39/assets/kbp_vsk94_battle.png",
+    ["sound/android/weapon/val_mod4_9x39_shot.ogg"] = "mods/arsenal_9x39/sounds/val_mod4_9x39_shot.ogg",
     ["sound/android/weapon/val_9x39_shot.ogg"] = "mods/arsenal_9x39/sounds/val_9x39_shot.ogg",
     ["sound/android/weapon/sr3m_9x39_shot.ogg"] = "mods/arsenal_9x39/sounds/sr3m_9x39_shot.ogg",
     ["sound/android/weapon/9a91_9x39_shot.ogg"] = "mods/arsenal_9x39/sounds/9a91_9x39_shot.ogg",
@@ -254,6 +257,25 @@ local COMPONENT_ENTRIES = {
 -- 3. Inventory Weapon Definitions (leaves vanilla `vss` intact for save compatibility)
 local WEAPON_ENTRIES = {
     {
+        id = "as_val_mod4",
+        template = "firearm_template",
+        imageFile = "as_val_mod4",
+        rank = 5,
+        weight = 2700,
+        durabilityMax = 120,
+        level = { "weapon", 95 },
+        addTags = { "light_weapon", "not_package", "assault_rifle_tag" },
+        ammo = { "ammo_9x39", 4 },
+        events = {
+            usedInBattle = {
+                depreciation = 1,
+                give = {
+                    { "shell_9x39", { 0, 4 } },
+                },
+            },
+        },
+    },
+    {
         id = "as_val",
         template = "firearm_template",
         imageFile = "as_val",
@@ -348,6 +370,31 @@ local WEAPON_ENTRIES = {
 
 -- 4. Battle Combat Definitions
 local BATTLE_WEAPON_ENTRIES = {
+    {
+        id = "as_val_mod4",
+        ap = 2,
+        damage = { 760, 940 },
+        isArmorPiercing = true,
+        isIgnoreCounterAttack = true,
+        chanceCrit = 0.25,
+        damageCrit = { 980, 1220 },
+        range = 6,
+        destroyDurability = 3,
+        iconFile = "as_val_mod4_battle",
+        traumaGroupId = "firearm",
+        tagList = { "range_tag", "firearm_tag", "assault_rifle_tag" },
+        effectList = {
+            { id = "bleeding", chance = 0.45 },
+        },
+        animTable = {
+            onAttack = {
+                id = "projectile_attack",
+                shotNum = 4,
+                type = "assaultRifle",
+                soundId = "val_mod4_9x39_shot",
+            },
+        },
+    },
     {
         id = "as_val",
         ap = 2,
@@ -451,6 +498,10 @@ local BATTLE_WEAPON_ENTRIES = {
 -- 4b. Audio Sound Definitions (resolved via custom asset overlay)
 local SOUND_ENTRIES = {
     {
+        id = "val_mod4_9x39_shot",
+        pathFile = "sound/android/weapon/val_mod4_9x39_shot.ogg",
+    },
+    {
         id = "val_9x39_shot",
         pathFile = "sound/android/weapon/val_9x39_shot.ogg",
     },
@@ -503,6 +554,28 @@ local RECIPE_ENTRIES = {
                 { "lead", 3, true },
                 { "gunpowder", 2, true },
                 { "capsule", 1, true },
+            },
+        },
+    },
+    {
+        id = "as_val_mod4",
+        tagList = { "weapon", "workbench_tag" },
+        craft = {
+            exp = 1200,
+            sound = "carbuild",
+            spendTime = 75,
+            give = {
+                { "as_val_mod4", 1, 0 },
+            },
+            need = {
+                { "steel", 4, true },
+                { "titan", 3, true },
+                { "aluminium", 3, true },
+                { "screw", 6, true },
+                { "coil", 4, true },
+                { "weapons_parts", 4, true },
+                { "electricity", 3, true },
+                { "tools_tag", 1 },
             },
         },
     },
@@ -610,6 +683,7 @@ local RECIPE_ENTRIES = {
 local WORKBENCH_UNLOCKS = {
     { id = "ammo_9x39", benchLevel = 1 },
     { id = "ammo_9x39_reload", benchLevel = 1 },
+    { id = "as_val_mod4", benchLevel = 1 },
     { id = "as_val", benchLevel = 1 },
     { id = "vss_9x39", benchLevel = 1 },
     { id = "sr3m_vikhr", benchLevel = 1 },
@@ -619,6 +693,7 @@ local WORKBENCH_UNLOCKS = {
 
 -- 6. Settlement Specialist Repair Worth
 local REPAIR_ENTRIES = {
+    { id = "as_val_mod4", itemWorth = 12000 },
     { id = "as_val", itemWorth = 9000 },
     { id = "vss_9x39", itemWorth = 10000 },
     { id = "sr3m_vikhr", itemWorth = 7500 },
@@ -628,6 +703,7 @@ local REPAIR_ENTRIES = {
 
 -- 6b. In-Game Caps Shop & Settlement Trader Shop Stock
 local SHOP_ENTRIES = {
+    { id = "as_val_mod4", item = { "as_val_mod4", 1 }, textId = { "as_val_mod4", "description" }, needCaps = 1050 },
     { id = "as_val", item = { "as_val", 1 }, textId = { "as_val", "description" }, needCaps = 750 },
     { id = "vss_9x39", item = { "vss_9x39", 1 }, textId = { "vss_9x39", "description" }, needCaps = 850 },
     { id = "sr3m_vikhr", item = { "sr3m_vikhr", 1 }, textId = { "sr3m_vikhr", "description" }, needCaps = 600 },
@@ -637,6 +713,7 @@ local SHOP_ENTRIES = {
 }
 
 local SHOP_CARD_TEMPLATES = {
+    as_val_mod4 = { cardId = "ui_shop_medium_card" },
     as_val = { cardId = "ui_shop_medium_card" },
     vss_9x39 = { cardId = "ui_shop_medium_card" },
     sr3m_vikhr = { cardId = "ui_shop_medium_card" },
@@ -646,6 +723,7 @@ local SHOP_CARD_TEMPLATES = {
 }
 
 local SHOP_WEIGHTS = {
+    as_val_mod4 = 90,
     as_val = 88,
     vss_9x39 = 86,
     sr3m_vikhr = 84,
@@ -654,23 +732,26 @@ local SHOP_WEIGHTS = {
     ammo_9x39 = 25,
 }
 
-local SHOP_BATTLE_IDS = { "as_val", "vss_9x39", "sr3m_vikhr", "kbp_9a91", "kbp_vsk94", "ammo_9x39" }
+local SHOP_BATTLE_IDS = { "as_val_mod4", "as_val", "vss_9x39", "sr3m_vikhr", "kbp_9a91", "kbp_vsk94", "ammo_9x39" }
 
 local TRADER_BUY_ENTRIES = {
     { id = "ammo_9x39", quantity = 300, traderBuyMult = 3 },
     { id = "sr3m_vikhr", quantity = 1, itemWorth = 4500, reputationLevel = 1, traderBuyMult = 2 },
     { id = "as_val", quantity = 1, itemWorth = 5500, reputationLevel = 1, traderBuyMult = 2 },
     { id = "vss_9x39", quantity = 1, itemWorth = 6000, reputationLevel = 1, traderBuyMult = 2 },
+    { id = "as_val_mod4", quantity = 1, itemWorth = 7500, reputationLevel = 1, traderBuyMult = 2 },
     { id = "kbp_9a91", quantity = 1, itemWorth = 3800, reputationLevel = 1, traderBuyMult = 2 },
     { id = "kbp_vsk94", quantity = 1, itemWorth = 5300, reputationLevel = 1, traderBuyMult = 2 },
 }
 
-local TRADER_PRODUCT_IDS = { "ammo_9x39", "sr3m_vikhr", "as_val", "vss_9x39", "kbp_9a91", "kbp_vsk94" }
+local TRADER_PRODUCT_IDS = { "ammo_9x39", "sr3m_vikhr", "as_val", "vss_9x39", "as_val_mod4", "kbp_9a91", "kbp_vsk94" }
 
 -- 7. Localization Pairs (Day R localization modules return {{key, val}, ...})
 local SP6_DESCRIPTION = "Subsonic armor-piercing cartridges for rifles chambered in 9x39mm."
 local KBP_9A91_DESCRIPTION = "A compact 9x39mm carbine with a folding stock. Fires a two-round armor-piercing burst."
 local KBP_VSK94_DESCRIPTION = "A 9x39mm marksman rifle fitted with a suppressor. Fires one armor-piercing round without triggering counterattacks."
+
+local AS_VAL_MOD4_DESCRIPTION = "Modernized 900 RPM 9x39mm special-operations assault rifle with a free-floated M-LOK suppressor shroud, holographic sight, ergonomic foregrip, and 30-round magazine. Silent (ignores counterattacks), shreds heavy armor, deals 25% critical hits, inflicts 45% bleeding, and fires 4-round AP bursts."
 
 local STR_EN = {
     { "ammo_9x39.name", "9x39mm SP-6 Cartridge" },
@@ -678,6 +759,8 @@ local STR_EN = {
     { "shell_9x39.name", "9x39mm Shell" },
     { "shell_9x39.description", "Spent 9x39mm steel casing. Can be reloaded at a workbench with lead, gunpowder, and primers." },
     { "ammo_9x39_reload.name", "9x39mm SP-6 Cartridge (Reload)" },
+    { "as_val_mod4.name", "AS VAL MOD.4" },
+    { "as_val_mod4.description", AS_VAL_MOD4_DESCRIPTION },
     { "as_val.name", "AS Val" },
     { "as_val.description", "Suppressed 9x39mm Russian special-forces assault rifle. Silent (ignores counterattacks), shreds heavy armor, inflicts 35% bleeding, and fires 3-round AP bursts." },
     { "vss_9x39.name", "VSS Vintorez (9x39)" },
@@ -696,6 +779,8 @@ local STR_RU = {
     { "shell_9x39.name", "Гильза 9x39 мм" },
     { "shell_9x39.description", "Стреляная гильза 9x39 мм. Можно переснарядить на верстаке со свинцом, порохом и капсюлем." },
     { "ammo_9x39_reload.name", "Патрон 9x39 мм СП-6 (переснаряжение)" },
+    { "as_val_mod4.name", "АС «Вал» МОД.4" },
+    { "as_val_mod4.description", "Модернизированный бесшумный автомат калибра 9x39 мм (900 выстр./мин) с цевьём M-LOK, голографическим прицелом, тактической рукояткой и магазином на 30 патронов. Игнорирует контратаки, пробивает броню, 25% шанс крита и 45% шанс кровотечения (очередь из 4 выстрелов)." },
     { "as_val.name", "АС «Вал»" },
     { "as_val.description", "Бесшумный автомат калибра 9x39 мм. Не вызывает контратак, пробивает броню и с 35% шансом вызывает кровотечение (очередь из 3 выстрелов)." },
     { "vss_9x39.name", "ВСС «Винторез» (9x39)" },
@@ -989,6 +1074,7 @@ ModAPI.onGameBoot(function()
     local itemsMeta = {
         { id = "ammo_9x39", name = "9x39mm SP-6 Cartridge", desc = SP6_DESCRIPTION },
         { id = "shell_9x39", name = "9x39mm Shell", desc = "Spent 9x39mm steel casing for reloading." },
+        { id = "as_val_mod4", name = "AS VAL MOD.4", desc = AS_VAL_MOD4_DESCRIPTION },
         { id = "as_val", name = "AS Val", desc = "Suppressed 9x39mm Russian special-forces assault rifle. Silent (ignores counterattacks), shreds heavy armor, inflicts 35% bleeding, and fires 3-round AP bursts." },
         { id = "vss_9x39", name = "VSS Vintorez (9x39)", desc = "True 9x39mm special sniper rifle with an integral suppressor. Silent (ignores counterattacks), bypasses cover (ignores walls), deals 25% critical hits, and shreds armor at long range." },
         { id = "sr3m_vikhr", name = "SR-3M Vikhr", desc = "Compact 9x39mm special-forces carbine built for aggressive CQB. Supports overwatch counterattacks, shreds armor, and inflicts 35% bleeding." },
@@ -1005,4 +1091,4 @@ ModAPI.onGameBoot(function()
     end
 end)
 
-ModAPI.log("arsenal_9x39: initialized SP-6 ammo and five 9x39mm rifles")
+ModAPI.log("arsenal_9x39: initialized SP-6 ammo and six 9x39mm rifles")
