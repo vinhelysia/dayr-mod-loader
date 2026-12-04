@@ -1831,6 +1831,321 @@
       "icon": "assets/ror_batya_badge.png"
     },
     {
+      "id": "ru_civilian_arsenal",
+      "name": "Russian Civilian & Custom Arsenal",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 Tarkov-rendered calibers with real Escape from Tarkov gunshot audio and 1-tap dual-ammo switching.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 1452583,
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/ru_civilian_arsenal/README.md",
+          "size": 3164
+        },
+        {
+          "path": "assets/adar_2_15.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/adar_2_15.png",
+          "size": 19688
+        },
+        {
+          "path": "assets/adar_2_15_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/adar_2_15_battle.png",
+          "size": 3927
+        },
+        {
+          "path": "assets/ammo_12g_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_12g_nato.png",
+          "size": 23692
+        },
+        {
+          "path": "assets/ammo_366_tkm_ap.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_366_tkm_ap.png",
+          "size": 20018
+        },
+        {
+          "path": "assets/ammo_545x39_7n40.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_545x39_7n40.png",
+          "size": 16257
+        },
+        {
+          "path": "assets/ammo_556x45_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_556x45_nato.png",
+          "size": 17113
+        },
+        {
+          "path": "assets/ammo_762x39_bp.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_762x39_bp.png",
+          "size": 18933
+        },
+        {
+          "path": "assets/ammo_762x51_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_762x51_nato.png",
+          "size": 17297
+        },
+        {
+          "path": "assets/ammo_9x19_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/ammo_9x19_nato.png",
+          "size": 26110
+        },
+        {
+          "path": "assets/baikal_mp155.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/baikal_mp155.png",
+          "size": 12931
+        },
+        {
+          "path": "assets/baikal_mp155_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/baikal_mp155_battle.png",
+          "size": 2780
+        },
+        {
+          "path": "assets/cgnl_nl47.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl47.png",
+          "size": 19337
+        },
+        {
+          "path": "assets/cgnl_nl47_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl47_battle.png",
+          "size": 4330
+        },
+        {
+          "path": "assets/cgnl_nl545_di.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl545_di.png",
+          "size": 16353
+        },
+        {
+          "path": "assets/cgnl_nl545_di_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl545_di_battle.png",
+          "size": 4014
+        },
+        {
+          "path": "assets/cgnl_nl545_gp.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl545_gp.png",
+          "size": 16938
+        },
+        {
+          "path": "assets/cgnl_nl545_gp_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cgnl_nl545_gp_battle.png",
+          "size": 3921
+        },
+        {
+          "path": "assets/cmmg_mk47_mutant.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cmmg_mk47_mutant.png",
+          "size": 15747
+        },
+        {
+          "path": "assets/cmmg_mk47_mutant_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/cmmg_mk47_mutant_battle.png",
+          "size": 3882
+        },
+        {
+          "path": "assets/lobaev_dvl10.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/lobaev_dvl10.png",
+          "size": 15684
+        },
+        {
+          "path": "assets/lobaev_dvl10_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/lobaev_dvl10_battle.png",
+          "size": 5017
+        },
+        {
+          "path": "assets/molot_vpo_209.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/molot_vpo_209.png",
+          "size": 20794
+        },
+        {
+          "path": "assets/molot_vpo_209_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/molot_vpo_209_battle.png",
+          "size": 3857
+        },
+        {
+          "path": "assets/molot_vpo_215.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/molot_vpo_215.png",
+          "size": 15917
+        },
+        {
+          "path": "assets/molot_vpo_215_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/molot_vpo_215_battle.png",
+          "size": 3749
+        },
+        {
+          "path": "assets/orsis_t5000m.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/orsis_t5000m.png",
+          "size": 14455
+        },
+        {
+          "path": "assets/orsis_t5000m_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/orsis_t5000m_battle.png",
+          "size": 4846
+        },
+        {
+          "path": "assets/rd_704_custom.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/rd_704_custom.png",
+          "size": 20468
+        },
+        {
+          "path": "assets/rd_704_custom_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/rd_704_custom_battle.png",
+          "size": 3365
+        },
+        {
+          "path": "assets/sag_ak545.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/sag_ak545.png",
+          "size": 20141
+        },
+        {
+          "path": "assets/sag_ak545_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/sag_ak545_battle.png",
+          "size": 3783
+        },
+        {
+          "path": "assets/saiga_9_carbine.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/saiga_9_carbine.png",
+          "size": 17544
+        },
+        {
+          "path": "assets/saiga_9_carbine_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/saiga_9_carbine_battle.png",
+          "size": 3446
+        },
+        {
+          "path": "assets/shell_12g_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_12g_nato.png",
+          "size": 22434
+        },
+        {
+          "path": "assets/shell_366_tkm_ap.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_366_tkm_ap.png",
+          "size": 20437
+        },
+        {
+          "path": "assets/shell_545x39_7n40.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_545x39_7n40.png",
+          "size": 19042
+        },
+        {
+          "path": "assets/shell_556x45_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_556x45_nato.png",
+          "size": 18770
+        },
+        {
+          "path": "assets/shell_762x39_bp.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_762x39_bp.png",
+          "size": 22382
+        },
+        {
+          "path": "assets/shell_762x51_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_762x51_nato.png",
+          "size": 20030
+        },
+        {
+          "path": "assets/shell_9x19_nato.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/shell_9x19_nato.png",
+          "size": 27336
+        },
+        {
+          "path": "assets/stm_9_gen2.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/stm_9_gen2.png",
+          "size": 19736
+        },
+        {
+          "path": "assets/stm_9_gen2_battle.png",
+          "repo_path": "mods/ru_civilian_arsenal/assets/stm_9_gen2_battle.png",
+          "size": 3491
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/ru_civilian_arsenal/init.lua",
+          "size": 89249
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/ru_civilian_arsenal/mod.json",
+          "size": 618
+        },
+        {
+          "path": "sounds/adar_2_15_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/adar_2_15_shot.ogg",
+          "size": 49852
+        },
+        {
+          "path": "sounds/baikal_mp155_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/baikal_mp155_shot.ogg",
+          "size": 50684
+        },
+        {
+          "path": "sounds/cgnl_nl47_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/cgnl_nl47_shot.ogg",
+          "size": 54687
+        },
+        {
+          "path": "sounds/cgnl_nl545_di_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/cgnl_nl545_di_shot.ogg",
+          "size": 46560
+        },
+        {
+          "path": "sounds/cgnl_nl545_gp_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/cgnl_nl545_gp_shot.ogg",
+          "size": 48699
+        },
+        {
+          "path": "sounds/cmmg_mk47_mutant_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/cmmg_mk47_mutant_shot.ogg",
+          "size": 57978
+        },
+        {
+          "path": "sounds/lobaev_dvl10_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/lobaev_dvl10_shot.ogg",
+          "size": 62510
+        },
+        {
+          "path": "sounds/molot_vpo_209_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/molot_vpo_209_shot.ogg",
+          "size": 52657
+        },
+        {
+          "path": "sounds/molot_vpo_215_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/molot_vpo_215_shot.ogg",
+          "size": 62446
+        },
+        {
+          "path": "sounds/orsis_t5000m_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/orsis_t5000m_shot.ogg",
+          "size": 66439
+        },
+        {
+          "path": "sounds/rd_704_custom_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/rd_704_custom_shot.ogg",
+          "size": 53531
+        },
+        {
+          "path": "sounds/ru_ammo_switch.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/ru_ammo_switch.ogg",
+          "size": 19572
+        },
+        {
+          "path": "sounds/sag_ak545_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/sag_ak545_shot.ogg",
+          "size": 51692
+        },
+        {
+          "path": "sounds/saiga_9_carbine_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/saiga_9_carbine_shot.ogg",
+          "size": 48259
+        },
+        {
+          "path": "sounds/stm_9_gen2_shot.ogg",
+          "repo_path": "mods/ru_civilian_arsenal/sounds/stm_9_gen2_shot.ogg",
+          "size": 43994
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "assets/cgnl_nl545_gp.png"
+    },
+    {
       "id": "smart_navigator",
       "name": "Smart Navigator (Auto Water & Shore Detour)",
       "version": "1.0.0",
