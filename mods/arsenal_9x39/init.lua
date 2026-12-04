@@ -217,7 +217,11 @@ local function installAssetOverlay()
     end
 end
 
-installAssetOverlay()
+if ModAPI and type(ModAPI.registerAssets) == "function" then
+    ModAPI.registerAssets("arsenal_9x39", ASSET_MAP)
+else
+    installAssetOverlay()
+end
 
 -- 1. 9x39mm SP-6 Cartridge
 local AMMO_ENTRIES = {
@@ -1057,15 +1061,19 @@ local LANG_MODULES = {
     "ko", "ko_v2",
 }
 
-for _, code in ipairs(LANG_MODULES) do
-    ModAPI.onModule("lib.localization." .. code, function(tbl)
-        return applyLocalizationPairs(tbl, STR_EN)
+if ModAPI and type(ModAPI.addLocalization) == "function" then
+    ModAPI.addLocalization({ en = STR_EN, ru_v2 = STR_RU })
+else
+    for _, code in ipairs(LANG_MODULES) do
+        ModAPI.onModule("lib.localization." .. code, function(tbl)
+            return applyLocalizationPairs(tbl, STR_EN)
+        end)
+    end
+
+    ModAPI.onModule("lib.localization.ru_v2", function(tbl)
+        return applyLocalizationPairs(tbl, STR_RU)
     end)
 end
-
-ModAPI.onModule("lib.localization.ru_v2", function(tbl)
-    return applyLocalizationPairs(tbl, STR_RU)
-end)
 
 ModAPI.onGameBoot(function()
     if type(_G.strings) ~= "table" then

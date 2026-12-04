@@ -1,7 +1,7 @@
 {
   "id": "combat_stims",
   "name": "Combat Stimulator Injectors",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Adds four combat stimulator injectors (Propital, Zagustin, eTG-change, and SJ6) with Blender-rendered 3D injector icons. Craftable at the Chemistry Lab, stocked by Settlement Traders and the Caps Shop, and found in medical locations, granting real in-battle and overworld buffs (HP regen, bleed/toxin immunity, painkiller, AP/speed boost, and rad purge).",

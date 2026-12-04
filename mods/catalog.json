@@ -56,13 +56,13 @@
     {
       "id": "arsenal_9x39",
       "name": "9x39mm Spec-Ops Arsenal",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "author": "VinhElysia",
       "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, Tarkov-sourced AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 361453,
+      "total_bytes": 361743,
       "files": [
         {
           "path": "README.md",
@@ -132,7 +132,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/arsenal_9x39/init.lua",
-          "size": 39809
+          "size": 40099
         },
         {
           "path": "mod.json",
@@ -171,13 +171,13 @@
     {
       "id": "ash12_127x55",
       "name": "12.7x55mm Arsenal (ASh-12 & RSh-12)",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": "VinhElysia",
       "description": "Adds the heavy bullpup ASh-12 battle rifle, RSh-12 assault revolver, 12.7x55mm PS12B armor-piercing ammunition, and spent 12.7x55mm shell casings with reload recipes. Includes Blender-rendered 3D PS12B ammo and shell icons, custom ASh-12 and RSh-12 inventory and battle icons, custom firing sounds, workbench recipes, military ammo loot drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 236370,
+      "total_bytes": 236652,
       "files": [
         {
           "path": "assets/ammo_127x55_ps12b.png",
@@ -212,7 +212,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ash12_127x55/init.lua",
-          "size": 27929
+          "size": 28211
         },
         {
           "path": "mod.json",
@@ -1143,7 +1143,7 @@
     {
       "id": "combat_stims",
       "name": "Combat Stimulator Injectors",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": "VinhElysia",
       "description": "Adds four combat stimulator injectors (Propital, Zagustin, eTG-change, and SJ6) with Blender-rendered 3D injector icons. Craftable at the Chemistry Lab, stocked by Settlement Traders and the Caps Shop, and found in medical locations, granting real in-battle and overworld buffs (HP regen, bleed/toxin immunity, painkiller, AP/speed boost, and rad purge).",
       "kind": "folder",
@@ -1154,7 +1154,7 @@
           "min_version": "1.2.0"
         }
       ],
-      "total_bytes": 88454,
+      "total_bytes": 88752,
       "files": [
         {
           "path": "assets/stim_etg_change.png",
@@ -1179,7 +1179,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/combat_stims/init.lua",
-          "size": 27743
+          "size": 28041
         },
         {
           "path": "mod.json",
@@ -1193,13 +1193,13 @@
     {
       "id": "dayr_loot_ui_framework",
       "name": "Day R Loot UI Framework",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 60663,
+      "total_bytes": 61386,
       "files": [
         {
           "path": "README.md",
@@ -1214,7 +1214,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/dayr_loot_ui_framework/init.lua",
-          "size": 52578
+          "size": 53301
         },
         {
           "path": "mod.json",
@@ -1228,13 +1228,13 @@
     {
       "id": "item_spawner_android",
       "name": "Offline Item Spawner (Android)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "Touch-first in-game item spawner mod menu built for Android phones and tablets (offline saves only). Features a draggable floating MOD button inside safe-area bounds, tap/swipe pagination, live search, category chips, large quantity pills, and instant offline inventory injection for all vanilla and modded items.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 43520,
+      "total_bytes": 43948,
       "files": [
         {
           "path": "icon.png",
@@ -1244,7 +1244,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_android/init.lua",
-          "size": 39979
+          "size": 40407
         },
         {
           "path": "mod.json",
@@ -1258,13 +1258,13 @@
     {
       "id": "item_spawner_pc",
       "name": "Offline Item Spawner (PC)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "In-game item spawner mod menu built for Windows/Desktop PC (offline saves only). Press F8 or click the HUD button while playing to search, filter by category, scroll with mouse wheel, preview vanilla and modded icons, and inject any item, weapon, vehicle, or caps directly into your inventory.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 46298,
+      "total_bytes": 46726,
       "files": [
         {
           "path": "icon.png",
@@ -1274,7 +1274,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_pc/init.lua",
-          "size": 43481
+          "size": 43909
         },
         {
           "path": "mod.json",

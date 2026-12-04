@@ -1,7 +1,7 @@
 {
   "id": "item_spawner_android",
   "name": "Offline Item Spawner (Android)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Touch-first in-game item spawner mod menu built for Android phones and tablets (offline saves only). Features a draggable floating MOD button inside safe-area bounds, tap/swipe pagination, live search, category chips, large quantity pills, and instant offline inventory injection for all vanilla and modded items.",

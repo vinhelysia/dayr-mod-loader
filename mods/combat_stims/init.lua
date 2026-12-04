@@ -175,7 +175,11 @@ local function installAssetOverlay()
     end
 end
 
-installAssetOverlay()
+if ModAPI and type(ModAPI.registerAssets) == "function" then
+    ModAPI.registerAssets(MOD_ID, ASSET_MAP)
+else
+    installAssetOverlay()
+end
 
 -- 1. Buff Definitions (lib.disease.obj_list.disease_list)
 local BUFF_ENTRIES = {
@@ -738,15 +742,19 @@ else
         "ko", "ko_v2",
     }
 
-    for _, code in ipairs(LANG_MODULES) do
-        ModAPI.onModule("lib.localization." .. code, function(tbl)
-            return applyLocalizationPairs(tbl, STR_EN)
+    if ModAPI and type(ModAPI.addLocalization) == "function" then
+        ModAPI.addLocalization({ en = STR_EN, ru_v2 = STR_RU })
+    else
+        for _, code in ipairs(LANG_MODULES) do
+            ModAPI.onModule("lib.localization." .. code, function(tbl)
+                return applyLocalizationPairs(tbl, STR_EN)
+            end)
+        end
+
+        ModAPI.onModule("lib.localization.ru_v2", function(tbl)
+            return applyLocalizationPairs(tbl, STR_RU)
         end)
     end
-
-    ModAPI.onModule("lib.localization.ru_v2", function(tbl)
-        return applyLocalizationPairs(tbl, STR_RU)
-    end)
 
     ModAPI.onGameBoot(function()
         if type(_G.strings) ~= "table" then

@@ -96,12 +96,24 @@ local function resolveItemName(obj)
     return name
 end
 
+local catalogMemo = {}
+
 local function buildCatalog(showHidden)
     local mainTbl = _G.main
     if type(mainTbl) ~= "table" or type(mainTbl.itemlist) ~= "table" then return {} end
     local all = (type(mainTbl.itemlist.getAll) == "function" and mainTbl.itemlist:getAll())
         or mainTbl.itemlist.table
     if type(all) ~= "table" then return {} end
+
+    local totalRaw = 0
+    for _ in pairs(all) do
+        totalRaw = totalRaw + 1
+    end
+    local langTag = (type(_G.strings) == "table" and tostring(_G.strings.language or _G.strings.lang or "")) or ""
+    local memoKey = (showHidden and "1:" or "0:") .. tostring(totalRaw) .. ":" .. langTag
+    if catalogMemo[memoKey] then
+        return catalogMemo[memoKey]
+    end
 
     local out = {}
     for _, obj in pairs(all) do
@@ -125,6 +137,7 @@ local function buildCatalog(showHidden)
         if a.nameLower ~= b.nameLower then return a.nameLower < b.nameLower end
         return a.idLower < b.idLower
     end)
+    catalogMemo[memoKey] = out
     return out
 end
 

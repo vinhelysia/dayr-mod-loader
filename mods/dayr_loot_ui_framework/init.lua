@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.2.3"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.4"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -985,8 +985,19 @@ do
     end
 
     local function applyAllForLang(tbl, langKey)
+        if type(tbl) ~= "table" or #registrations == 0 then return tbl end
+        local seen = {}
+        for _, row in ipairs(tbl) do
+            if type(row) == "table" and type(row[1]) == "string" then seen[row[1]] = true end
+        end
         for _, reg in ipairs(registrations) do
-            applyLocPairsToTable(tbl, langKey == "ru" and reg.ruPairs or reg.enPairs)
+            local pairsList = langKey == "ru" and reg.ruPairs or reg.enPairs
+            for _, p in ipairs(pairsList) do
+                if not seen[p[1]] then
+                    tbl[#tbl + 1] = { p[1], p[2] }
+                    seen[p[1]] = true
+                end
+            end
         end
         return tbl
     end
@@ -1042,13 +1053,16 @@ do
         end
     end
 
+    local useNativeModApiLoc = (type(ModAPI.addLocalization) == "function")
     local function installLocalizationHooks()
         if locHooksInstalled then return end
         locHooksInstalled = true
-        for _, code in ipairs(EN_LANG_MODULES) do
-            ModAPI.onModule("lib.localization." .. code, function(tbl) return applyAllForLang(tbl, "en") end)
+        if not useNativeModApiLoc then
+            for _, code in ipairs(EN_LANG_MODULES) do
+                ModAPI.onModule("lib.localization." .. code, function(tbl) return applyAllForLang(tbl, "en") end)
+            end
+            ModAPI.onModule("lib.localization.ru_v2", function(tbl) return applyAllForLang(tbl, "ru") end)
         end
-        ModAPI.onModule("lib.localization.ru_v2", function(tbl) return applyAllForLang(tbl, "ru") end)
         ModAPI.onModule("lib.disease.disease_logic", function(t)
             if type(t) ~= "table" or type(t.getDescription) ~= "function" or rawget(t, "__dayrDiseaseStrGuard") then
                 return t
@@ -1077,7 +1091,7 @@ do
             return t
         end)
         ModAPI.onGameBoot(function()
-            if type(_G.strings) ~= "table" then return end
+            if #registrations == 0 or type(_G.strings) ~= "table" then return end
             local isRu = (_G.strings.language == "ru" or _G.strings.lang == "ru")
                 or (type(package.loaded["lib.localization.ru_v2"]) == "table" and type(package.loaded["lib.localization.en_v2"]) ~= "table")
             for _, reg in ipairs(registrations) do
@@ -1135,11 +1149,13 @@ do
             end
         end
         if not replaced then registrations[#registrations + 1] = entry end
+        if useNativeModApiLoc and not replaced then
+            ModAPI.addLocalization({ en = entry.enPairs, ru_v2 = entry.ruPairs })
+        end
         for _, code in ipairs(EN_LANG_MODULES) do
             applyLocPairsToTable(package.loaded["lib.localization." .. code], entry.enPairs)
         end
         applyLocPairsToTable(package.loaded["lib.localization.ru_v2"], entry.ruPairs)
         return #entry.enPairs
     end
-    installLocalizationHooks()
 end
