@@ -234,6 +234,884 @@
       "icon": "assets/ash12_rifle.png"
     },
     {
+      "id": "battle_decor",
+      "name": "Battle Decor",
+      "version": "1.0.0",
+      "author": "Custom",
+      "description": "Painted forest, swamp, dune, wasteland, wood and paving decorations for Day R battle maps.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 20683478,
+      "files": [
+        {
+          "path": "assets/dune_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_1.png",
+          "size": 56819
+        },
+        {
+          "path": "assets/dune_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_2.png",
+          "size": 56311
+        },
+        {
+          "path": "assets/dune_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_3.png",
+          "size": 55114
+        },
+        {
+          "path": "assets/dune_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_4.png",
+          "size": 41520
+        },
+        {
+          "path": "assets/dune_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_5.png",
+          "size": 56851
+        },
+        {
+          "path": "assets/dune_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/dune_1x1_6.png",
+          "size": 57473
+        },
+        {
+          "path": "assets/dune_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/dune_2x3_1.png",
+          "size": 231435
+        },
+        {
+          "path": "assets/dune_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/dune_2x3_2.png",
+          "size": 229654
+        },
+        {
+          "path": "assets/dune_2x3_3.png",
+          "repo_path": "mods/battle_decor/assets/dune_2x3_3.png",
+          "size": 229792
+        },
+        {
+          "path": "assets/dune_2x3_4.png",
+          "repo_path": "mods/battle_decor/assets/dune_2x3_4.png",
+          "size": 227885
+        },
+        {
+          "path": "assets/dune_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x2_1.png",
+          "size": 230492
+        },
+        {
+          "path": "assets/dune_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x2_2.png",
+          "size": 233129
+        },
+        {
+          "path": "assets/dune_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x2_3.png",
+          "size": 236000
+        },
+        {
+          "path": "assets/dune_3x2_4.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x2_4.png",
+          "size": 229948
+        },
+        {
+          "path": "assets/dune_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_1.png",
+          "size": 341202
+        },
+        {
+          "path": "assets/dune_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_2.png",
+          "size": 345877
+        },
+        {
+          "path": "assets/dune_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_3.png",
+          "size": 352266
+        },
+        {
+          "path": "assets/dune_3x3_4.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_4.png",
+          "size": 348208
+        },
+        {
+          "path": "assets/dune_3x3_5.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_5.png",
+          "size": 396581
+        },
+        {
+          "path": "assets/dune_3x3_6.png",
+          "repo_path": "mods/battle_decor/assets/dune_3x3_6.png",
+          "size": 401493
+        },
+        {
+          "path": "assets/forest_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_1.png",
+          "size": 31194
+        },
+        {
+          "path": "assets/forest_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_2.png",
+          "size": 38496
+        },
+        {
+          "path": "assets/forest_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_3.png",
+          "size": 49059
+        },
+        {
+          "path": "assets/forest_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_4.png",
+          "size": 42327
+        },
+        {
+          "path": "assets/forest_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_5.png",
+          "size": 41456
+        },
+        {
+          "path": "assets/forest_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/forest_1x1_6.png",
+          "size": 44466
+        },
+        {
+          "path": "assets/forest_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/forest_2x3_1.png",
+          "size": 174201
+        },
+        {
+          "path": "assets/forest_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/forest_2x3_2.png",
+          "size": 165641
+        },
+        {
+          "path": "assets/forest_2x3_3.png",
+          "repo_path": "mods/battle_decor/assets/forest_2x3_3.png",
+          "size": 214845
+        },
+        {
+          "path": "assets/forest_2x3_4.png",
+          "repo_path": "mods/battle_decor/assets/forest_2x3_4.png",
+          "size": 159550
+        },
+        {
+          "path": "assets/forest_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x2_1.png",
+          "size": 148740
+        },
+        {
+          "path": "assets/forest_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x2_2.png",
+          "size": 171690
+        },
+        {
+          "path": "assets/forest_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x2_3.png",
+          "size": 165628
+        },
+        {
+          "path": "assets/forest_3x2_4.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x2_4.png",
+          "size": 157893
+        },
+        {
+          "path": "assets/forest_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_1.png",
+          "size": 234323
+        },
+        {
+          "path": "assets/forest_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_2.png",
+          "size": 206526
+        },
+        {
+          "path": "assets/forest_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_3.png",
+          "size": 291759
+        },
+        {
+          "path": "assets/forest_3x3_4.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_4.png",
+          "size": 234465
+        },
+        {
+          "path": "assets/forest_3x3_5.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_5.png",
+          "size": 253842
+        },
+        {
+          "path": "assets/forest_3x3_6.png",
+          "repo_path": "mods/battle_decor/assets/forest_3x3_6.png",
+          "size": 266961
+        },
+        {
+          "path": "assets/planks_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_1.png",
+          "size": 58459
+        },
+        {
+          "path": "assets/planks_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_2.png",
+          "size": 58334
+        },
+        {
+          "path": "assets/planks_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_3.png",
+          "size": 58957
+        },
+        {
+          "path": "assets/planks_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_4.png",
+          "size": 58877
+        },
+        {
+          "path": "assets/planks_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_5.png",
+          "size": 58942
+        },
+        {
+          "path": "assets/planks_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/planks_1x1_6.png",
+          "size": 58242
+        },
+        {
+          "path": "assets/planks_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/planks_2x3_1.png",
+          "size": 246785
+        },
+        {
+          "path": "assets/planks_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/planks_2x3_2.png",
+          "size": 237277
+        },
+        {
+          "path": "assets/planks_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x2_1.png",
+          "size": 239781
+        },
+        {
+          "path": "assets/planks_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x2_2.png",
+          "size": 246435
+        },
+        {
+          "path": "assets/planks_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x2_3.png",
+          "size": 246027
+        },
+        {
+          "path": "assets/planks_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x3_1.png",
+          "size": 361366
+        },
+        {
+          "path": "assets/planks_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x3_2.png",
+          "size": 354843
+        },
+        {
+          "path": "assets/planks_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/planks_3x3_3.png",
+          "size": 415735
+        },
+        {
+          "path": "assets/swamp_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_1.png",
+          "size": 51890
+        },
+        {
+          "path": "assets/swamp_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_2.png",
+          "size": 39755
+        },
+        {
+          "path": "assets/swamp_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_3.png",
+          "size": 46257
+        },
+        {
+          "path": "assets/swamp_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_4.png",
+          "size": 43028
+        },
+        {
+          "path": "assets/swamp_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_5.png",
+          "size": 43752
+        },
+        {
+          "path": "assets/swamp_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/swamp_1x1_6.png",
+          "size": 51579
+        },
+        {
+          "path": "assets/swamp_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/swamp_2x3_1.png",
+          "size": 196547
+        },
+        {
+          "path": "assets/swamp_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/swamp_2x3_2.png",
+          "size": 201674
+        },
+        {
+          "path": "assets/swamp_2x3_3.png",
+          "repo_path": "mods/battle_decor/assets/swamp_2x3_3.png",
+          "size": 202947
+        },
+        {
+          "path": "assets/swamp_2x3_4.png",
+          "repo_path": "mods/battle_decor/assets/swamp_2x3_4.png",
+          "size": 213196
+        },
+        {
+          "path": "assets/swamp_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x2_1.png",
+          "size": 150802
+        },
+        {
+          "path": "assets/swamp_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x2_2.png",
+          "size": 205414
+        },
+        {
+          "path": "assets/swamp_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x2_3.png",
+          "size": 211899
+        },
+        {
+          "path": "assets/swamp_3x2_4.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x2_4.png",
+          "size": 221269
+        },
+        {
+          "path": "assets/swamp_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_1.png",
+          "size": 331495
+        },
+        {
+          "path": "assets/swamp_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_2.png",
+          "size": 317559
+        },
+        {
+          "path": "assets/swamp_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_3.png",
+          "size": 312319
+        },
+        {
+          "path": "assets/swamp_3x3_4.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_4.png",
+          "size": 272906
+        },
+        {
+          "path": "assets/swamp_3x3_5.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_5.png",
+          "size": 357401
+        },
+        {
+          "path": "assets/swamp_3x3_6.png",
+          "repo_path": "mods/battle_decor/assets/swamp_3x3_6.png",
+          "size": 361720
+        },
+        {
+          "path": "assets/tile_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_1.png",
+          "size": 52072
+        },
+        {
+          "path": "assets/tile_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_2.png",
+          "size": 53134
+        },
+        {
+          "path": "assets/tile_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_3.png",
+          "size": 50579
+        },
+        {
+          "path": "assets/tile_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_4.png",
+          "size": 53814
+        },
+        {
+          "path": "assets/tile_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_5.png",
+          "size": 52107
+        },
+        {
+          "path": "assets/tile_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/tile_1x1_6.png",
+          "size": 50683
+        },
+        {
+          "path": "assets/tile_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/tile_2x3_1.png",
+          "size": 218164
+        },
+        {
+          "path": "assets/tile_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/tile_2x3_2.png",
+          "size": 222365
+        },
+        {
+          "path": "assets/tile_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x2_1.png",
+          "size": 220752
+        },
+        {
+          "path": "assets/tile_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x2_2.png",
+          "size": 221207
+        },
+        {
+          "path": "assets/tile_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x2_3.png",
+          "size": 227344
+        },
+        {
+          "path": "assets/tile_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x3_1.png",
+          "size": 321446
+        },
+        {
+          "path": "assets/tile_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x3_2.png",
+          "size": 333815
+        },
+        {
+          "path": "assets/tile_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/tile_3x3_3.png",
+          "size": 387516
+        },
+        {
+          "path": "assets/wasteland_1x1_1.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_1.png",
+          "size": 42804
+        },
+        {
+          "path": "assets/wasteland_1x1_2.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_2.png",
+          "size": 55029
+        },
+        {
+          "path": "assets/wasteland_1x1_3.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_3.png",
+          "size": 56175
+        },
+        {
+          "path": "assets/wasteland_1x1_4.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_4.png",
+          "size": 49183
+        },
+        {
+          "path": "assets/wasteland_1x1_5.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_5.png",
+          "size": 49366
+        },
+        {
+          "path": "assets/wasteland_1x1_6.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_1x1_6.png",
+          "size": 48750
+        },
+        {
+          "path": "assets/wasteland_2x3_1.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_2x3_1.png",
+          "size": 226690
+        },
+        {
+          "path": "assets/wasteland_2x3_2.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_2x3_2.png",
+          "size": 224317
+        },
+        {
+          "path": "assets/wasteland_2x3_3.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_2x3_3.png",
+          "size": 215744
+        },
+        {
+          "path": "assets/wasteland_2x3_4.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_2x3_4.png",
+          "size": 228801
+        },
+        {
+          "path": "assets/wasteland_3x2_1.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x2_1.png",
+          "size": 218236
+        },
+        {
+          "path": "assets/wasteland_3x2_2.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x2_2.png",
+          "size": 228618
+        },
+        {
+          "path": "assets/wasteland_3x2_3.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x2_3.png",
+          "size": 233863
+        },
+        {
+          "path": "assets/wasteland_3x2_4.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x2_4.png",
+          "size": 233046
+        },
+        {
+          "path": "assets/wasteland_3x3_1.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_1.png",
+          "size": 316494
+        },
+        {
+          "path": "assets/wasteland_3x3_2.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_2.png",
+          "size": 346752
+        },
+        {
+          "path": "assets/wasteland_3x3_3.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_3.png",
+          "size": 341036
+        },
+        {
+          "path": "assets/wasteland_3x3_4.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_4.png",
+          "size": 327268
+        },
+        {
+          "path": "assets/wasteland_3x3_5.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_5.png",
+          "size": 393404
+        },
+        {
+          "path": "assets/wasteland_3x3_6.png",
+          "repo_path": "mods/battle_decor/assets/wasteland_3x3_6.png",
+          "size": 397378
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/battle_decor/init.lua",
+          "size": 705
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/battle_decor/mod.json",
+          "size": 240
+        }
+      ],
+      "game_version": "1.920.1.2",
+      "icon": "assets/dune_1x1_1.png"
+    },
+    {
+      "id": "battle_ground",
+      "name": "Battle Ground",
+      "version": "1.0.0",
+      "author": "Custom",
+      "description": "Painted ground for battle maps: steppe, grass, asphalt, industrial concrete, glitch and snow.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 633931,
+      "files": [
+        {
+          "path": "assets/battle_city.jpg",
+          "repo_path": "mods/battle_ground/assets/battle_city.jpg",
+          "size": 105172
+        },
+        {
+          "path": "assets/battle_emba.jpg",
+          "repo_path": "mods/battle_ground/assets/battle_emba.jpg",
+          "size": 103530
+        },
+        {
+          "path": "assets/battle_glitch.jpg",
+          "repo_path": "mods/battle_ground/assets/battle_glitch.jpg",
+          "size": 104440
+        },
+        {
+          "path": "assets/battle_grass.jpg",
+          "repo_path": "mods/battle_ground/assets/battle_grass.jpg",
+          "size": 111152
+        },
+        {
+          "path": "assets/battle_snow.jpg",
+          "repo_path": "mods/battle_ground/assets/battle_snow.jpg",
+          "size": 80620
+        },
+        {
+          "path": "assets/bg_paper.jpg",
+          "repo_path": "mods/battle_ground/assets/bg_paper.jpg",
+          "size": 111443
+        },
+        {
+          "path": "assets/bg_paper_256.jpg",
+          "repo_path": "mods/battle_ground/assets/bg_paper_256.jpg",
+          "size": 15889
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/battle_ground/init.lua",
+          "size": 1440
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/battle_ground/mod.json",
+          "size": 245
+        }
+      ],
+      "game_version": "1.920.1.2"
+    },
+    {
+      "id": "battle_prop_blend",
+      "name": "Battle Prop Blend",
+      "version": "1.0.0",
+      "author": "Custom",
+      "description": "Surface-matched gravel, root litter, bark and wear beneath common battle props.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [
+        {
+          "id": "battle_ground"
+        }
+      ],
+      "total_bytes": 1054658,
+      "files": [
+        {
+          "path": "assets/city_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/city_rock.png",
+          "size": 31984
+        },
+        {
+          "path": "assets/city_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/city_roots.png",
+          "size": 32728
+        },
+        {
+          "path": "assets/city_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/city_scuff.png",
+          "size": 32428
+        },
+        {
+          "path": "assets/city_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/city_wood.png",
+          "size": 32270
+        },
+        {
+          "path": "assets/earth_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/earth_rock.png",
+          "size": 32748
+        },
+        {
+          "path": "assets/earth_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/earth_roots.png",
+          "size": 33444
+        },
+        {
+          "path": "assets/earth_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/earth_scuff.png",
+          "size": 33404
+        },
+        {
+          "path": "assets/earth_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/earth_wood.png",
+          "size": 32993
+        },
+        {
+          "path": "assets/glitch_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/glitch_rock.png",
+          "size": 32063
+        },
+        {
+          "path": "assets/glitch_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/glitch_roots.png",
+          "size": 32761
+        },
+        {
+          "path": "assets/glitch_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/glitch_scuff.png",
+          "size": 32506
+        },
+        {
+          "path": "assets/glitch_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/glitch_wood.png",
+          "size": 32404
+        },
+        {
+          "path": "assets/grass_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/grass_rock.png",
+          "size": 32644
+        },
+        {
+          "path": "assets/grass_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/grass_roots.png",
+          "size": 33297
+        },
+        {
+          "path": "assets/grass_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/grass_scuff.png",
+          "size": 33288
+        },
+        {
+          "path": "assets/grass_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/grass_wood.png",
+          "size": 32856
+        },
+        {
+          "path": "assets/industrial_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/industrial_rock.png",
+          "size": 32259
+        },
+        {
+          "path": "assets/industrial_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/industrial_roots.png",
+          "size": 32972
+        },
+        {
+          "path": "assets/industrial_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/industrial_scuff.png",
+          "size": 32768
+        },
+        {
+          "path": "assets/industrial_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/industrial_wood.png",
+          "size": 32590
+        },
+        {
+          "path": "assets/marsh_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/marsh_rock.png",
+          "size": 32294
+        },
+        {
+          "path": "assets/marsh_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/marsh_roots.png",
+          "size": 32987
+        },
+        {
+          "path": "assets/marsh_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/marsh_scuff.png",
+          "size": 32821
+        },
+        {
+          "path": "assets/marsh_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/marsh_wood.png",
+          "size": 32563
+        },
+        {
+          "path": "assets/sand_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/sand_rock.png",
+          "size": 33308
+        },
+        {
+          "path": "assets/sand_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/sand_roots.png",
+          "size": 34196
+        },
+        {
+          "path": "assets/sand_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/sand_scuff.png",
+          "size": 34168
+        },
+        {
+          "path": "assets/sand_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/sand_wood.png",
+          "size": 33810
+        },
+        {
+          "path": "assets/snow_rock.png",
+          "repo_path": "mods/battle_prop_blend/assets/snow_rock.png",
+          "size": 31879
+        },
+        {
+          "path": "assets/snow_roots.png",
+          "repo_path": "mods/battle_prop_blend/assets/snow_roots.png",
+          "size": 32748
+        },
+        {
+          "path": "assets/snow_scuff.png",
+          "repo_path": "mods/battle_prop_blend/assets/snow_scuff.png",
+          "size": 32360
+        },
+        {
+          "path": "assets/snow_wood.png",
+          "repo_path": "mods/battle_prop_blend/assets/snow_wood.png",
+          "size": 32387
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/battle_prop_blend/init.lua",
+          "size": 4444
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/battle_prop_blend/mod.json",
+          "size": 286
+        }
+      ],
+      "game_version": "1.920.1.2",
+      "icon": "assets/city_rock.png"
+    },
+    {
+      "id": "battle_water",
+      "name": "Battle Water",
+      "version": "1.0.0",
+      "author": "Custom",
+      "description": "Blue-green ponds and streams on battle maps that use the original water decorations.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 487328,
+      "files": [
+        {
+          "path": "assets/water1.png",
+          "repo_path": "mods/battle_water/assets/water1.png",
+          "size": 23746
+        },
+        {
+          "path": "assets/water2.png",
+          "repo_path": "mods/battle_water/assets/water2.png",
+          "size": 43592
+        },
+        {
+          "path": "assets/water3.png",
+          "repo_path": "mods/battle_water/assets/water3.png",
+          "size": 44807
+        },
+        {
+          "path": "assets/water4.png",
+          "repo_path": "mods/battle_water/assets/water4.png",
+          "size": 71522
+        },
+        {
+          "path": "assets/water5.png",
+          "repo_path": "mods/battle_water/assets/water5.png",
+          "size": 72400
+        },
+        {
+          "path": "assets/water6.png",
+          "repo_path": "mods/battle_water/assets/water6.png",
+          "size": 91056
+        },
+        {
+          "path": "assets/water7.png",
+          "repo_path": "mods/battle_water/assets/water7.png",
+          "size": 72149
+        },
+        {
+          "path": "assets/water8.png",
+          "repo_path": "mods/battle_water/assets/water8.png",
+          "size": 67609
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/battle_water/init.lua",
+          "size": 213
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/battle_water/mod.json",
+          "size": 234
+        }
+      ],
+      "game_version": "1.920.1.2",
+      "icon": "assets/water1.png"
+    },
+    {
       "id": "belaz_infinite_durability",
       "name": "BelAZ Infinite Durability",
       "version": "1.0.0",

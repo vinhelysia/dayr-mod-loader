@@ -1,0 +1,8 @@
+{
+  "id": "battle_water",
+  "name": "Battle Water",
+  "version": "1.0.0",
+  "game_version": "1.920.1.2",
+  "description": "Blue-green ponds and streams on battle maps that use the original water decorations.",
+  "entry": "init.lua"
+}

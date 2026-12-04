@@ -1,0 +1,9 @@
+{
+  "id": "battle_prop_blend",
+  "name": "Battle Prop Blend",
+  "version": "1.0.0",
+  "game_version": "1.920.1.2",
+  "description": "Surface-matched gravel, root litter, bark and wear beneath common battle props.",
+  "dependencies": [{ "id": "battle_ground" }],
+  "entry": "init.lua"
+}

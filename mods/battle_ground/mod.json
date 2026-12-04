@@ -1,0 +1,8 @@
+{
+  "id": "battle_ground",
+  "name": "Battle Ground",
+  "version": "1.0.0",
+  "game_version": "1.920.1.2",
+  "description": "Painted ground for battle maps: steppe, grass, asphalt, industrial concrete, glitch and snow.",
+  "entry": "init.lua"
+}
