@@ -270,7 +270,11 @@ local function installAssetOverlay()
     end
 end
 
-installAssetOverlay()
+if ModAPI and type(ModAPI.registerAssets) == "function" then
+    ModAPI.registerAssets(MOD_ID, ASSET_MAP)
+else
+    installAssetOverlay()
+end
 
 -- 1. Ammunition (7 Calibers)
 local AMMO_ENTRIES = {

@@ -185,7 +185,11 @@ local function installAssetOverlay()
     end
 end
 
-installAssetOverlay()
+if type(ModAPI.registerAssets) == "function" then
+    ModAPI.registerAssets(MOD_ID, ASSET_MAP)
+else
+    installAssetOverlay()
+end
 
 -- =============================================================================
 -- 2. CUSTOM SPRITE SHEETS (lib.interface.image_sheet_list)
@@ -649,7 +653,9 @@ end
 fxApi.applyAll = applyAllLivePatches
 
 ModAPI.onGameBoot(function()
-    installAssetOverlay()
+    if type(ModAPI.registerAssets) ~= "function" then
+        installAssetOverlay()
+    end
     local patched = applyAllLivePatches() or 0
     print(string.format("[battle_fx_overhaul] v1.0.0 active (live weapons patched: %d)", patched))
 

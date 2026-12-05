@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -32,6 +33,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ModSyncService extends Service {
@@ -55,8 +59,12 @@ public final class ModSyncService extends Service {
     private final Runnable stopSelfTask = this::stopSelf;
 
     private volatile String manifestJson = "{\"schema\":2,\"mods\":[],\"files\":[]}";
+    private volatile String manifestHash = "";
+    private volatile boolean manifestHighRam = false;
     private volatile File modsRoot;
     private SaveStore saveStore;
+    private final ExecutorService prepExecutor = Executors.newSingleThreadExecutor();
+    private volatile Future<?> pendingPrepFuture;
 
     private volatile String pendingSaveMode = SAVE_MODE_NONE;
     private final Map<String, byte[]> restoreFiles = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -73,12 +81,17 @@ public final class ModSyncService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        ModStore store = new ModStore(this);
+        final ModStore store = new ModStore(this);
         this.modsRoot = store.getModsRoot();
-        try {
-            this.manifestJson = store.writeIndexAndBuildManifestJson();
-        } catch (IOException ignored) {
-        }
+        pendingPrepFuture = prepExecutor.submit(() -> {
+            try {
+                ModStore.SyncSnapshot snapShot = store.buildSyncSnapshot();
+                this.manifestJson = snapShot.manifestJson;
+                this.manifestHash = snapShot.manifestHash;
+                this.manifestHighRam = snapShot.highRamMode;
+            } catch (IOException ignored) {
+            }
+        });
 
         extractUploads.clear();
         preRestoreUploads.clear();
@@ -123,6 +136,7 @@ public final class ModSyncService extends Service {
         if (serverThread != null) {
             serverThread.interrupt();
         }
+        prepExecutor.shutdownNow();
         super.onDestroy();
     }
 
@@ -251,9 +265,34 @@ public final class ModSyncService extends Service {
         }
     }
 
+    private void awaitSnapshotPrepared() {
+        Future<?> f = pendingPrepFuture;
+        if (f != null && !f.isDone()) {
+            try {
+                f.get();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void handleGet(String path, OutputStream out) throws IOException {
         if ("/health".equals(path)) {
             writeResponse(out, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+        } else if ("/sync_state".equals(path)) {
+            rescheduleStop(IDLE_TIMEOUT_MS);
+            awaitSnapshotPrepared();
+            String body;
+            try {
+                JSONObject st = new JSONObject();
+                st.put("schema", 2);
+                st.put("save_action", pendingSaveMode);
+                st.put("manifest_hash", manifestHash);
+                st.put("high_ram_mode", manifestHighRam);
+                body = st.toString();
+            } catch (Exception e) {
+                body = "{\"schema\":2,\"save_action\":\"" + pendingSaveMode + "\"}";
+            }
+            writeResponse(out, 200, "application/json", body.getBytes(StandardCharsets.UTF_8));
         } else if ("/save/action".equals(path)) {
             rescheduleStop(IDLE_TIMEOUT_MS);
             writeResponse(out, 200, "application/json", buildSaveActionJson().getBytes(StandardCharsets.UTF_8));
@@ -271,6 +310,7 @@ public final class ModSyncService extends Service {
             writeResponse(out, 200, "application/octet-stream", data);
         } else if ("/manifest.json".equals(path)) {
             rescheduleStop(IDLE_TIMEOUT_MS);
+            awaitSnapshotPrepared();
             writeResponse(out, 200, "application/json", manifestJson.getBytes(StandardCharsets.UTF_8));
         } else if ("/ack".equals(path)) {
             writeResponse(out, 200, "application/json", "{\"acked\":true}".getBytes(StandardCharsets.UTF_8));
@@ -427,10 +467,13 @@ public final class ModSyncService extends Service {
         String reqText = new String(reqBody, StandardCharsets.UTF_8);
         String[] lines = reqText.split("\r\n|\n");
 
-        ByteArrayOutputStream bundle = new ByteArrayOutputStream(256 * 1024);
-        byte[] copyBuf = new byte[65536];
-        ByteArrayOutputStream fileBuf = new ByteArrayOutputStream(32768);
+        BufferedOutputStream bos = new BufferedOutputStream(out, 65536);
+        String headers = "HTTP/1.0 200 OK\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Connection: close\r\n\r\n";
+        bos.write(headers.getBytes(StandardCharsets.US_ASCII));
 
+        byte[] copyBuf = new byte[65536];
         for (String rawLine : lines) {
             String relPath = rawLine.trim();
             if (relPath.isEmpty() || relPath.contains("..") || relPath.startsWith("/") || relPath.startsWith("\\")) {
@@ -441,22 +484,31 @@ public final class ModSyncService extends Service {
             if (!candCanonical.startsWith(rootCanonical) || !candidate.isFile()) {
                 continue;
             }
-            fileBuf.reset();
+            long fileLen = candidate.length();
+            byte[] relBytes = relPath.getBytes(StandardCharsets.UTF_8);
+            String recHdr = "FILE " + relBytes.length + " " + fileLen + "\n";
+            bos.write(recHdr.getBytes(StandardCharsets.US_ASCII));
+            bos.write(relBytes);
+            long written = 0;
             try (FileInputStream fis = new FileInputStream(candidate)) {
-                int r;
-                while ((r = fis.read(copyBuf)) > 0) {
-                    fileBuf.write(copyBuf, 0, r);
+                while (written < fileLen) {
+                    int toRead = (int) Math.min(copyBuf.length, fileLen - written);
+                    int r = fis.read(copyBuf, 0, toRead);
+                    if (r < 0) {
+                        break;
+                    }
+                    bos.write(copyBuf, 0, r);
+                    written += r;
                 }
             }
-            byte[] relBytes = relPath.getBytes(StandardCharsets.UTF_8);
-            byte[] dataBytes = fileBuf.toByteArray();
-            String recHdr = "FILE " + relBytes.length + " " + dataBytes.length + "\n";
-            bundle.write(recHdr.getBytes(StandardCharsets.US_ASCII));
-            bundle.write(relBytes);
-            bundle.write(dataBytes);
+            while (written < fileLen) {
+                int pad = (int) Math.min(copyBuf.length, fileLen - written);
+                bos.write(new byte[pad], 0, pad);
+                written += pad;
+            }
         }
-        bundle.write("END\n".getBytes(StandardCharsets.US_ASCII));
-        writeResponse(out, 200, "application/octet-stream", bundle.toByteArray());
+        bos.write("END\n".getBytes(StandardCharsets.US_ASCII));
+        bos.flush();
     }
 
     private static String readHttpHeaderBlock(InputStream in) throws IOException {

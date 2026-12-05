@@ -6,8 +6,10 @@ end
 local unpack = table.unpack or unpack
 
 local MOD_ID = "vietnamese_translation"
+local MOD_VERSION = "2.0.1"
 local VI_FONT_FILE = "freemono_bold.ttf"
 local VI_FONT_NAME = "freemono_bold"
+local CACHE_FILE = "dayr_vi_dict_v1.cache"
 
 local BAD_FONTS = {
     ["russo_one"] = true,
@@ -236,6 +238,113 @@ end
 local VI_MAP = {}
 local VI_COUNT = 0
 
+local function resolveDictCachePath()
+    if type(system) ~= "table" or type(system.pathForFile) ~= "function" then
+        return nil
+    end
+    for _, base in ipairs({ system.CachesDirectory, system.DocumentsDirectory }) do
+        if base ~= nil then
+            local p = system.pathForFile(CACHE_FILE, base)
+            if type(p) == "string" and p ~= "" then
+                return p
+            end
+        end
+    end
+    return nil
+end
+
+local function computeManifestStamp(manifest, lfs)
+    if type(system) ~= "table" or type(system.pathForFile) ~= "function" then
+        return nil
+    end
+    local parts = {}
+    for i = 1, #manifest do
+        local fname = manifest[i]
+        if type(fname) == "string" and fname ~= "" then
+            local rel = "mods/vietnamese_translation/translations/" .. fname
+            local sz = 0
+            local abs = system.pathForFile(rel, system.DocumentsDirectory) or system.pathForFile(rel, system.ResourceDirectory)
+            if abs and lfs then
+                local attr = lfs.attributes(abs)
+                if attr and attr.size then
+                    sz = attr.size
+                end
+            end
+            parts[#parts + 1] = fname .. "=" .. tostring(sz)
+        end
+    end
+    return "VIDICT1:" .. MOD_VERSION .. ":" .. table.concat(parts, ",")
+end
+
+local function tryLoadDictCache(expectedStamp)
+    local cachePath = resolveDictCachePath()
+    if not cachePath or not expectedStamp then
+        return false
+    end
+    local f = io.open(cachePath, "rb")
+    if not f then
+        return false
+    end
+    local blob = f:read("*a")
+    f:close()
+    if type(blob) ~= "string" or #blob < 16 then
+        return false
+    end
+    local nl = string.find(blob, "\n", 1, true)
+    if not nl or string.sub(blob, 1, nl - 1) ~= expectedStamp then
+        return false
+    end
+    local pos = nl + 1
+    local len = #blob
+    local sfind = string.find
+    local ssub = string.sub
+    local cnt = 0
+    while pos <= len do
+        local kEnd = sfind(blob, "\0", pos, true)
+        if not kEnd then
+            break
+        end
+        local vEnd = sfind(blob, "\0", kEnd + 1, true)
+        if not vEnd then
+            break
+        end
+        local k = ssub(blob, pos, kEnd - 1)
+        local v = ssub(blob, kEnd + 1, vEnd - 1)
+        if k ~= "" and v ~= "" then
+            if VI_MAP[k] == nil then
+                cnt = cnt + 1
+            end
+            VI_MAP[k] = v
+        end
+        pos = vEnd + 1
+    end
+    if cnt > 0 then
+        VI_COUNT = cnt
+        return true
+    end
+    return false
+end
+
+local function writeDictCache(stamp)
+    local cachePath = resolveDictCachePath()
+    if not cachePath or not stamp then
+        return
+    end
+    local chunks = { stamp, "\n" }
+    for k, v in pairs(VI_MAP) do
+        chunks[#chunks + 1] = k
+        chunks[#chunks + 1] = "\0"
+        chunks[#chunks + 1] = v
+        chunks[#chunks + 1] = "\0"
+    end
+    local wf = io.open(cachePath, "wb")
+    if wf then
+        wf:write(table.concat(chunks))
+        wf:flush()
+        wf:close()
+    end
+end
+
 local function loadTranslationPacks()
     local manifestRaw = readFileRelative("mods/vietnamese_translation/translations/manifest.json")
     local manifest = decodeJsonSafe(manifestRaw)
@@ -243,10 +352,21 @@ local function loadTranslationPacks()
         ModAPI.log(MOD_ID .. ": failed to load translations/manifest.json")
         return
     end
+    local okLfs, lfs = pcall(require, "lfs")
+    if not okLfs then
+        lfs = nil
+    end
+    local stamp = computeManifestStamp(manifest, lfs)
+    if lfs and stamp and tryLoadDictCache(stamp) then
+        ModAPI.log(string.format("%s: loaded %d translation key(s) [dict-cache]", MOD_ID, VI_COUNT))
+        return
+    end
     local loadedPacks = 0
+    local stampParts = {}
     for _, fname in ipairs(manifest) do
         if type(fname) == "string" and fname ~= "" then
             local raw = readFileRelative("mods/vietnamese_translation/translations/" .. fname)
+            stampParts[#stampParts + 1] = fname .. "=" .. tostring(type(raw) == "string" and #raw or 0)
             local tbl = decodeJsonSafe(raw)
             if type(tbl) == "table" then
                 loadedPacks = loadedPacks + 1
@@ -262,6 +382,9 @@ local function loadTranslationPacks()
                 ModAPI.log(MOD_ID .. ": failed to decode pack " .. tostring(fname))
             end
         end
+    end
+    if VI_COUNT > 0 then
+        writeDictCache("VIDICT1:" .. MOD_VERSION .. ":" .. table.concat(stampParts, ","))
     end
     ModAPI.log(string.format("%s: loaded %d translation key(s) from %d pack(s)", MOD_ID, VI_COUNT, loadedPacks))
 end
@@ -308,30 +431,35 @@ end
 ModAPI.onModule("lib.localization.en", applyToLocModule)
 ModAPI.onModule("lib.localization.en_v2", applyToLocModule)
 
+local sfind = string.find
+local ssub = string.sub
+
 local function patchStringsTree(root, key, val)
     if type(root) ~= "table" then
         return false
     end
-    if root[key] ~= nil and type(root[key]) ~= "table" then
+    local direct = root[key]
+    if direct ~= nil and type(direct) ~= "table" then
         root[key] = val
         return true
     end
-    if not string.find(key, ".", 1, true) then
+    local dot = sfind(key, ".", 1, true)
+    if not dot then
         return false
     end
     local cur = root
-    local parts = {}
-    for seg in string.gmatch(key, "[^%.]+") do
-        parts[#parts + 1] = seg
-    end
-    for i = 1, #parts - 1 do
-        local nxt = cur[parts[i]]
+    local pos = 1
+    while dot do
+        local seg = ssub(key, pos, dot - 1)
+        local nxt = cur[seg]
         if type(nxt) ~= "table" then
             return false
         end
         cur = nxt
+        pos = dot + 1
+        dot = sfind(key, ".", pos, true)
     end
-    local leaf = parts[#parts]
+    local leaf = ssub(key, pos)
     if cur[leaf] ~= nil and type(cur[leaf]) ~= "table" then
         cur[leaf] = val
         return true
@@ -339,22 +467,40 @@ local function patchStringsTree(root, key, val)
     return false
 end
 
-local function syncBootStrings()
+local lastPatchedStringsRef = nil
+local lastPatchedRootCount = -1
+
+local function countRootKeys(tbl)
+    local n = 0
+    for _ in pairs(tbl) do
+        n = n + 1
+    end
+    return n
+end
+
+local function syncBootStrings(force)
     local patchedLoc = 0
     for _, locMod in ipairs({ "lib.localization.en", "lib.localization.en_v2" }) do
         local loadedTbl = package and type(package.loaded) == "table" and package.loaded[locMod]
-        if type(loadedTbl) == "table" then
+        if type(loadedTbl) == "table" and not loadedTbl.__vi_trans_applied then
             applyToLocModule(loadedTbl, locMod .. " [late]")
+            loadedTbl.__vi_trans_applied = true
             patchedLoc = patchedLoc + 1
         end
     end
 
     local patchedBoot = 0
-    if type(_G.strings) == "table" then
-        for k, v in pairs(VI_MAP) do
-            if patchStringsTree(_G.strings, k, v) then
-                patchedBoot = patchedBoot + 1
+    local gs = _G.strings
+    if type(gs) == "table" then
+        local rootCnt = countRootKeys(gs)
+        if force or gs ~= lastPatchedStringsRef or rootCnt ~= lastPatchedRootCount then
+            for k, v in pairs(VI_MAP) do
+                if patchStringsTree(gs, k, v) then
+                    patchedBoot = patchedBoot + 1
+                end
             end
+            lastPatchedStringsRef = gs
+            lastPatchedRootCount = rootCnt
         end
     end
     return patchedBoot, patchedLoc
@@ -366,13 +512,13 @@ ModAPI.onGameBoot(function()
     ModAPI.onModule("lib.localization.en", applyToLocModule)
     ModAPI.onModule("lib.localization.en_v2", applyToLocModule)
 
-    local patchedBoot = syncBootStrings()
+    local patchedBoot = syncBootStrings(true)
     if timer and type(timer.performWithDelay) == "function" then
         timer.performWithDelay(50, function()
-            syncBootStrings()
+            syncBootStrings(false)
         end)
         timer.performWithDelay(400, function()
-            syncBootStrings()
+            syncBootStrings(false)
         end)
     end
     ModAPI.log(string.format("%s: boot ready (%d runtime strings synced, total dict=%d)", MOD_ID, patchedBoot, VI_COUNT))

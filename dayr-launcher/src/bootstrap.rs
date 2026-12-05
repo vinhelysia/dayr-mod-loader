@@ -59,6 +59,20 @@ struct ModIndexEntry {
     entry: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     has_json: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dependencies: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strict_dependencies: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_payload: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entry_exists: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_fresh: Option<bool>,
 }
 
 pub fn render_config_lua(info: &GameVersionInfo) -> String {
@@ -454,6 +468,7 @@ local ModAPI = {
     _classHooks = {},
     _classWrappers = {},
     _classBridgeInstalled = false,
+    _classWrappersDirty = false,
     _customStats = {},
     _statValues = {},
     _sandboxStatValues = {},
@@ -475,6 +490,8 @@ local ModAPI = {
     _lastSyncHost = nil,
     _lastSyncPort = 47891,
     _assetMap = {},
+    _assetSource = {},
+    _loadingSource = nil,
     _assetResolveCache = {},
     _assetOverlayInstalled = false,
     highRamMode = false,
@@ -508,25 +525,38 @@ local ModAPI = {
     _sandboxUiRegistered = false,
 }
 
+local function openOrRotateModLog(path)
+    local rf = io.open(path, "rb")
+    if rf then
+        local sz = rf:seek("end")
+        rf:close()
+        if type(sz) == "number" and sz > 262144 then
+            local prev = path .. ".prev"
+            pcall(os.remove, prev)
+            pcall(os.rename, path, prev)
+        end
+    end
+    local f = io.open(path, "a")
+    if f then
+        f:close()
+        return true
+    end
+    return false
+end
+
 local function resolveModLogPath()
     if ModAPI._logPath ~= nil then
         return ModAPI._logPath ~= false and ModAPI._logPath or nil
     end
-    local f = io.open("dayr_modloader.log", "a")
-    if f then
-        f:close()
+    if openOrRotateModLog("dayr_modloader.log") then
         ModAPI._logPath = "dayr_modloader.log"
         return ModAPI._logPath
     end
     if system and system.pathForFile and system.DocumentsDirectory then
         local p = system.pathForFile("dayr_modloader.log", system.DocumentsDirectory)
-        if p then
-            local df = io.open(p, "a")
-            if df then
-                df:close()
-                ModAPI._logPath = p
-                return p
-            end
+        if p and openOrRotateModLog(p) then
+            ModAPI._logPath = p
+            return p
         end
     end
     ModAPI._logPath = false
@@ -816,16 +846,10 @@ do
                 end
             end
         else
-            local keys = {}
-            for k, _ in pairs(mapOrPairs) do
+            for k, v in pairs(mapOrPairs) do
                 if type(k) == "string" then
-                    keys[#keys + 1] = k
+                    out[#out + 1] = { k, tostring(v or "") }
                 end
-            end
-            table.sort(keys)
-            for i = 1, #keys do
-                local k = keys[i]
-                out[#out + 1] = { k, tostring(mapOrPairs[k] or "") }
             end
         end
         return out
@@ -961,17 +985,17 @@ do
             batch = {}
             ModAPI._lastLocBatch[target] = batch
             registerRawHook(target, function(tbl)
-                applyLocalizationTable(tbl, batch)
-                if type(_G.strings) == "table" then
-                    applyPairsToGlobalStrings(batch)
+                for c = 1, #batch do
+                    local chunk = batch[c]
+                    applyLocalizationTable(tbl, chunk)
+                    if type(_G.strings) == "table" then
+                        applyPairsToGlobalStrings(chunk)
+                    end
                 end
                 return tbl
             end)
         end
-        local offset = #batch
-        for i = 1, #pairsList do
-            batch[offset + i] = pairsList[i]
-        end
+        batch[#batch + 1] = pairsList
     end
 
     local function addNormalizedStrings(code, pairsList)
@@ -1239,31 +1263,41 @@ local function installSharedAssetOverlay()
         end
         local cache = ModAPI._assetResolveCache
         local cached = cache[virtualPath]
-        if cached == false then
-            return nil, nil, nil
-        elseif cached ~= nil then
+        if cached ~= nil then
+            if cached == false then
+                return nil, nil, nil
+            end
             return cached[1], cached[2], cached[3]
         end
-        local norm = normalizeVirtualPath(virtualPath)
-        local rel = norm and ModAPI._assetMap[norm]
+        local norm = virtualPath
+        local rel = ModAPI._assetMap[norm]
         if not rel then
-            cache[virtualPath] = false
-            return nil, nil, nil
-        end
-        local d1 = system.DocumentsDirectory
-        if d1 ~= nil then
-            local full = origPathForFile(rel, d1)
-            if isReadableFile(full) then
-                cache[virtualPath] = { rel, d1, full }
-                return rel, d1, full
+            if string.find(virtualPath, "\\", 1, true) or string.byte(virtualPath, 1) == 47 then
+                norm = normalizeVirtualPath(virtualPath)
+                rel = norm and ModAPI._assetMap[norm]
+            end
+            if not rel then
+                return nil, nil, nil
             end
         end
+        local d1 = system.DocumentsDirectory
         local d2 = system.ResourceDirectory
-        if d2 ~= nil then
-            local full = origPathForFile(rel, d2)
+        local firstDir, secondDir = d1, d2
+        if ModAPI._assetSource[norm] == "bundled" then
+            firstDir, secondDir = d2, d1
+        end
+        if firstDir ~= nil then
+            local full = origPathForFile(rel, firstDir)
             if isReadableFile(full) then
-                cache[virtualPath] = { rel, d2, full }
-                return rel, d2, full
+                cache[virtualPath] = { rel, firstDir, full }
+                return rel, firstDir, full
+            end
+        end
+        if secondDir ~= nil then
+            local full = origPathForFile(rel, secondDir)
+            if isReadableFile(full) then
+                cache[virtualPath] = { rel, secondDir, full }
+                return rel, secondDir, full
             end
         end
         cache[virtualPath] = false
@@ -1422,9 +1456,12 @@ function ModAPI.registerAsset(virtualPath, relPath)
     if not norm or not rel then
         return
     end
+    ModAPI._assetSource[norm] = ModAPI._loadingSource
     if ModAPI._assetMap[norm] ~= rel then
         ModAPI._assetMap[norm] = rel
-        ModAPI._assetResolveCache = {}
+        if next(ModAPI._assetResolveCache) ~= nil then
+            ModAPI._assetResolveCache = {}
+        end
     end
     installSharedAssetOverlay()
 end
@@ -1632,6 +1669,9 @@ do
 
     local function normModName(name)
         if type(name) ~= "string" then return nil end
+        if not string.find(name, "/", 1, true) then
+            return name
+        end
         return (string.gsub(name, "/", "."))
     end
 
@@ -1891,6 +1931,7 @@ do
     end
 
     function ModAPI._refreshAllClassWrappers()
+        ModAPI._classWrappersDirty = false
         for classId, _ in pairs(ModAPI._classWrappers) do
             local inst = ModAPI._classes[classId]
             if inst ~= nil then
@@ -1977,6 +2018,8 @@ do
         local existing = ModAPI._classes[classId]
         if type(existing) == "table" then
             applyClassWrappersToInstance(classId, existing)
+        elseif next(ModAPI._classes) ~= nil then
+            ModAPI._classWrappersDirty = true
         end
         return true
     end
@@ -2653,7 +2696,9 @@ function ModAPI._applyHooks(modName, res)
             end
         end
     end
-    ModAPI._refreshAllClassWrappers()
+    if ModAPI._classWrappersDirty then
+        ModAPI._refreshAllClassWrappers()
+    end
     return current
 end
 
@@ -2756,6 +2801,26 @@ function ModAPI._fireGameBoot()
         collectgarbage("setstepmul", 260)
     end
     pcall(ModAPI._sendDiagReport, "boot")
+end
+
+local function hasDeclarativePayload(data)
+    if type(data) ~= "table" then
+        return false
+    end
+    return data.items ~= nil
+        or data.armor ~= nil
+        or data.ammo ~= nil
+        or data.transport ~= nil
+        or data.battle_weapons ~= nil
+        or data.recipes ~= nil
+        or data.events ~= nil
+        or data.code_puzzles ~= nil
+        or data.collections ~= nil
+        or data.sounds ~= nil
+        or data.strings_en ~= nil
+        or data.strings ~= nil
+        or data.append ~= nil
+        or data.patch_by_id ~= nil
 end
 
 function ModAPI._applyJsonPayload(data, label)
@@ -3050,8 +3115,72 @@ function ModAPI._syncFromAndroidManager(opts)
         return ""
     end
 
+    local function resolveTargetModsDir()
+        local targetModsDir = opts.docsModsDir
+        if not targetModsDir and system and system.pathForFile and system.DocumentsDirectory then
+            local docsRoot = system.pathForFile(nil, system.DocumentsDirectory) or system.pathForFile("", system.DocumentsDirectory)
+            if docsRoot then
+                targetModsDir = trimTrailingSlash(docsRoot) .. "/mods"
+            end
+        end
+        return trimTrailingSlash(targetModsDir)
+    end
+
+    local syncTargetModsDir = resolveTargetModsDir()
+    local syncMetaPath = isSafeModsSubdir(syncTargetModsDir) and (syncTargetModsDir .. "/.dayr_sync_meta.json") or nil
+    local prevMeta = {}
+    local prevManifestHash = nil
+    if syncMetaPath then
+        local mf = io.open(syncMetaPath, "rb")
+        if mf then
+            local mraw = mf:read("*a")
+            mf:close()
+            if type(mraw) == "string" and mraw ~= "" then
+                local okM, decM = pcall(json.decode, mraw)
+                if okM and type(decM) == "table" then
+                    if type(decM.files) == "table" then
+                        prevMeta = decM.files
+                    end
+                    if type(decM.manifest_hash) == "string" and decM.manifest_hash ~= "" then
+                        prevManifestHash = decM.manifest_hash
+                    end
+                end
+            end
+        end
+    end
+
+    local fastSaveActionHint = nil
+    local stateCode, stateBody = httpRequest("GET", "/sync_state", nil, timeout)
+    if stateCode == 200 and type(stateBody) == "string" then
+        local okSt, st = pcall(json.decode, stateBody)
+        if okSt and type(st) == "table" and st.schema == 2 then
+            if type(st.high_ram_mode) == "boolean" then
+                ModAPI.highRamMode = st.high_ram_mode
+                ModAPI._syncedHighRamMode = st.high_ram_mode
+            end
+            if type(st.save_action) == "string" then
+                fastSaveActionHint = st.save_action
+            end
+            if fastSaveActionHint == "none"
+               and prevManifestHash ~= nil
+               and type(st.manifest_hash) == "string"
+               and st.manifest_hash == prevManifestHash
+               and isSafeModsSubdir(syncTargetModsDir)
+               and lfs then
+                local idxAttr = lfs.attributes(syncTargetModsDir .. "/mod_index.json")
+                if idxAttr and idxAttr.mode == "file" then
+                    pcall(httpRequest, "GET", "/ack", nil, 0.5)
+                    ModAPI._syncedFromManager = true
+                    writeModLog("synced Android mods (fetched=0, reused=all, mode=fast-hash)")
+                    return true
+                end
+            end
+        end
+    end
+
     local didSaveAction = false
-    local saveCode, saveBody = httpRequest("GET", "/save/action", nil, timeout)
+    if fastSaveActionHint ~= "none" then
+        local saveCode, saveBody = httpRequest("GET", "/save/action", nil, timeout)
     if saveCode == 200 and type(saveBody) == "string" then
         local okAct, act = pcall(json.decode, saveBody)
         local docsRoot = resolveDocsRoot()
@@ -3165,6 +3294,7 @@ function ModAPI._syncFromAndroidManager(opts)
             end
         end
     end
+    end
 
     local code, body = httpRequest("GET", "/manifest.json", nil, timeout)
     if code ~= 200 or type(body) ~= "string" then
@@ -3181,36 +3311,14 @@ function ModAPI._syncFromAndroidManager(opts)
         ModAPI._syncedHighRamMode = manifest.high_ram_mode
     end
 
-    local targetModsDir = opts.docsModsDir
-    if not targetModsDir and system and system.pathForFile and system.DocumentsDirectory then
-        local docsRoot = system.pathForFile(nil, system.DocumentsDirectory) or system.pathForFile("", system.DocumentsDirectory)
-        if docsRoot then
-            targetModsDir = trimTrailingSlash(docsRoot) .. "/mods"
-        end
-    end
-    targetModsDir = trimTrailingSlash(targetModsDir)
+    local targetModsDir = syncTargetModsDir
     if not isSafeModsSubdir(targetModsDir) then
         writeModLog("sync aborted: unsafe target mods dir `" .. tostring(targetModsDir) .. "`")
         return didSaveAction
     end
 
     ensureDirTree(targetModsDir, lfs)
-
-    local syncMetaPath = targetModsDir .. "/.dayr_sync_meta.json"
-    local prevMeta = {}
-    do
-        local mf = io.open(syncMetaPath, "rb")
-        if mf then
-            local mraw = mf:read("*a")
-            mf:close()
-            if type(mraw) == "string" and mraw ~= "" then
-                local okM, decM = pcall(json.decode, mraw)
-                if okM and type(decM) == "table" and type(decM.files) == "table" then
-                    prevMeta = decM.files
-                end
-            end
-        end
-    end
+    syncMetaPath = syncMetaPath or (targetModsDir .. "/.dayr_sync_meta.json")
 
     local keepRel = { [".dayr_sync_meta.json"] = true }
     local keepTopDirs = {}
@@ -3261,10 +3369,12 @@ function ModAPI._syncFromAndroidManager(opts)
         end
     end
 
+    local createdDirs = { [targetModsDir] = true }
     local function writeSyncedFile(entry, rawBytes)
         local parentDir = string.match(entry.destPath, "^(.*)/[^/]+$")
-        if parentDir then
+        if parentDir and not createdDirs[parentDir] then
             ensureDirTree(parentDir, lfs)
+            createdDirs[parentDir] = true
         end
         local outFile, openErr = io.open(entry.destPath, "wb")
         if outFile then
@@ -3281,36 +3391,52 @@ function ModAPI._syncFromAndroidManager(opts)
 
     local usedBundle = false
     if #needList >= 2 then
-        local reqLines = {}
-        for i = 1, #needList do
-            reqLines[i] = needList[i].rel
-        end
-        local bCode, bBody = httpRequest("POST", "/bundle", table.concat(reqLines, "\n"), 15.0)
-        if bCode == 200 and type(bBody) == "string" and #bBody >= 4 then
-            usedBundle = true
-            local pos = 1
-            local bodyLen = #bBody
-            while pos <= bodyLen do
-                if string.sub(bBody, pos, pos + 3) == "END\n" then
+        local idx = 1
+        while idx <= #needList do
+            local reqLines = {}
+            local batchBytes = 0
+            local startIdx = idx
+            while idx <= #needList do
+                local ent = needList[idx]
+                local sz = tonumber(ent.expSize) or 0
+                if #reqLines > 0 and (#reqLines >= 48 or (batchBytes + sz) > 6291456) then
                     break
                 end
-                local _, hEnd, rLenS, dLenS = string.find(bBody, "^FILE (%d+) (%d+)\n", pos)
-                if not hEnd then
-                    break
+                reqLines[#reqLines + 1] = ent.rel
+                batchBytes = batchBytes + sz
+                idx = idx + 1
+            end
+            if #reqLines < 2 then
+                idx = startIdx + 1
+                break
+            end
+            local bCode, bBody = httpRequest("POST", "/bundle", table.concat(reqLines, "\n"), 15.0)
+            if bCode == 200 and type(bBody) == "string" and #bBody >= 4 then
+                usedBundle = true
+                local pos = 1
+                local bodyLen = #bBody
+                while pos <= bodyLen do
+                    if string.sub(bBody, pos, pos + 3) == "END\n" then
+                        break
+                    end
+                    local _, hEnd, rLenS, dLenS = string.find(bBody, "^FILE (%d+) (%d+)\n", pos)
+                    if not hEnd then
+                        break
+                    end
+                    local rLen = tonumber(rLenS) or 0
+                    local dLen = tonumber(dLenS) or 0
+                    local dataEnd = hEnd + rLen + dLen
+                    if dataEnd > bodyLen then
+                        break
+                    end
+                    local rel = string.sub(bBody, hEnd + 1, hEnd + rLen)
+                    local rawData = string.sub(bBody, hEnd + rLen + 1, dataEnd)
+                    local entry = needByRel[rel]
+                    if entry and not entry.fetched then
+                        writeSyncedFile(entry, rawData)
+                    end
+                    pos = dataEnd + 1
                 end
-                local rLen = tonumber(rLenS) or 0
-                local dLen = tonumber(dLenS) or 0
-                local dataEnd = hEnd + rLen + dLen
-                if dataEnd > bodyLen then
-                    break
-                end
-                local rel = string.sub(bBody, hEnd + 1, hEnd + rLen)
-                local rawData = string.sub(bBody, hEnd + rLen + 1, dataEnd)
-                local entry = needByRel[rel]
-                if entry and not entry.fetched then
-                    writeSyncedFile(entry, rawData)
-                end
-                pos = dataEnd + 1
             end
         end
     end
@@ -3367,7 +3493,11 @@ function ModAPI._syncFromAndroidManager(opts)
         pruneStale(targetModsDir, "")
     end
 
-    local okEncMeta, metaJson = pcall(json.encode, { schema = 1, files = newMeta })
+    local okEncMeta, metaJson = pcall(json.encode, {
+        schema = 2,
+        manifest_hash = type(manifest.manifest_hash) == "string" and manifest.manifest_hash or nil,
+        files = newMeta,
+    })
     if okEncMeta and type(metaJson) == "string" then
         local mf = io.open(syncMetaPath, "wb")
         if mf then
@@ -3468,6 +3598,7 @@ do
     end
 
     function ModAPI._discoverAndLoad(opts)
+        local tStart = (system and type(system.getTimer) == "function" and system.getTimer()) or (os.clock() * 1000)
         opts = opts or {}
         if type(opts.highRamMode) == "boolean" then
             ModAPI.highRamMode = opts.highRamMode
@@ -3492,28 +3623,58 @@ do
             if kind == "folder" and not id:match("^[%w_%-]+$") then return end
             if kind == "json" and (id == "mod_index.json" or not id:match("^[^/\\:]+%.json$")) then return end
             local prefix = root .. "/" .. id
-            local metaPath = kind == "folder" and (prefix .. "/mod.json") or prefix
-            local raw = readFileBytes(metaPath, base)
-            local decoded = decode(raw, metaPath)
-            if kind == "json" and not decoded then return end
-            local meta = decoded or { name = id }
-            local script, explicit, entryName
-            if kind == "folder" then
-                local declared = type(meta.entry) == "string" and meta.entry or nil
-                local indexed = indexEntry and indexEntry.entry
-                local name = (type(indexed) == "string" and indexed) or declared or "init.lua"
+            local meta, decoded = nil, nil
+            local script, explicit, entryName = nil, false, nil
+            local cacheFresh = false
+            if kind == "folder" and type(indexEntry) == "table" and indexEntry.has_payload == false then
+                local indexed = indexEntry.entry
+                local name = (type(indexed) == "string" and indexed ~= "") and indexed or "init.lua"
                 entryName = name
-                explicit = declared ~= nil or name ~= "init.lua"
+                explicit = name ~= "init.lua"
                 if name:find("..", 1, true) or name:sub(1, 1) == "/" or not name:match("^[%w_%-%./]+%.lua$") then
                     writeModLog("invalid Lua entry for `" .. id .. "`: " .. name)
                     return
                 end
                 script = prefix .. "/" .. name
-                if not raw and not readFileBytes(script, base) and meta.enabled ~= false then return end
+                cacheFresh = (indexEntry.cache_fresh == true)
+                meta = {
+                    id = id,
+                    name = type(indexEntry.name) == "string" and indexEntry.name or id,
+                    version = type(indexEntry.version) == "string" and indexEntry.version or nil,
+                    entry = entryName,
+                    dependencies = indexEntry.dependencies,
+                    strict_dependencies = indexEntry.strict_dependencies,
+                }
+                if not cacheFresh and indexEntry.entry_exists ~= true then
+                    local rawMetaFallback = readFileBytes(prefix .. "/mod.json", base)
+                    if not rawMetaFallback and not readFileBytes(script, base) then
+                        return
+                    end
+                end
+            else
+                local metaPath = kind == "folder" and (prefix .. "/mod.json") or prefix
+                local raw = readFileBytes(metaPath, base)
+                decoded = decode(raw, metaPath)
+                if kind == "json" and not decoded then return end
+                meta = decoded or { name = id }
+                if kind == "folder" then
+                    local declared = type(meta.entry) == "string" and meta.entry or nil
+                    local indexed = indexEntry and indexEntry.entry
+                    local name = (type(indexed) == "string" and indexed) or declared or "init.lua"
+                    entryName = name
+                    explicit = declared ~= nil or name ~= "init.lua"
+                    if name:find("..", 1, true) or name:sub(1, 1) == "/" or not name:match("^[%w_%-%./]+%.lua$") then
+                        writeModLog("invalid Lua entry for `" .. id .. "`: " .. name)
+                        return
+                    end
+                    script = prefix .. "/" .. name
+                    cacheFresh = (type(indexEntry) == "table" and indexEntry.cache_fresh == true)
+                    if not raw and not readFileBytes(script, base) and meta.enabled ~= false then return end
+                end
             end
             meta.id = id
             local candidate = { id = id, meta = meta, payload = decoded, label = kind == "folder" and (id .. "/mod.json") or id,
-                prefix = kind == "folder" and prefix or nil, entryName = entryName,
+                prefix = kind == "folder" and prefix or nil, entryName = entryName, cacheFresh = cacheFresh,
                 script = script, explicit = explicit, base = base, source = source, dependencies = normalizeDependencies(kind == "folder" and meta.dependencies) }
             candidates[id] = candidate
             order[#order + 1] = candidate
@@ -3535,13 +3696,24 @@ do
                         elseif item.kind == "json" then collect(item.file, "json", root, base, source) end
                     end
                 end
+                if source == "documents" and ModAPI._syncedFromManager == true then
+                    return
+                end
             end
             if not okLfs or not lfs or not diskRoot then return end
             local ok, iter, dirObj = pcall(lfs.dir, diskRoot)
             if not ok or not iter then return end
             local entries = {}
             for entry in iter, dirObj do
-                if entry:sub(1, 1) ~= "." and entry:sub(-9) ~= ".disabled" then entries[#entries + 1] = entry end
+                if entry:sub(1, 1) ~= "."
+                   and entry:sub(-9) ~= ".disabled"
+                   and entry ~= "mod_index.json"
+                   and entry ~= "catalog.json"
+                   and entry ~= "README.md"
+                   and not candidates[entry]
+                   and not ModAPI.modMeta[entry] then
+                    entries[#entries + 1] = entry
+                end
             end
             table.sort(entries)
             for _, entry in ipairs(entries) do
@@ -3600,11 +3772,19 @@ do
                 return
             end
 
-            if mod.payload then ModAPI._applyJsonPayload(mod.payload, mod.label) end
+            ModAPI._loadingSource = mod.source
+            if hasDeclarativePayload(mod.payload) then ModAPI._applyJsonPayload(mod.payload, mod.label) end
             pendingFrameworks = {}
             if mod.script then
                 local scriptCode, scriptPath, usedBytecode = nil, nil, false
-                if mod.prefix and mod.entryName then
+                if mod.prefix and mod.entryName and mod.cacheFresh then
+                    local luBytes, luPath = readFileBytes(mod.prefix .. "/.dayr_cache.lu", mod.base)
+                    if luBytes and string.sub(luBytes, 1, 5) == "\27LuaQ" then
+                        scriptCode, scriptPath, usedBytecode = luBytes, luPath or mod.script, true
+                        ModAPI._bytecodeCacheHits = (ModAPI._bytecodeCacheHits or 0) + 1
+                    end
+                end
+                if not scriptCode and mod.prefix and mod.entryName then
                     local metaRaw = readFileBytes(mod.prefix .. "/.dayr_cache.meta", mod.base)
                     if type(metaRaw) == "string" and metaRaw ~= "" then
                         metaRaw = string.gsub(metaRaw, "%s+$", "")
@@ -3644,6 +3824,7 @@ do
                         end
                     end
                     if not ok then
+                        ModAPI._loadingSource = nil
                         pendingFrameworks = nil
                         mod.state = "failed"
                         writeModLog("error running `" .. mod.id .. "`: " .. tostring(err), true)
@@ -3674,6 +3855,7 @@ do
                     writeModLog("loaded Lua mod `" .. tostring(mod.meta.name or mod.id) .. "` (" .. mod.id .. ")" .. (usedBytecode and " [luac-cached]" or ""))
                 end
             end
+            ModAPI._loadingSource = nil
             for id, entry in pairs(pendingFrameworks) do ModAPI._frameworks[id] = entry end
             pendingFrameworks = nil
             mod.state = "loaded"
@@ -3684,6 +3866,9 @@ do
 
         ModAPI._installV4Bridges()
         for _, mod in ipairs(order) do visit(mod) end
+        local tEnd = (system and type(system.getTimer) == "function" and system.getTimer()) or (os.clock() * 1000)
+        local elapsedMs = math.max(0, tEnd - tStart)
+        writeModLog(string.format("ready: loaded %d mod(s) in %.1f ms (bytecode_hits=%d)", #ModAPI.loadedMods, elapsedMs, ModAPI._bytecodeCacheHits or 0))
         ModAPI._flushLogs()
         pcall(ModAPI._sendDiagReport, "discover", opts)
     end
@@ -5151,11 +5336,24 @@ package.preload["plugin.openssl"] = function()
     return chunk()
 end
 
-local modLoaderPath = system.pathForFile("modloader.lua", system.ResourceDirectory)
-if not modLoaderPath then
-    error("modloader.lua not found in ResourceDirectory")
+local ModAPI = nil
+local modLoaderLuPath = system.pathForFile("modloader.lu", system.ResourceDirectory)
+if modLoaderLuPath then
+    local chunk = loadfile(modLoaderLuPath)
+    if chunk then
+        local okMl, mlRes = pcall(chunk)
+        if okMl and type(mlRes) == "table" then
+            ModAPI = mlRes
+        end
+    end
 end
-local ModAPI = assert(loadfile(modLoaderPath))()
+if not ModAPI then
+    local modLoaderPath = system.pathForFile("modloader.lua", system.ResourceDirectory)
+    if not modLoaderPath then
+        error("modloader.lua not found in ResourceDirectory")
+    end
+    ModAPI = assert(loadfile(modLoaderPath))()
+end
 ModAPI._discoverAndLoad()
 if ModAPI.highRamMode and carFile then
     if carFile:seek("set", 0) then
@@ -5322,7 +5520,8 @@ end
 
 _G.__dayr_car_loader_active = true
 table.insert(package.loaders, 2, function(modName)
-    local norm = string.gsub(tostring(modName), "/", ".")
+    local nameStr = tostring(modName)
+    local norm = string.find(nameStr, "/", 1, true) and string.gsub(nameStr, "/", ".") or nameStr
     local entryName = norm .. ".lu"
     local hasOverride = (ModAPI._overrideModules and ModAPI._overrideModules[norm] ~= nil)
     local hasVirtual = (ModAPI._virtualModules and ModAPI._virtualModules[norm] ~= nil)
@@ -5611,7 +5810,7 @@ _G.require = function(modName)
     if package.loaded[key] ~= nil then
         return package.loaded[key]
     end
-    local norm = string.gsub(key, "/", ".")
+    local norm = string.find(key, "/", 1, true) and string.gsub(key, "/", ".") or key
     if (ModAPI._overrideModules and ModAPI._overrideModules[norm] ~= nil)
         or (ModAPI._virtualModules and ModAPI._virtualModules[norm] ~= nil) then
         local res = ModAPI._loadOverrideOrVirtual(norm, function()
@@ -5934,6 +6133,184 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
     out
 }
 
+struct FastModIndexScan {
+    id: String,
+    entry_name: String,
+    kind: ModKind,
+    entry_script: String,
+    has_json: bool,
+    name: Option<String>,
+    version: Option<String>,
+    dependencies: Option<serde_json::Value>,
+    strict_dependencies: Option<bool>,
+    has_payload: bool,
+    entry_exists: bool,
+    cache_fresh: bool,
+}
+
+const DECLARATIVE_PAYLOAD_KEYS: &[&str] = &[
+    "items",
+    "armor",
+    "ammo",
+    "transport",
+    "battle_weapons",
+    "recipes",
+    "events",
+    "code_puzzles",
+    "collections",
+    "sounds",
+    "strings_en",
+    "strings",
+    "append",
+    "patch_by_id",
+];
+
+fn has_valid_lua51_header(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let mut hdr = [0u8; 12];
+    f.read_exact(&mut hdr).is_ok() && hdr == crate::lua51::LUA51_HEADER_SIZE_T_4
+}
+
+fn mod_cache_stamp(script_path: &Path, entry_script: &str) -> Option<String> {
+    let meta = fs::metadata(script_path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let size = meta.len();
+    let mtime_secs = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(format!("v1:{entry_script}:{size}:{mtime_secs}"))
+}
+
+fn is_mod_bytecode_cache_fresh(mod_dir: &Path, stamp: &str) -> bool {
+    let Ok(existing_stamp) = fs::read_to_string(mod_dir.join(".dayr_cache.meta")) else {
+        return false;
+    };
+    existing_stamp.trim() == stamp && has_valid_lua51_header(&mod_dir.join(".dayr_cache.lu"))
+}
+
+fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
+    if let Ok(existing) = fs::read(path) {
+        if existing == bytes {
+            return Ok(false);
+        }
+    }
+    fs::write(path, bytes)?;
+    Ok(true)
+}
+
+fn scan_enabled_mods_fast(mods_dir: &Path) -> Vec<FastModIndexScan> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(mods_dir) else {
+        return out;
+    };
+
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if fname.starts_with('.') || fname.ends_with(".disabled") {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            let meta_path = p.join("mod.json");
+            let has_json = meta_path.is_file();
+            let mut id = fname.to_string();
+            let mut entry_script = "init.lua".to_string();
+            let mut name: Option<String> = None;
+            let mut version: Option<String> = None;
+            let mut dependencies: Option<serde_json::Value> = None;
+            let mut strict_dependencies: Option<bool> = None;
+            let mut has_payload = false;
+
+            if has_json {
+                if let Ok(raw) = fs::read_to_string(&meta_path) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if let Some(s) = val.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                            id = s.to_string();
+                        }
+                        if let Some(s) = val.get("entry").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                            entry_script = s.to_string();
+                        }
+                        name = val.get("name").and_then(|v| v.as_str()).map(str::to_string);
+                        version = val.get("version").and_then(|v| v.as_str()).map(str::to_string);
+                        dependencies = val.get("dependencies").filter(|v| !v.is_null()).cloned();
+                        strict_dependencies = val.get("strict_dependencies").and_then(|v| v.as_bool());
+                        if let Some(obj) = val.as_object() {
+                            has_payload = DECLARATIVE_PAYLOAD_KEYS.iter().any(|k| obj.contains_key(*k));
+                        }
+                    } else {
+                        has_payload = true;
+                    }
+                } else {
+                    has_payload = true;
+                }
+            }
+            let script_path = p.join(&entry_script);
+            let stamp = if is_safe_mod_rel_path(&entry_script) {
+                mod_cache_stamp(&script_path, &entry_script)
+            } else {
+                None
+            };
+            let entry_exists = stamp.is_some() || script_path.is_file();
+            if has_json || entry_exists {
+                let cache_fresh = stamp
+                    .as_deref()
+                    .map(|s| is_mod_bytecode_cache_fresh(&p, s))
+                    .unwrap_or(false);
+                out.push(FastModIndexScan {
+                    id,
+                    entry_name: fname.to_string(),
+                    kind: ModKind::FolderLua,
+                    entry_script,
+                    has_json,
+                    name,
+                    version,
+                    dependencies,
+                    strict_dependencies,
+                    has_payload,
+                    entry_exists,
+                    cache_fresh,
+                });
+            }
+        } else if ft.is_file()
+            && fname != "mod_index.json"
+            && fname != "catalog.json"
+            && fname.ends_with(".json")
+        {
+            let id = fname.strip_suffix(".json").unwrap_or(fname).to_string();
+            out.push(FastModIndexScan {
+                id,
+                entry_name: fname.to_string(),
+                kind: ModKind::FlatJson,
+                entry_script: fname.to_string(),
+                has_json: true,
+                name: None,
+                version: None,
+                dependencies: None,
+                strict_dependencies: None,
+                has_payload: true,
+                entry_exists: true,
+                cache_fresh: false,
+            });
+        }
+    }
+
+    out.sort_by(|a, b| a.entry_name.cmp(&b.entry_name));
+    out
+}
+
 pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
     let existing_high_ram = fs::read_to_string(mods_dir.join("mod_index.json"))
         .ok()
@@ -5944,30 +6321,40 @@ pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
 
 pub fn write_mod_index_with_opts(mods_dir: &Path, high_ram_mode: Option<bool>) -> Result<usize> {
     fs::create_dir_all(mods_dir)?;
-    let mods = discover_mods(mods_dir);
-    let mut indexed = Vec::new();
-    for m in &mods {
-        if !m.enabled {
-            continue;
-        }
+    let mods = scan_enabled_mods_fast(mods_dir);
+    let mut indexed = Vec::with_capacity(mods.len());
+    for m in mods {
         match m.kind {
             ModKind::FolderLua => {
-                let has_json = mods_dir.join(&m.entry_name).join("mod.json").is_file();
                 indexed.push(ModIndexEntry {
-                    id: m.id.clone(),
+                    id: m.entry_name,
                     kind: "folder".to_string(),
                     file: None,
-                    entry: Some(m.entry_script.clone()),
-                    has_json: Some(has_json),
+                    entry: Some(m.entry_script),
+                    has_json: Some(m.has_json),
+                    name: m.name,
+                    version: m.version,
+                    dependencies: m.dependencies,
+                    strict_dependencies: m.strict_dependencies,
+                    has_payload: Some(m.has_payload),
+                    entry_exists: Some(m.entry_exists),
+                    cache_fresh: Some(m.cache_fresh),
                 });
             }
             ModKind::FlatJson => {
                 indexed.push(ModIndexEntry {
-                    id: m.id.clone(),
+                    id: m.id,
                     kind: "json".to_string(),
-                    file: Some(m.entry_name.clone()),
+                    file: Some(m.entry_name),
                     entry: None,
                     has_json: None,
+                    name: None,
+                    version: None,
+                    dependencies: None,
+                    strict_dependencies: None,
+                    has_payload: None,
+                    entry_exists: None,
+                    cache_fresh: None,
                 });
             }
         }
@@ -5978,16 +6365,14 @@ pub fn write_mod_index_with_opts(mods_dir: &Path, high_ram_mode: Option<bool>) -
         high_ram_mode,
         mods: indexed,
     };
-    fs::write(
-        mods_dir.join("mod_index.json"),
-        serde_json::to_vec_pretty(&payload)?,
-    )?;
+    let bytes = serde_json::to_vec_pretty(&payload)?;
+    write_if_changed(&mods_dir.join("mod_index.json"), &bytes)?;
     Ok(count)
 }
 
 /// Precompile enabled folder mods' entry Lua scripts to stripped 32-bit Solar2D Lua 5.1 bytecode
 /// (`.dayr_cache.lu` + `.dayr_cache.meta` keyed by entry name, byte size, and mtime seconds).
-/// Skips mods whose `.dayr_cache.meta` already matches disk metadata.
+/// Skips mods whose `.dayr_cache.meta` and 12-byte `.dayr_cache.lu` header match, and compiles uncached mods in parallel.
 pub fn precompile_mods_bytecode(mods_dir: &Path, luac_override: Option<&Path>) -> usize {
     if !mods_dir.is_dir() {
         return 0;
@@ -6005,65 +6390,71 @@ pub fn precompile_mods_bytecode(mods_dir: &Path, luac_override: Option<&Path>) -
         return 0;
     };
 
-    let mods = discover_mods(mods_dir);
+    let mods = scan_enabled_mods_fast(mods_dir);
     let mut compiled_or_verified = 0usize;
+    struct PendingCompile {
+        id: String,
+        mod_dir: PathBuf,
+        script_path: PathBuf,
+        stamp: String,
+    }
+    let mut pending = Vec::new();
 
     for m in mods {
-        if !m.enabled || m.kind != ModKind::FolderLua {
+        if m.kind != ModKind::FolderLua || !is_safe_mod_rel_path(&m.entry_script) {
             continue;
         }
-        if !is_safe_mod_rel_path(&m.entry_script) {
+        if m.cache_fresh {
+            compiled_or_verified += 1;
             continue;
         }
         let mod_dir = mods_dir.join(&m.entry_name);
         let script_path = mod_dir.join(&m.entry_script);
-        let Ok(meta) = fs::metadata(&script_path) else {
+        let Some(stamp) = mod_cache_stamp(&script_path, &m.entry_script) else {
             continue;
         };
-        if !meta.is_file() {
-            continue;
-        }
-        let size = meta.len();
-        let mtime_secs = match meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        {
-            Some(d) => d.as_secs(),
-            None => continue,
-        };
-        let stamp = format!("v1:{}:{size}:{mtime_secs}", m.entry_script);
-        let cache_meta_path = mod_dir.join(".dayr_cache.meta");
-        let cache_lu_path = mod_dir.join(".dayr_cache.lu");
+        pending.push(PendingCompile {
+            id: m.id,
+            mod_dir,
+            script_path,
+            stamp,
+        });
+    }
 
-        if let Ok(existing_stamp) = fs::read_to_string(&cache_meta_path) {
-            if existing_stamp.trim() == stamp {
-                if let Ok(existing_lu) = fs::read(&cache_lu_path) {
-                    if existing_lu.starts_with(&crate::lua51::LUA51_HEADER_SIZE_T_4) {
-                        compiled_or_verified += 1;
+    if !pending.is_empty() {
+        let workers = pending.len().min(8);
+        let next_idx = std::sync::atomic::AtomicUsize::new(0);
+        let ok_count = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(job) = pending.get(i) else {
+                        break;
+                    };
+                    let Ok(mut raw_src) = fs::read(&job.script_path) else {
                         continue;
+                    };
+                    if raw_src.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                        raw_src.drain(0..3);
                     }
-                }
+                    let Ok(src_str) = String::from_utf8(raw_src) else {
+                        continue;
+                    };
+                    let tag = format!("modcache_{}", sanitize_mod_id(&job.id));
+                    if let Ok(lu_bytes) = crate::android::compile_lua51(&luac_bin, &src_str, &tag) {
+                        let cache_lu_path = job.mod_dir.join(".dayr_cache.lu");
+                        let cache_meta_path = job.mod_dir.join(".dayr_cache.meta");
+                        if fs::write(&cache_lu_path, &lu_bytes).is_ok()
+                            && fs::write(&cache_meta_path, job.stamp.as_bytes()).is_ok()
+                        {
+                            ok_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                });
             }
-        }
-
-        let Ok(mut raw_src) = fs::read(&script_path) else {
-            continue;
-        };
-        if raw_src.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            raw_src.drain(0..3);
-        }
-        let Ok(src_str) = String::from_utf8(raw_src) else {
-            continue;
-        };
-        let tag = format!("modcache_{}", sanitize_mod_id(&m.id));
-        if let Ok(lu_bytes) = crate::android::compile_lua51(&luac_bin, &src_str, &tag) {
-            if fs::write(&cache_lu_path, &lu_bytes).is_ok()
-                && fs::write(&cache_meta_path, stamp.as_bytes()).is_ok()
-            {
-                compiled_or_verified += 1;
-            }
-        }
+        });
+        compiled_or_verified += ok_count.load(std::sync::atomic::Ordering::Relaxed);
     }
 
     compiled_or_verified
@@ -6075,12 +6466,24 @@ pub fn refresh_runtime_scripts(resource_dir: &Path) -> Result<()> {
     }
     fs::create_dir_all(resource_dir)
         .with_context(|| format!("failed to create {}", resource_dir.display()))?;
-    fs::write(resource_dir.join("main.lua"), MAIN_LUA)?;
-    fs::write(
-        resource_dir.join("plugin_openssl_compat.lua"),
-        PLUGIN_OPENSSL_COMPAT_LUA,
+    write_if_changed(&resource_dir.join("main.lua"), MAIN_LUA.as_bytes())?;
+    write_if_changed(
+        &resource_dir.join("plugin_openssl_compat.lua"),
+        PLUGIN_OPENSSL_COMPAT_LUA.as_bytes(),
     )?;
-    fs::write(resource_dir.join("modloader.lua"), MODLOADER_LUA)?;
+    let ml_changed = write_if_changed(&resource_dir.join("modloader.lua"), MODLOADER_LUA.as_bytes())?;
+    let ml_lu_path = resource_dir.join("modloader.lu");
+    let solar2d_hint = resource_dir
+        .parent()
+        .and_then(|rt| rt.parent())
+        .map(|ws| ws.join("solar2d-runtime"));
+    if let Some(luac_bin) = crate::android::find_luac(solar2d_hint.as_deref()) {
+        if ml_changed || !has_valid_lua51_header(&ml_lu_path) {
+            if let Ok(lu_bytes) = crate::android::compile_lua51(&luac_bin, MODLOADER_LUA, "pc_modloader") {
+                let _ = write_if_changed(&ml_lu_path, &lu_bytes);
+            }
+        }
+    }
     let mods_dir = resource_dir.join("mods");
     if mods_dir.is_dir() {
         let _ = precompile_mods_bytecode(&mods_dir, None);
@@ -6506,6 +6909,55 @@ mod tests {
         let meta2 = fs::read_to_string(mod_dir.join(".dayr_cache.meta")).unwrap();
         assert_ne!(meta1, meta2);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_mod_index_emits_enriched_fields_and_parallel_precompile_runs_cleanly() {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let luac = workspace_root
+            .join("solar2d-runtime")
+            .join("Corona Labs")
+            .join("Corona")
+            .join("Native")
+            .join("Corona")
+            .join("win")
+            .join("bin")
+            .join("luac.exe");
+        let dir = std::env::temp_dir().join(format!("dayr_idx_opt_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for i in 1..=4 {
+            let mdir = dir.join(format!("mod_{i}"));
+            fs::create_dir_all(&mdir).unwrap();
+            fs::write(
+                mdir.join("mod.json"),
+                format!(r#"{{"id":"mod_{i}","name":"Mod {i}","version":"1.2.{i}"}}"#),
+            )
+            .unwrap();
+            fs::write(
+                mdir.join("init.lua"),
+                format!("local ModAPI = ...\nreturn {i}\n"),
+            )
+            .unwrap();
+        }
+        if luac.is_file() {
+            let compiled = precompile_mods_bytecode(&dir, Some(&luac));
+            assert_eq!(compiled, 4);
+        }
+        let cnt = write_mod_index_with_opts(&dir, Some(true)).unwrap();
+        assert_eq!(cnt, 4);
+        let idx: ModIndexFile =
+            serde_json::from_slice(&fs::read(dir.join("mod_index.json")).unwrap()).unwrap();
+        assert_eq!(idx.schema, 2);
+        assert_eq!(idx.high_ram_mode, Some(true));
+        assert_eq!(idx.mods.len(), 4);
+        for e in &idx.mods {
+            assert_eq!(e.has_payload, Some(false));
+            assert_eq!(e.entry_exists, Some(true));
+            if luac.is_file() {
+                assert_eq!(e.cache_fresh, Some(true));
+            }
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

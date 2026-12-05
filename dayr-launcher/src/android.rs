@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
@@ -87,10 +88,13 @@ fn find_file_recursive(dir: &Path, filename: &str, depth: usize) -> Option<PathB
     None
 }
 
+static NEXT_LUAC_TMP_ID: AtomicUsize = AtomicUsize::new(1);
+
 pub fn compile_lua51(luac: &Path, source: &str, tag: &str) -> Result<Vec<u8>> {
     let stamp = std::process::id();
-    let tmp_in = env::temp_dir().join(format!("dayr_{tag}_{stamp}.lua"));
-    let tmp_out = env::temp_dir().join(format!("dayr_{tag}_{stamp}.lu"));
+    let seq = NEXT_LUAC_TMP_ID.fetch_add(1, Ordering::Relaxed);
+    let tmp_in = env::temp_dir().join(format!("dayr_{tag}_{stamp}_{seq}.lua"));
+    let tmp_out = env::temp_dir().join(format!("dayr_{tag}_{stamp}_{seq}.lu"));
 
     fs::write(&tmp_in, source.as_bytes())
         .with_context(|| format!("failed to write temp Lua file {}", tmp_in.display()))?;

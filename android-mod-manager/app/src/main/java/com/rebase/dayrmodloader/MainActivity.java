@@ -2647,7 +2647,8 @@ public final class MainActivity extends Activity {
     private void showModPreview(ModEntry mod) {
         ScrollView sv = new ScrollView(this);
         TextView tv = new TextView(this);
-        tv.setText(mod.preview.isEmpty() ? "(empty)" : mod.preview);
+        String preview = (mod.preview != null && !mod.preview.isEmpty()) ? mod.preview : modStore.readModPreview(mod);
+        tv.setText(preview.isEmpty() ? "(empty)" : preview);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tv.setPadding(dp(14), dp(10), dp(14), dp(10));

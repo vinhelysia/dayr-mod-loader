@@ -14,11 +14,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -125,11 +127,9 @@ public final class ModStore {
                 String explicitIcon = null;
                 File jsonFile = new File(child, "mod.json");
                 boolean hasJson = jsonFile.isFile();
-                StringBuilder preview = new StringBuilder();
 
                 if (hasJson) {
                     String raw = readTextFile(jsonFile);
-                    preview.append(raw);
                     try {
                         JSONObject obj = new JSONObject(raw);
                         if (obj.has("name")) name = obj.optString("name", name);
@@ -145,12 +145,6 @@ public final class ModStore {
                     }
                 }
                 File scriptFile = new File(child, entryScript);
-                if (scriptFile.isFile()) {
-                    if (preview.length() > 0) {
-                        preview.append("\n\n--- ").append(entryScript).append(" ---\n");
-                    }
-                    preview.append(readTextFile(scriptFile));
-                }
                 if (hasJson || scriptFile.isFile()) {
                     String iconPath = resolveLocalIconPath(child, explicitIcon);
                     out.add(new ModEntry(
@@ -164,12 +158,11 @@ public final class ModStore {
                             !disabled.contains(id),
                             fname,
                             hasJson,
-                            preview.toString(),
+                            "",
                             iconPath
                     ));
                 }
             } else if (child.isFile() && fname.endsWith(".json")) {
-                String id = fname.substring(0, fname.length() - 5);
                 out.add(new ModEntry(
                         fname,
                         fname,
@@ -181,12 +174,36 @@ public final class ModStore {
                         !disabled.contains(fname),
                         fname,
                         true,
-                        readTextFile(child),
+                        "",
                         null
                 ));
             }
         }
         return out;
+    }
+
+    public String readModPreview(ModEntry mod) {
+        if (mod == null) {
+            return "";
+        }
+        if (mod.kind == ModEntry.Kind.FLAT_JSON) {
+            File jsonFile = new File(modsRoot, mod.storageName);
+            return jsonFile.isFile() ? readTextFile(jsonFile) : "";
+        }
+        File modDir = new File(modsRoot, mod.storageName);
+        StringBuilder preview = new StringBuilder();
+        File jsonFile = new File(modDir, "mod.json");
+        if (jsonFile.isFile()) {
+            preview.append(readTextFile(jsonFile));
+        }
+        File scriptFile = new File(modDir, mod.entryScript);
+        if (scriptFile.isFile()) {
+            if (preview.length() > 0) {
+                preview.append("\n\n--- ").append(mod.entryScript).append(" ---\n");
+            }
+            preview.append(readTextFile(scriptFile));
+        }
+        return preview.toString();
     }
 
     public void setEnabled(String modId, boolean enabled) {
@@ -397,16 +414,37 @@ public final class ModStore {
         return null;
     }
 
+    private static final String[] DECLARATIVE_PAYLOAD_KEYS = new String[]{
+            "items", "armor", "ammo", "transport", "battle_weapons", "recipes",
+            "events", "code_puzzles", "collections", "sounds",
+            "strings_en", "strings", "append", "patch_by_id"
+    };
+
+    public static final class SyncSnapshot {
+        public final String manifestJson;
+        public final String manifestHash;
+        public final boolean highRamMode;
+
+        public SyncSnapshot(String manifestJson, String manifestHash, boolean highRamMode) {
+            this.manifestJson = manifestJson;
+            this.manifestHash = manifestHash;
+            this.highRamMode = highRamMode;
+        }
+    }
+
     public String writeIndexAndBuildManifestJson() throws IOException {
+        return buildSyncSnapshot().manifestJson;
+    }
+
+    public SyncSnapshot buildSyncSnapshot() throws IOException {
         try {
             List<ModEntry> all = listMods();
             JSONArray modsArray = new JSONArray();
             JSONArray filesArray = new JSONArray();
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
 
-            JSONObject idxFileItem = new JSONObject();
-            idxFileItem.put("path", "mod_index.json");
-            idxFileItem.put("url", "/file/mod_index.json");
-            filesArray.put(idxFileItem);
+            boolean highRam = Strings.getHighRamModeOption(context);
+            md.update((highRam ? "hr1\n" : "hr0\n").getBytes(StandardCharsets.UTF_8));
 
             for (ModEntry m : all) {
                 if (!m.enabled) {
@@ -418,10 +456,38 @@ public final class ModStore {
                     item.put("kind", "folder");
                     item.put("entry", m.entryScript);
                     item.put("has_json", m.hasJson);
-                    modsArray.put(item);
+                    item.put("name", m.name);
+                    item.put("version", m.version);
 
                     File modDir = new File(modsRoot, m.storageName);
-                    collectRelativeFiles(modDir, m.id, filesArray);
+                    boolean entryExists = new File(modDir, m.entryScript).isFile();
+                    item.put("entry_exists", entryExists);
+
+                    boolean hasPayload = false;
+                    File jsonFile = new File(modDir, "mod.json");
+                    if (jsonFile.isFile()) {
+                        try {
+                            JSONObject metaObj = new JSONObject(readTextFile(jsonFile));
+                            if (metaObj.has("dependencies") && !metaObj.isNull("dependencies")) {
+                                item.put("dependencies", metaObj.get("dependencies"));
+                            }
+                            if (metaObj.has("strict_dependencies")) {
+                                item.put("strict_dependencies", metaObj.optBoolean("strict_dependencies", false));
+                            }
+                            for (String pk : DECLARATIVE_PAYLOAD_KEYS) {
+                                if (metaObj.has(pk) && !metaObj.isNull(pk)) {
+                                    hasPayload = true;
+                                    break;
+                                }
+                            }
+                        } catch (Exception ignored) {
+                            hasPayload = true;
+                        }
+                    }
+                    item.put("has_payload", hasPayload);
+                    modsArray.put(item);
+
+                    collectRelativeFiles(modDir, m.id, filesArray, md);
                 } else {
                     item.put("kind", "json");
                     item.put("file", m.storageName);
@@ -432,30 +498,63 @@ public final class ModStore {
                     fItem.put("path", m.storageName);
                     fItem.put("url", "/file/" + m.storageName);
                     if (jsonFile.isFile()) {
-                        fItem.put("size", jsonFile.length());
-                        fItem.put("mtime", jsonFile.lastModified());
+                        long sz = jsonFile.length();
+                        long mt = jsonFile.lastModified();
+                        fItem.put("size", sz);
+                        fItem.put("mtime", mt);
+                        md.update((m.storageName + ":" + sz + ":" + mt + "\n").getBytes(StandardCharsets.UTF_8));
                     }
                     filesArray.put(fItem);
                 }
             }
 
-            boolean highRam = Strings.getHighRamModeOption(context);
-
             JSONObject indexObj = new JSONObject();
             indexObj.put("schema", 2);
             indexObj.put("high_ram_mode", highRam);
             indexObj.put("mods", modsArray);
-            byte[] indexBytes = indexObj.toString(2).replace("\\/", "/").getBytes(StandardCharsets.UTF_8);
-            try (FileOutputStream fos = new FileOutputStream(new File(modsRoot, "mod_index.json"))) {
-                fos.write(indexBytes);
+            byte[] indexBytes = indexObj.toString().replace("\\/", "/").getBytes(StandardCharsets.UTF_8);
+            File idxFile = new File(modsRoot, "mod_index.json");
+            byte[] existingIdx = null;
+            if (idxFile.isFile() && idxFile.length() == indexBytes.length) {
+                try (FileInputStream fis = new FileInputStream(idxFile)) {
+                    existingIdx = readAllBytes(fis);
+                } catch (IOException ignored) {
+                }
             }
+            if (!Arrays.equals(existingIdx, indexBytes)) {
+                try (FileOutputStream fos = new FileOutputStream(idxFile)) {
+                    fos.write(indexBytes);
+                }
+            }
+            md.update(indexBytes);
+
+            JSONObject idxFileItem = new JSONObject();
+            idxFileItem.put("path", "mod_index.json");
+            idxFileItem.put("url", "/file/mod_index.json");
+            idxFileItem.put("size", idxFile.length());
+            idxFileItem.put("mtime", idxFile.lastModified());
+
+            JSONArray allFiles = new JSONArray();
+            allFiles.put(idxFileItem);
+            for (int i = 0; i < filesArray.length(); i++) {
+                allFiles.put(filesArray.get(i));
+            }
+
+            byte[] digest = md.digest();
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format(Locale.US, "%02x", b & 0xFF));
+            }
+            String manifestHash = hex.toString();
 
             JSONObject manifest = new JSONObject();
             manifest.put("schema", 2);
             manifest.put("high_ram_mode", highRam);
+            manifest.put("manifest_hash", manifestHash);
             manifest.put("mods", modsArray);
-            manifest.put("files", filesArray);
-            return manifest.toString(2).replace("\\/", "/");
+            manifest.put("files", allFiles);
+            String manifestJson = manifest.toString().replace("\\/", "/");
+            return new SyncSnapshot(manifestJson, manifestHash, highRam);
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
@@ -463,7 +562,7 @@ public final class ModStore {
         }
     }
 
-    private void collectRelativeFiles(File dir, String relPrefix, JSONArray filesArray) throws Exception {
+    private void collectRelativeFiles(File dir, String relPrefix, JSONArray filesArray, MessageDigest md) throws Exception {
         File[] list = dir.listFiles();
         if (list == null) {
             return;
@@ -475,14 +574,17 @@ public final class ModStore {
             }
             String rel = relPrefix + "/" + f.getName();
             if (f.isDirectory()) {
-                collectRelativeFiles(f, rel, filesArray);
+                collectRelativeFiles(f, rel, filesArray, md);
             } else if (f.isFile()) {
+                long sz = f.length();
+                long mt = f.lastModified();
                 JSONObject obj = new JSONObject();
                 obj.put("path", rel);
                 obj.put("url", "/file/" + rel);
-                obj.put("size", f.length());
-                obj.put("mtime", f.lastModified());
+                obj.put("size", sz);
+                obj.put("mtime", mt);
                 filesArray.put(obj);
+                md.update((rel + ":" + sz + ":" + mt + "\n").getBytes(StandardCharsets.UTF_8));
             }
         }
     }

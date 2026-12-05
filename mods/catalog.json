@@ -813,16 +813,16 @@
     {
       "id": "battle_fx_overhaul",
       "name": "Tactical Battle VFX Overhaul",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "Overhauls Day R combat firing & projectile VFX across vanilla and modded arsenals: eliminates orange muzzle fireballs & shooter glow on suppressed weapons in favor of directional grey-charcoal baffle smoke + subsonic non-tracer slugs, upgrades 3-prong/birdcage flash-hider firearms, and replaces NATO/vanilla 40x46mm grenade launcher rockets with a top-down Escape from Tarkov 3D M406 warhead lobbed with directional thumper propellant smoke.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 805674,
+      "total_bytes": 805848,
       "zip_path": "mod_packages/battle_fx_overhaul.zip",
-      "zip_size": 785228,
-      "zip_sha256": "07e789f469aeb7470d251967569b9c8c36f948eee6e4d393e556b65a6b27c583",
+      "zip_size": 785265,
+      "zip_sha256": "53a5c02c8e2437296481dd227d678cdca8cd94ba2e048e13350083304cd45b57",
       "files": [
         {
           "path": "README.md",
@@ -862,7 +862,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/battle_fx_overhaul/init.lua",
-          "size": 26652
+          "size": 26826
         },
         {
           "path": "mod.json",
@@ -1942,16 +1942,16 @@
     {
       "id": "ru_civilian_arsenal",
       "name": "Russian Civilian & Custom Arsenal",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 Tarkov-rendered calibers with real Escape from Tarkov gunshot audio and 1-tap dual-ammo switching.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 1452583,
+      "total_bytes": 1452702,
       "zip_path": "mod_packages/ru_civilian_arsenal.zip",
-      "zip_size": 1387868,
-      "zip_sha256": "a3fdada4d1a96e4cb0cf1ce427cc4d484836069ce3618d6fbd3a33c9c5b34af6",
+      "zip_size": 1387896,
+      "zip_sha256": "dd42f27a103d6225064897ecce00cb47e04f7e86c28cd3c00aaffd2b8f1383a4",
       "files": [
         {
           "path": "README.md",
@@ -2171,7 +2171,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ru_civilian_arsenal/init.lua",
-          "size": 89249
+          "size": 89368
         },
         {
           "path": "mod.json",
@@ -2298,16 +2298,16 @@
     {
       "id": "vietnamese_translation",
       "name": "Vietnamese Translation (Tiếng Việt 100%)",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": "VinhElysia",
       "description": "100% complete clean-room Vietnamese translation for Day R Survival (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2891853,
+      "total_bytes": 2896215,
       "zip_path": "mod_packages/vietnamese_translation.zip",
-      "zip_size": 805970,
-      "zip_sha256": "c830b2401b708f8ea6531c4ab6e24213e96b078d4b765b0404bb301065aabded",
+      "zip_size": 806872,
+      "zip_sha256": "b787d9d8d470b2bb9538aff6bd79c122ac75fa3b46e1405d7e18d23f0e27b8eb",
       "files": [
         {
           "path": "README.md",
@@ -2317,7 +2317,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/vietnamese_translation/init.lua",
-          "size": 12605
+          "size": 16967
         },
         {
           "path": "mod.json",
