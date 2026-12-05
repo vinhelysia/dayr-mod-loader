@@ -10,16 +10,16 @@ Dự án hỗ trợ gói cài đặt game gốc phiên bản `1.920.1.2+` do b�
 
 > **Miễn phí 100% & Mở cho Cộng đồng (Geiger Modding · Phi thương mại):** Sản phẩm này cùng toàn bộ mod chính thức của VinhElysia được phát hành **hoàn toàn miễn phí** tại [github.com/vinhelysia/geiger-mod-loader](https://github.com/vinhelysia/geiger-mod-loader) và **nghiêm cấm mua bán**. **Nếu bạn phải trả tiền để mua, bạn đã bị lừa đảo.**
 
-### Nguồn tải gói game gốc miễn phí (`com.gm_shaber.dayr`, `1.920.1.2+`)
-- **Uptodown (Khuyên dùng — tải trực tiếp `.xapk`, không cần VPN, có kho bản cũ):** [day-r.en.uptodown.com/android](https://day-r.en.uptodown.com/android) ([kho phiên bản](https://day-r.en.uptodown.com/android/versions))
-- **APKPure (`.xapk` bản miễn phí):** [apkpure.com (`com.gm_shaber.dayr`)](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)
-- **Google Play Store (Vùng US / Quốc tế):** [play.google.com (`com.gm_shaber.dayr`)](https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US)
+### Nguồn tải gói game gốc miễn phí (`1.920.1.2+`)
+- **Uptodown (Khuyên dùng — tải trực tiếp `.xapk`, không cần VPN, có kho bản cũ):** [Tải `.xapk` miễn phí (Uptodown)](https://day-r.en.uptodown.com/android) ([kho phiên bản](https://day-r.en.uptodown.com/android/versions))
+- **APKPure (`.xapk` bản miễn phí):** [Tải `.xapk` miễn phí (APKPure)](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)
+- **Google Play Store (Vùng US / Quốc tế):** [Bản miễn phí chính thức (Google Play)](https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US)
 
 > Cần bản hướng dẫn chia sẵn cho Discord? Xem [Windows](HUONG-DAN-WINDOWS.vi.md) và [Android](HUONG-DAN-ANDROID.vi.md).
 
 ## Cài đặt trên Windows (Geiger Launcher)
 
-1. Tải [`DayR-Launcher.exe` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Đặt tệp vào thư mục mà bạn có quyền ghi.
+1. Tải [`Geiger-Launcher.exe` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Đặt tệp vào thư mục mà bạn có quyền ghi.
 2. Mở **Geiger Launcher**. Trong tab **CHƠI NGAY**, bấm **Chọn file .xapk / .apk** hoặc kéo thả gói game vào cửa sổ launcher.
 3. Bấm **CÀI & CHƠI**. Launcher tự tải Solar2D nếu cần, chuẩn bị `pc-runtime` và mở game. Những lần sau chỉ cần mở **Geiger Launcher** và bấm **CHƠI NGAY**.
 
@@ -29,7 +29,7 @@ Bấm **EN | VI** trên thanh tiêu đề để đổi ngôn ngữ. Trên macOS 
 
 Yêu cầu Android 8.0 trở lên. Giữ nguyên ứng dụng Play Store nếu đã cài — **Geiger Offline** chạy song song như một ứng dụng độc lập.
 
-1. Tải và cài [`DayRModManager.apk` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), rồi mở **Geiger Mod Loader**.
+1. Tải và cài [`GeigerModManager.apk` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), rồi mở **Geiger Mod Loader**.
 2. Mở phần thiết lập cài đặt trên tab **CHƠI NGAY**. Nếu đã cài game từ Google Play, bấm **Tạo nhanh từ game đang cài**; hoặc bấm **Chọn file .xapk / .apk...** từ máy.
 3. Khi build xong, bấm **CÀI ĐẶT / CẬP NHẬT GEIGER OFFLINE** (nếu Android hỏi quyền, bật **Cho phép từ nguồn này** cho **Geiger Mod Loader**).
 4. Bấm **CHƠI GEIGER OFFLINE**. Lặp lại mỗi khi bạn bật/tắt hoặc cập nhật mod.
@@ -47,7 +47,7 @@ Trên Windows, nút **Mở thư mục Mod** mở `pc-runtime/Resources/mods/`. N
 
 ## Sao lưu hoặc chuyển bản lưu ngoại tuyến
 
-Thoát game trước khi nhập/nạp save; hệ thống tự sao lưu bản hiện tại trước khi ghi đè. Save PC nằm ở `%APPDATA%\DayR\Documents`.
+Thoát game trước khi nhập/nạp save; hệ thống tự sao lưu bản hiện tại trước khi ghi đè qua mục **Geiger Launcher -> LƯU GAME**.
 
 ### Từ Windows sang Android
 
@@ -71,10 +71,10 @@ Thoát game trước khi nhập/nạp save; hệ thống tự sao lưu bản hi�
 Để biên dịch launcher và CLI cho Windows, cài Rust và Cargo rồi chạy lệnh sau từ thư mục gốc của kho mã nguồn:
 
 ```powershell
-cargo build --locked --release --manifest-path dayr-launcher/Cargo.toml
+cargo build --locked --release --manifest-path geiger-launcher/Cargo.toml
 ```
 
-Hai tệp `DayR-Launcher.exe` và `dayr-cli.exe` nằm trong `dayr-launcher/target/release/`. Chạy `dayr-cli --help` để xem các lệnh có sẵn.
+Hai tệp `Geiger-Launcher.exe` và `geiger-cli.exe` nằm trong `geiger-launcher/target/release/`. Chạy `geiger-cli --help` để xem các lệnh có sẵn.
 
 Để tạo bản Android của trình quản lý mod dùng thử trên máy, cài JDK 17 và Android SDK Platform 34. Đặt `JAVA_HOME` trỏ đến thư mục JDK và `ANDROID_HOME` trỏ đến thư mục SDK, rồi chạy Gradle wrapper từ thư mục gốc của kho mã nguồn:
 

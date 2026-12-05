@@ -1,7 +1,7 @@
 {
   "id": "relics_of_the_road",
   "name": "Relics of the Road",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Seven site-specific keepsakes: three classic wasteland relics and four custom-illustrated recon relics with Camp Collection entries. Does not edit vanilla loot entries or global search bonuses.",
@@ -9,7 +9,7 @@
   "entry": "init.lua",
   "dependencies": [
     {
-      "id": "dayr_loot_ui_framework",
+      "id": "geiger_loot_ui_framework",
       "min_version": "1.0.0"
     }
   ]

@@ -1,0 +1,35 @@
+[package]
+name = "geiger-launcher"
+version = "1.7.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/vinhelysia/geiger-mod-loader"
+description = "Geiger Mod Loader — Cross-platform PC launcher, CAR patcher, and ModLoader v4.0 (Windows, Linux, macOS)"
+
+[lib]
+name = "geiger_launcher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "geiger-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "Geiger-Launcher"
+path = "src/gui.rs"
+
+[dependencies]
+anyhow = "1"
+cab = "0.6"
+clap = { version = "4", features = ["derive"] }
+eframe = "0.31"
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+msi = "0.8"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }

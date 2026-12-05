@@ -235,15 +235,15 @@ public final class SaveStore {
             }
         }
         if (valid.isEmpty()) {
-            throw new IOException("No valid Day R save files to archive");
+            throw new IOException("No valid save files to archive");
         }
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
         String cleanPrefix = prefix.replaceAll("[^A-Za-z0-9_\\-]", "_");
-        String zipName = "dayr_" + cleanPrefix + "_" + stamp + ".zip";
+        String zipName = "geiger_" + cleanPrefix + "_" + stamp + ".zip";
         File outFile = safeSnapshotFile(zipName);
         int suffix = 1;
         while (outFile.exists()) {
-            zipName = "dayr_" + cleanPrefix + "_" + stamp + "_" + suffix + ".zip";
+            zipName = "geiger_" + cleanPrefix + "_" + stamp + "_" + suffix + ".zip";
             outFile = safeSnapshotFile(zipName);
             suffix++;
         }
@@ -313,7 +313,7 @@ public final class SaveStore {
         }
 
         if (extracted.isEmpty()) {
-            throw new IOException("No valid Day R save files found in zip (expected data_*.txt, profile.txt, config.cfg, or setting.lua)");
+            throw new IOException("No valid save files found in zip (expected data_*.txt, profile.txt, config.cfg, or setting.lua)");
         }
 
         String baseLabel = displayName != null

@@ -1,10 +1,10 @@
 # Smart Navigator (`smart_navigator`)
 
-Cross-platform navigation QoL mod for **Day R Survival `1.920.1.2+`** on **Windows PC** and **Android (`Day R Offline`)**.
+Cross-platform navigation QoL mod for **`1.920.1.2+`** on **Windows PC** and **Android (`Geiger Offline`)**.
 
 ## Features
 
-- **Automatic Shortest-Detour Pathfinding**: Whenever straight-line travel is blocked by terrain, computes the shortest passable route across the nearest bridge, causeway, or shoreline using Day R's `512x512` macro-tile biome grids and dynamic city/coast overrides.
+- **Automatic Shortest-Detour Pathfinding**: Whenever straight-line travel is blocked by terrain, computes the shortest passable route across the nearest bridge, causeway, or shoreline using `512x512` macro-tile biome grids and dynamic city/coast overrides.
 - **Supports Every Vehicle Type & Season**:
   - **Land vehicles & walking** (cars, motorcycles, bicycles, trucks, BelAZ): detours around open water in non-winter and drives straight across frozen lakes/rivers in winter.
   - **Watercraft** (raft, motor raft, motorboat, ferry): routes along rivers, coastlines, and swamps around land bends and solid road dams.

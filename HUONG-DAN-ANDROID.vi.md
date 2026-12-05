@@ -17,8 +17,8 @@ Bản Geiger Offline chạy song song với app Play Store chính thức.
 
 **Tải về (chỉ tải từ GitHub chính thức):**
 https://github.com/vinhelysia/geiger-mod-loader/releases
-- `DayRModManager.apk` -> Geiger Mod Loader (Android)
-- `DayR-Launcher.exe` -> Geiger Launcher (Windows)
+- `GeigerModManager.apk` -> Geiger Mod Loader (Android)
+- `Geiger-Launcher.exe` -> Geiger Launcher (Windows)
 
 **Bộ này có gì?**
 - Forge Core v4.0: mod `.zip`/`.json`, phụ thuộc phiên bản, Kho Mod trực tuyến, Cập nhật tất cả 1 chạm.
@@ -36,7 +36,7 @@ https://github.com/vinhelysia/geiger-mod-loader/releases
 **Yêu cầu:** Android 8.0+, vài GB trống, cho phép cài app ngoài store, không cần root.
 
 **1. Cài Mod Manager**
-- Tải `DayRModManager.apk` từ Releases.
+- Tải `GeigerModManager.apk` từ Releases.
 - Mở file -> nếu bị chặn: Cài đặt -> Cho phép từ nguồn này -> quay lại -> Cài đặt.
 - Play Protect có thể cảnh báo app ngoài store; chỉ tiếp tục nếu tải từ GitHub chính thức.
 - Mở app Geiger Mod Loader; bấm EN | VI trên thanh tiêu đề để đổi tiếng Việt.
@@ -45,7 +45,7 @@ https://github.com/vinhelysia/geiger-mod-loader/releases
 - Mở phần thiết lập cài đặt trên tab CHƠI NGAY.
 - Máy đã có game gốc từ Play Store -> bấm Tạo nhanh từ game đang cài.
 - Không đọc được app đã cài -> bấm Hoặc chọn file .xapk / .apk... rồi chọn file game (hoặc bấm **Tải gói game miễn phí** để mở link Uptodown / APKPure / Google Play US).
-- Bản Geiger Offline có package riêng `com.gm_shaber.dayr.offline`, chạy song song, không cần gỡ app Play Store.
+- Bản Geiger Offline có package độc lập riêng, chạy song song, không cần gỡ app Play Store.
 
 **3. Cài bản Geiger Offline**
 - Bấm CÀI ĐẶT / CẬP NHẬT GEIGER OFFLINE.
@@ -66,7 +66,7 @@ https://github.com/vinhelysia/geiger-mod-loader/releases
 ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một thư mục cấp đầu.
 
 **Các bước**
-1. Vuốt đóng Day R Offline khỏi Recents.
+1. Vuốt đóng Geiger Offline khỏi Recents.
 2. Tab MOD -> NHẬP MOD (.ZIP/.JSON) -> chọn file.
 3. Bật/tắt từng mod.
 4. ĐỒNG BỘ & CHƠI -> xác nhận cảnh báo.
@@ -89,10 +89,10 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 
 **Vị trí save**
 - Android lưu trong kho của Mod Manager (tab LƯU GAME).
-- Save PC nằm ở `%APPDATA%\DayR\Documents`.
+- Save PC được quản lý trực tiếp trong **Geiger Launcher -> LƯU GAME**.
 
 **Android -> Windows**
-1. Android: tab LƯU GAME -> LẤY SAVE TỪ DAY R -> Mở & Trích xuất.
+1. Android: tab LƯU GAME -> Sao lưu hiện tại -> Mở & Trích xuất.
 2. Quay lại app -> XUẤT .ZIP -> chép ZIP sang PC.
 3. Windows: tab TRÒ CHƠI -> Nhập Save (.zip) -> CHƠI NGAY.
 
@@ -114,7 +114,7 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 **Cập nhật bản Offline**
 1. Xuất save ZIP.
 2. Tab CÀI BẢN OFFLINE -> tạo lại từ gói game mới.
-3. Bấm CÀI / CẬP NHẬT DAY R OFFLINE APK.
+3. Bấm CÀI ĐẶT / CẬP NHẬT GEIGER OFFLINE.
 4. Giữ nguyên dữ liệu Mod Loader để dùng lại khóa ký.
 
 **Cập nhật Mod Manager**
@@ -123,7 +123,7 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 **Xử lý sự cố**
 - Không đọc được game đã cài -> TẠO TỪ FILE .XAPK / .APK...
 - Cài APK bị chặn -> bật Cho phép từ nguồn này.
-- Chỉ có bản Premium (Pairip) -> 1-chạm không chạy: bật Mở khóa Premium (Basic + Extra), dùng file `.xapk/.apk` bản miễn phí (`com.gm_shaber.dayr`) để build Geiger Offline; giữ bản Premium gốc.
+- Chỉ có bản Premium (Pairip) -> 1-chạm không chạy: bật Mở khóa Premium (Basic + Extra), dùng file `.xapk/.apk` bản miễn phí để build Geiger Offline; giữ bản Premium gốc.
 - Mod không hiện -> XEM LOG, tắt game hẳn rồi sync lại.
 - Hết dung lượng -> giải phóng vài GB rồi build lại.
 
@@ -136,7 +136,7 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 - UI ghi "ModLoader V2" nhưng giới thiệu v3.2? Nhãn UI cũ; engine thực tế là v3.2 (theo README/code).
 
 **Checklist**
-- [ ] Đã cài đúng DayRModManager.apk (Geiger Mod Loader)
+- [ ] Đã cài đúng GeigerModManager.apk (Geiger Mod Loader)
 - [ ] Đã tạo bản Geiger Offline
 - [ ] Đã cài / cập nhật APK Offline
 - [ ] Đã bật đúng mod

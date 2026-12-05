@@ -1,6 +1,6 @@
 # NATO & US Firearms Arsenal (`nato_us_arsenal` v3.2.0)
 
-Cross-platform **ModLoader v2/v3/v4** arsenal expansion for **Day R Survival (`1.920.1.2+`)** on Windows PC and Android (`Day R Offline`). Adds **22 NATO and US firearms & launchers**, **9 Escape-from-Tarkov-referenced calibers** with reloadable spent casings/hulls, **23 authentic Escape from Tarkov firing/explosion/reload audio tracks**, **dual-ammo 12G Slug / Buckshot switching** on both shotguns, and a **tactical in-battle Bipod stance system** for `.50 BMG` anti-materiel rifles.
+Cross-platform **ModLoader v2/v3/v4** arsenal expansion for **`1.920.1.2+`** on Windows PC and Android (`Geiger Offline`). Adds **22 NATO and US firearms & launchers**, **9 Escape-from-Tarkov-referenced calibers** with reloadable spent casings/hulls, **23 authentic Escape from Tarkov firing/explosion/reload audio tracks**, **dual-ammo 12G Slug / Buckshot switching** on both shotguns, and a **tactical in-battle Bipod stance system** for `.50 BMG` anti-materiel rifles.
 
 Shares `ammo_50_bmg_m21`, `shell_50_bmg_m21`, `ammo_50_bmg_m21_reload`, and the live `_G.__dayr50CalBipod` stance controller seamlessly and idempotently with `ak50_m21`.
 
@@ -19,5 +19,5 @@ Shares `ammo_50_bmg_m21`, `shell_50_bmg_m21`, `ammo_50_bmg_m21_reload`, and the 
 
 ## How to Install
 
-- **Windows PC (`DayR-Launcher.exe`)**: Open **Mods** -> click **`Import Mod (.zip / .json)`** (or browse online catalog) -> select [`nato_us_arsenal.zip`](../nato_us_arsenal.zip) -> click **Play**.
-- **Android (`DayRModManager.apk`)**: Open **MODS** -> tap **`IMPORT MOD (.ZIP/.JSON)`** -> select **`nato_us_arsenal.zip`** -> tap **`SYNC & LAUNCH DAY R`**.
+- **Windows PC (`Geiger-Launcher.exe`)**: Open **Mods** -> click **`Import Mod (.zip / .json)`** (or browse online catalog) -> select [`nato_us_arsenal.zip`](../nato_us_arsenal.zip) -> click **Play**.
+- **Android (`GeigerModManager.apk`)**: Open **MODS** -> tap **`+ Add Mod (.zip)`** -> select **`nato_us_arsenal.zip`** -> tap **`PLAY GEIGER OFFLINE`**.

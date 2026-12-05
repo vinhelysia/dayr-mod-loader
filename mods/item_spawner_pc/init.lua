@@ -1,5 +1,5 @@
 -- Offline Item Spawner (PC) v1.1.0
--- Authentic vanilla leather-parchment Quartermaster Supply menu for Day R Survival 1.920.1.2+ on PC (offline saves only).
+-- Authentic vanilla leather-parchment Quartermaster Supply menu for 1.920.1.2+ on PC (offline saves only).
 local ModAPI = (...) or _G.ModAPI
 local MOD_ID = "item_spawner_pc"
 
@@ -750,7 +750,7 @@ local function computeLayout(sw, sh, swk, shk)
 end
 
 -- ============================================================================
--- Clean-Room Vanilla Day R Sprite & Font Primitives
+-- Clean-Room Vanilla Sprite & Font Primitives
 -- ============================================================================
 local fontCache = {}
 

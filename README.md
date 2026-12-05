@@ -8,14 +8,14 @@
 
 > **100% Free & Open for the Community (Geiger Modding · Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/geiger-mod-loader](https://github.com/vinhelysia/geiger-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
 
-### Where to get the base free game package (`com.gm_shaber.dayr`, `1.920.1.2+`)
-- **Uptodown (Recommended — direct `.xapk`, no VPN, includes version archive):** [day-r.en.uptodown.com/android](https://day-r.en.uptodown.com/android) ([version history](https://day-r.en.uptodown.com/android/versions))
-- **APKPure (Official free `.xapk` mirror):** [apkpure.com (`com.gm_shaber.dayr`)](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)
-- **Google Play Store (Global/US region):** [play.google.com (`com.gm_shaber.dayr`)](https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US)
+### Where to get the base free game package (`1.920.1.2+`)
+- **Uptodown (Recommended — direct `.xapk`, no VPN, includes version archive):** [Download Free `.xapk` (Uptodown)](https://day-r.en.uptodown.com/android) ([version archive](https://day-r.en.uptodown.com/android/versions))
+- **APKPure (Official free `.xapk` mirror):** [Download Free `.xapk` (APKPure)](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)
+- **Google Play Store (Global/US region):** [Official Free Release (Google Play)](https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US)
 
 ## Install on Windows (Geiger Launcher)
 
-1. Download [`DayR-Launcher.exe` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Put it in a folder you can write to.
+1. Download [`Geiger-Launcher.exe` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Put it in a folder you can write to.
 2. Open **Geiger Launcher**. On **PLAY**, click **Choose .xapk / .apk** or drag your game package into the launcher window.
 3. Click **INSTALL & PLAY**. The launcher downloads Solar2D if needed, prepares `pc-runtime`, and starts the game. For later sessions, open **Geiger Launcher** and click **PLAY**.
 
@@ -25,7 +25,7 @@ Click **EN | VI** in the top bar to switch languages. The one-click setup is for
 
 The Android companion app requires Android 8.0 or later. Keep your official Play Store app installed if you already have it — **Geiger Offline** installs alongside it as a separate app.
 
-1. Download and install [`DayRModManager.apk` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), then open **Geiger Mod Loader**.
+1. Download and install [`GeigerModManager.apk` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), then open **Geiger Mod Loader**.
 2. Open **Setup** (or **PLAY -> Setup**). If the game is already installed from Google Play, tap **Create from Installed Game**. If you have the package file, tap **Or pick .xapk / .apk file...** and select it.
 3. When the build finishes, tap **INSTALL / UPDATE GEIGER OFFLINE**. If Android prompts for permission, enable **Allow from this source** for Geiger Mod Loader, return to it, then tap the install button again.
 4. Open **MY MODS** (or **PLAY**) and tap **PLAY GEIGER OFFLINE**. Repeat whenever you toggle mods.
@@ -59,7 +59,7 @@ Close the game before importing or restoring a save. A restore replaces matching
 2. Return to **SAVES**, tap **Export .zip** on the snapshot, and copy the ZIP to your PC.
 3. In **Geiger Launcher -> SAVES**, click **Import Save (.zip)**, select the archive, then click **PLAY**.
 
-Windows saves are usually stored under `%APPDATA%\DayR\Documents`.
+Windows saves live in the local Windows Documents save folder and are managed automatically via **Geiger Launcher -> SAVES**.
 
 ## Update or troubleshoot
 
@@ -72,10 +72,10 @@ Windows saves are usually stored under `%APPDATA%\DayR\Documents`.
 Build the Windows launcher and CLI from the repository root with Rust and Cargo:
 
 ```powershell
-cargo build --locked --release --manifest-path dayr-launcher/Cargo.toml
+cargo build --locked --release --manifest-path geiger-launcher/Cargo.toml
 ```
 
-Look for `DayR-Launcher.exe` and `dayr-cli.exe` in `dayr-launcher/target/release/`. Run `dayr-cli --help` to see the available commands.
+Look for `Geiger-Launcher.exe` and `geiger-cli.exe` in `geiger-launcher/target/release/`. Run `geiger-cli --help` to see the available commands.
 
 For a local Android mod manager build, install JDK 17 and Android SDK Platform 34. Point `JAVA_HOME` to the JDK and `ANDROID_HOME` to the SDK, then run the Gradle wrapper from the repository root:
 

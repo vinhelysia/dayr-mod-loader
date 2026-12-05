@@ -1,7 +1,7 @@
 -- Russian Civilian & Custom Arsenal v1.0.0
 -- 14 Russian Civilian, IPSC Competition, Hunting & Boutique Custom AR/AK Firearms
 -- 7 Tarkov-Referenced Calibers + Escape from Tarkov Audio + 1-Tap Dual-Ammo Switching
--- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3/v4, Lua 5.1)
+-- Compatible with 1.920.1.2+ on Windows PC & Geiger Offline (ModLoader v2/v3/v4, Lua 5.1)
 -- Coexists seamlessly with nato_us_arsenal via idempotent appendUniqueById on shared calibers.
 local ModAPI = ...
 if not ModAPI then

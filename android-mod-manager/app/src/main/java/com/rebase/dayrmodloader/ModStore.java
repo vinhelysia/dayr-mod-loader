@@ -313,6 +313,7 @@ public final class ModStore {
                 modId = "custom_mod_" + (System.currentTimeMillis() % 10000);
             }
 
+            cleanupLegacySupersededMod(modId);
             File destDir = new File(modsRoot, modId);
             deleteRecursively(destDir);
             copyDirRecursive(sourceDir, destDir);
@@ -320,6 +321,16 @@ public final class ModStore {
             return modId;
         } finally {
             deleteRecursively(stage);
+        }
+    }
+
+    private void cleanupLegacySupersededMod(String modId) {
+        if ("geiger_loot_ui_framework".equals(modId)) {
+            File legacyDir = new File(modsRoot, "dayr_loot_ui_framework");
+            if (legacyDir.exists()) {
+                deleteRecursively(legacyDir);
+            }
+            setEnabled("dayr_loot_ui_framework", false);
         }
     }
 
@@ -336,6 +347,7 @@ public final class ModStore {
         if (!modJson.isFile() && !initLua.isFile()) {
             throw new IOException("Downloaded mod folder missing mod.json and init.lua");
         }
+        cleanupLegacySupersededMod(modId);
         File destDir = new File(modsRoot, modId);
         deleteRecursively(destDir);
         copyDirRecursive(sourceDir, destDir);

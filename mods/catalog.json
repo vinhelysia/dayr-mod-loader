@@ -12,10 +12,10 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 144689,
+      "total_bytes": 144675,
       "zip_path": "mod_packages/ak50_m21.zip",
-      "zip_size": 107348,
-      "zip_sha256": "0a6f44edd084d4de0d60c4e0a5a5108f009bcbbf966336d53815d0b1f9713167",
+      "zip_size": 107345,
+      "zip_sha256": "ab46c9c605692fc5891c3dfb3f642b488716e7da5b010d36e4fe58ae61f15366",
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
@@ -40,7 +40,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ak50_m21/init.lua",
-          "size": 48618
+          "size": 48604
         },
         {
           "path": "mod.json",
@@ -65,15 +65,15 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 361749,
+      "total_bytes": 361721,
       "zip_path": "mod_packages/arsenal_9x39.zip",
-      "zip_size": 329762,
-      "zip_sha256": "6cc1e3f67ac4f5fe2842db2a06649deffec1ce192a116e11bdefdf36d828300b",
+      "zip_size": 329738,
+      "zip_sha256": "12add2cc3c30ff555b86a59b9f227e2fda32e3574d0e9e65da7f54d93bd1ba52",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/arsenal_9x39/README.md",
-          "size": 3693
+          "size": 3674
         },
         {
           "path": "assets/ammo_9x39.png",
@@ -138,7 +138,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/arsenal_9x39/init.lua",
-          "size": 40099
+          "size": 40090
         },
         {
           "path": "mod.json",
@@ -183,10 +183,10 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 236652,
+      "total_bytes": 236644,
       "zip_path": "mod_packages/ash12_127x55.zip",
-      "zip_size": 215753,
-      "zip_sha256": "772cff11976d4decae0af085658c792f86ec27c5da69a46c157d5c2bfe6d7c20",
+      "zip_size": 215751,
+      "zip_sha256": "6317769ac136a1aa6011cddf79c9ba923ec727ad803a6011f9768c078607ae6f",
       "files": [
         {
           "path": "assets/ammo_127x55_ps12b.png",
@@ -221,7 +221,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ash12_127x55/init.lua",
-          "size": 28211
+          "size": 28203
         },
         {
           "path": "mod.json",
@@ -819,15 +819,15 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 805844,
+      "total_bytes": 805831,
       "zip_path": "mod_packages/battle_fx_overhaul.zip",
-      "zip_size": 785257,
-      "zip_sha256": "58183155c57feabc576d0429f361fd2f6ab0effcbbb74180c2253fe465e1d85f",
+      "zip_size": 785242,
+      "zip_sha256": "b8af47a806c2dc9e49b151dab307f0fc27e313e9e03bfe26032f0713f1789fb4",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/battle_fx_overhaul/README.md",
-          "size": 2567
+          "size": 2557
         },
         {
           "path": "assets/icon.png",
@@ -862,7 +862,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/battle_fx_overhaul/init.lua",
-          "size": 26826
+          "size": 26823
         },
         {
           "path": "mod.json",
@@ -1231,21 +1231,21 @@
     {
       "id": "combat_stims",
       "name": "Combat Stimulator Injectors",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "author": "VinhElysia",
       "description": "Adds four combat stimulator injectors (Propital, Zagustin, eTG-change, and SJ6) with Blender-rendered 3D injector icons. Craftable at the Chemistry Lab, stocked by Settlement Traders and the Caps Shop, and found in medical locations, granting real in-battle and overworld buffs (HP regen, bleed/toxin immunity, painkiller, AP/speed boost, and rad purge).",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [
         {
-          "id": "dayr_loot_ui_framework",
+          "id": "geiger_loot_ui_framework",
           "min_version": "1.2.0"
         }
       ],
-      "total_bytes": 88752,
+      "total_bytes": 88751,
       "zip_path": "mod_packages/combat_stims.zip",
-      "zip_size": 67480,
-      "zip_sha256": "d9538f2bf6f31c071d7ac6b7b6f9aeb355d16c86429f63101d66270d98480ac5",
+      "zip_size": 67479,
+      "zip_sha256": "2e867295d65c8f4cb9eb78ad9eb7c8e867a8ae8b44acc03e302893f43e012d26",
       "files": [
         {
           "path": "assets/stim_etg_change.png",
@@ -1270,50 +1270,50 @@
         {
           "path": "init.lua",
           "repo_path": "mods/combat_stims/init.lua",
-          "size": 28041
+          "size": 28038
         },
         {
           "path": "mod.json",
           "repo_path": "mods/combat_stims/mod.json",
-          "size": 688
+          "size": 690
         }
       ],
       "game_version": "1.920.1.2+",
       "icon": "assets/stim_propital.png"
     },
     {
-      "id": "dayr_loot_ui_framework",
+      "id": "geiger_loot_ui_framework",
       "name": "Geiger Loot UI Framework",
-      "version": "1.2.6",
+      "version": "1.3.0",
       "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 62685,
-      "zip_path": "mod_packages/dayr_loot_ui_framework.zip",
-      "zip_size": 18622,
-      "zip_sha256": "ccd168cf069fe38a5d54be8e234f30a0720a6c0795a30d5c21c63aff076ca1bc",
+      "total_bytes": 62768,
+      "zip_path": "mod_packages/geiger_loot_ui_framework.zip",
+      "zip_size": 18655,
+      "zip_sha256": "f9b151b4abeaddfb33440f3898f8e933c6e0b752021fd0f8b03ff553bff42c7a",
       "files": [
         {
           "path": "README.md",
-          "repo_path": "mods/dayr_loot_ui_framework/README.md",
-          "size": 3922
+          "repo_path": "mods/geiger_loot_ui_framework/README.md",
+          "size": 3940
         },
         {
           "path": "icon.png",
-          "repo_path": "mods/dayr_loot_ui_framework/icon.png",
+          "repo_path": "mods/geiger_loot_ui_framework/icon.png",
           "size": 3707
         },
         {
           "path": "init.lua",
-          "repo_path": "mods/dayr_loot_ui_framework/init.lua",
-          "size": 54599
+          "repo_path": "mods/geiger_loot_ui_framework/init.lua",
+          "size": 54662
         },
         {
           "path": "mod.json",
-          "repo_path": "mods/dayr_loot_ui_framework/mod.json",
-          "size": 457
+          "repo_path": "mods/geiger_loot_ui_framework/mod.json",
+          "size": 459
         }
       ],
       "game_version": "1.920.1.2+",
@@ -1328,10 +1328,10 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 80171,
+      "total_bytes": 80150,
       "zip_path": "mod_packages/item_spawner_android.zip",
-      "zip_size": 20220,
-      "zip_sha256": "a2291ea486abb4359b324d66faf74491cb2c85028ae8059950dabd05b17302ab",
+      "zip_size": 20209,
+      "zip_sha256": "27c6f9920f7ff012bfb470caabf93f7ebbdd923d641a9dbff55361f0927f7a6b",
       "files": [
         {
           "path": "icon.png",
@@ -1341,7 +1341,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_android/init.lua",
-          "size": 76630
+          "size": 76609
         },
         {
           "path": "mod.json",
@@ -1361,10 +1361,10 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 83809,
+      "total_bytes": 83788,
       "zip_path": "mod_packages/item_spawner_pc.zip",
-      "zip_size": 20239,
-      "zip_sha256": "d275d23cec51e57c6a092d0a6303dbf832f131d15343271d1ee3d89aeae5beeb",
+      "zip_size": 20229,
+      "zip_sha256": "c30a0b1e87f6136e02044f93409d11919be991d10d9f8453b3aa6c525c1ed0d4",
       "files": [
         {
           "path": "icon.png",
@@ -1374,7 +1374,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_pc/init.lua",
-          "size": 80992
+          "size": 80971
         },
         {
           "path": "mod.json",
@@ -1394,15 +1394,15 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2200015,
+      "total_bytes": 2199982,
       "zip_path": "mod_packages/nato_us_arsenal.zip",
-      "zip_size": 2114695,
-      "zip_sha256": "7ef040715fd40be1b2549a748de76b207b5227b009599a797af109583cd282f2",
+      "zip_size": 2114665,
+      "zip_sha256": "82b376cb5591d9a5673d6e3d3111738c80eee008894761865eea9b2175dcfa89",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/nato_us_arsenal/README.md",
-          "size": 2666
+          "size": 2647
         },
         {
           "path": "assets/ammo_12g_nato.png",
@@ -1717,7 +1717,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/nato_us_arsenal/init.lua",
-          "size": 119726
+          "size": 119712
         },
         {
           "path": "mod.json",
@@ -1852,15 +1852,15 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 36513,
+      "total_bytes": 36488,
       "zip_path": "mod_packages/pc_qol.zip",
-      "zip_size": 13147,
-      "zip_sha256": "5452fcc8a2d0871643fb432b77c3a208e48bb31b1e75a007d6445efc06bf79b2",
+      "zip_size": 13127,
+      "zip_sha256": "366394ef0a69b502df9a268b0e0966f41faba5c34e51b0e8fe966bf0fdd7d703",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/pc_qol/README.md",
-          "size": 1923
+          "size": 1911
         },
         {
           "path": "icon.png",
@@ -1870,7 +1870,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/pc_qol/init.lua",
-          "size": 29689
+          "size": 29676
         },
         {
           "path": "mod.json",
@@ -1884,26 +1884,26 @@
     {
       "id": "relics_of_the_road",
       "name": "Relics of the Road",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "author": "VinhElysia",
       "description": "Seven site-specific keepsakes: three classic wasteland relics and four custom-illustrated recon relics with Camp Collection entries. Does not edit vanilla loot entries or global search bonuses.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [
         {
-          "id": "dayr_loot_ui_framework",
+          "id": "geiger_loot_ui_framework",
           "min_version": "1.0.0"
         }
       ],
-      "total_bytes": 146867,
+      "total_bytes": 146853,
       "zip_path": "mod_packages/relics_of_the_road.zip",
-      "zip_size": 138176,
-      "zip_sha256": "bda5b7b24ba68df830cc24294b9c5787c824616fba7886a9f599415c08ae3c84",
+      "zip_size": 138143,
+      "zip_sha256": "a87ff28e7ea450a7e317f640e0fbc4f795c0ce9d534d2b9edb39782c1983af8a",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/relics_of_the_road/README.md",
-          "size": 3557
+          "size": 3554
         },
         {
           "path": "assets/ror_batya_badge.png",
@@ -1928,12 +1928,12 @@
         {
           "path": "init.lua",
           "repo_path": "mods/relics_of_the_road/init.lua",
-          "size": 11109
+          "size": 11096
         },
         {
           "path": "mod.json",
           "repo_path": "mods/relics_of_the_road/mod.json",
-          "size": 525
+          "size": 527
         }
       ],
       "game_version": "1.920.1.2+",
@@ -1948,15 +1948,15 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 1452699,
+      "total_bytes": 1452677,
       "zip_path": "mod_packages/ru_civilian_arsenal.zip",
-      "zip_size": 1387893,
-      "zip_sha256": "a3883c8f80c286fd94e5f444efbc8ad4bc5fb7b3598fe5d70e3ff7b87e2bea67",
+      "zip_size": 1387879,
+      "zip_sha256": "0c8172f9bdfaa7bb15978c492db9b6058b3d3eaf7e7e841085f6008f4bd99b34",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/ru_civilian_arsenal/README.md",
-          "size": 3164
+          "size": 3150
         },
         {
           "path": "assets/adar_2_15.png",
@@ -2171,7 +2171,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ru_civilian_arsenal/init.lua",
-          "size": 89368
+          "size": 89360
         },
         {
           "path": "mod.json",
@@ -2260,21 +2260,21 @@
     {
       "id": "smart_navigator",
       "name": "Smart Navigator (Auto Water & Shore Detour)",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "author": "VinhElysia",
       "description": "Cross-platform navigation QoL for Windows PC and Android: automatically routes land vehicles, walkers, and boats around impassable water or land via the shortest passable bridge or shoreline, with live route lines on the world map. Zero save impact.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 61595,
+      "total_bytes": 61751,
       "zip_path": "mod_packages/smart_navigator.zip",
-      "zip_size": 16665,
-      "zip_sha256": "e0bea158070f4b5f97708cf1ba25fb7d21fadbfa7ee5d9c659812ab14562cc03",
+      "zip_size": 16655,
+      "zip_sha256": "d7dde1204e4672811548f92aa33706e9755228be5e6bcae92c356f96d96836e8",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/smart_navigator/README.md",
-          "size": 1475
+          "size": 1453
         },
         {
           "path": "icon.png",
@@ -2284,7 +2284,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/smart_navigator/init.lua",
-          "size": 57955
+          "size": 58133
         },
         {
           "path": "mod.json",
@@ -2304,20 +2304,20 @@
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2896223,
+      "total_bytes": 2896146,
       "zip_path": "mod_packages/vietnamese_translation.zip",
-      "zip_size": 806874,
-      "zip_sha256": "d77ab3abb4256bc4a7aea2089102b48486b17b9c49cc7f8e7e8c5fd0f740c030",
+      "zip_size": 806856,
+      "zip_sha256": "2943aab72bd61fda3a5e27f8e59d5b82bec6dad85540659a7610a1b9019297f1",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/vietnamese_translation/README.md",
-          "size": 2285
+          "size": 2223
         },
         {
           "path": "init.lua",
           "repo_path": "mods/vietnamese_translation/init.lua",
-          "size": 16967
+          "size": 16952
         },
         {
           "path": "mod.json",
@@ -2400,21 +2400,21 @@
     {
       "id": "wasteland_caps",
       "name": "Wasteland Caps (Legitimate Offline Caps)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "Cross-platform progression mod for Windows PC and Android: earn and spend Caps legitimately throughout normal gameplay via pre-war bottled sodas, scavenging shops/banks/bunkers, cracking safes and stashes, defeating bandits and bosses, and completing settlement quests. Zero custom item IDs (100% save-safe).",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 42044,
+      "total_bytes": 42010,
       "zip_path": "mod_packages/wasteland_caps.zip",
-      "zip_size": 21541,
-      "zip_sha256": "053fe64e9d68ffedb3c2b1b2be72305fd05746d2b250c71d7db13f0480747211",
+      "zip_size": 21519,
+      "zip_sha256": "684ccf71b35e2dea435729aabfcb01df9451c872ca0e0ac7faf7d005b0fd5c9f",
       "files": [
         {
           "path": "README.md",
           "repo_path": "mods/wasteland_caps/README.md",
-          "size": 2488
+          "size": 2474
         },
         {
           "path": "icon.png",
@@ -2424,7 +2424,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/wasteland_caps/init.lua",
-          "size": 25219
+          "size": 25199
         },
         {
           "path": "mod.json",

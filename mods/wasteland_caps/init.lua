@@ -1,5 +1,5 @@
--- Wasteland Caps (Legitimate Offline Caps) v1.0.0
--- Cross-platform progression mod for Day R Survival 1.920.1.2+ (Windows PC & Android Offline).
+-- Wasteland Caps (Legitimate Offline Caps) v1.0.1
+-- Cross-platform progression mod for 1.920.1.2+ (Windows PC & Geiger Offline).
 -- Restores balanced, lore-authentic ways to find, earn, and spend vanilla "caps" across
 -- early, mid, and late gameplay without adding custom item IDs (100% save-safe).
 
@@ -31,7 +31,7 @@ local function roundNum(x)
 end
 
 -- ============================================================================
--- Verified Drop & Reward Configuration (Measured against Day R 1.920.1.2 CAR)
+-- Verified Drop & Reward Configuration (Measured against 1.920.1.2 CAR)
 -- Item ID: "caps" in lib.items.obj_list.service (isCaps = true, rank = 5)
 -- ============================================================================
 
@@ -584,7 +584,7 @@ local function ensureMinilocCapsFlags(itemList)
     end
 end
 
-local lootUi = ModAPI.getFramework and ModAPI.getFramework("dayr_loot_ui_framework", "1.0.0")
+local lootUi = ModAPI.getFramework and ModAPI.getFramework("geiger_loot_ui_framework", "1.0.0")
 if lootUi and type(lootUi.addLocationLoot) == "function" then
     STATE.lootFrameworkActive = true
     local fwSpecs = {}

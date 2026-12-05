@@ -1,9 +1,9 @@
 # Vietnamese Translation (`vietnamese_translation`) — 100% Complete (`v2.0.0`)
 
-100% clean-room Vietnamese translation mod for **Day R Survival `1.920.1.2+`** (Windows PC & Android, ModLoader v4.0), covering **all `19,830` vanilla strings** and **all `203` companion-mod strings** (`20,033` total entries).
+100% clean-room Vietnamese translation mod for **`1.920.1.2+`** (Windows PC & Geiger Offline, ModLoader v4.0), covering **all `19,830` vanilla strings** and **all `203` companion-mod strings** (`20,033` total entries).
 
 ## Features
-- **Full Vietnamese Diacritic Font Patch**: Redirects `russo_one` / `otomanopee` (which lack 50+ Vietnamese glyphs) to Day R's built-in `freemono_bold.ttf` (74/74 Vietnamese glyphs covered) so `ă â đ ê ô ơ ư` and all tone marks render cleanly without missing-glyph boxes.
+- **Full Vietnamese Diacritic Font Patch**: Redirects `russo_one` / `otomanopee` (which lack 50+ Vietnamese glyphs) to the game's built-in `freemono_bold.ttf` (74/74 Vietnamese glyphs covered) so `ă â đ ê ô ơ ư` and all tone marks render cleanly without missing-glyph boxes.
 - **100% Vanilla Coverage** (`translations/`):
   - `01_menus_ui_core.json`: Menus, buttons, categories, dialogs, tutorials, loading tips, and core HUD/combat UI.
   - `02_survival_world.json` + `05_survival_perks_extra.json`: 100% of diseases, weather, biomes, perks, effects, enemies, world events, and companion commands.
@@ -21,11 +21,8 @@
   - `nato_us_arsenal`
   - `relics_of_the_road`
   - `ru_civilian_arsenal`
-- **Game Language Setting**: Keep Day R's in-game language set to **English** (`en`), because this mod overlays `lib.localization.en` and `lib.localization.en_v2`.
+- **Game Language Setting**: Keep the in-game language set to **English** (`en`), because this mod overlays `lib.localization.en` and `lib.localization.en_v2`.
 
 ## Verification Tooling
-Run from the workspace root:
-```powershell
-python tools/dayr-vi-translator/vi_loc_tool.py lint --mod dev_mods/vietnamese_translation
-python tools/dayr-vi-translator/vi_loc_tool.py coverage --mod dev_mods/vietnamese_translation
-```
+Run from the repository root (`geiger_mod_catalog` / `ModAPI` localization linter):
+- Verifies all `20,033` keys across `translations/*.json` load cleanly with UTF-8 diacritics.

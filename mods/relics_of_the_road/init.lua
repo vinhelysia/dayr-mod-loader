@@ -1,10 +1,10 @@
--- Relics of the Road (v0.2.1)
--- Site-specific collectible keepsakes for Day R Survival 1.920.1.2+ (ModLoader v3).
+-- Relics of the Road (v0.2.2)
+-- Site-specific collectible keepsakes for 1.920.1.2+ (ModLoader v3).
 -- Adds independent collectible slots without editing vanilla slots or searchBonus.
 
 local ModAPI = (...) or _G.ModAPI
 local MOD_ID = "relics_of_the_road"
-local lootUi = ModAPI.getFramework and ModAPI.getFramework("dayr_loot_ui_framework", "1.0.0")
+local lootUi = ModAPI.getFramework and ModAPI.getFramework("geiger_loot_ui_framework", "1.0.0")
 ModAPI.log(MOD_ID .. (lootUi and ": loot preview framework active" or ": loot preview framework unavailable; collectible drops remain active"))
 
 local RELIC_DEFS = {

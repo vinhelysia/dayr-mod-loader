@@ -674,8 +674,8 @@ public final class Strings {
         }
         if (!hasApk) {
             sb.append("\n\n").append(isVi(l)
-                    ? "Bản phát hành chưa đính kèm DayRModManager.apk — hãy mở trang GitHub Releases."
-                    : "DayRModManager.apk is not attached to this release — open GitHub Releases to download.");
+                    ? "Bản phát hành chưa đính kèm GeigerModManager.apk — hãy mở trang GitHub Releases."
+                    : "GeigerModManager.apk is not attached to this release — open GitHub Releases to download.");
         }
         return sb.toString();
     }

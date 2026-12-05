@@ -1,5 +1,5 @@
 -- AK-50 & Shared .50 BMG M21 v1.5.1 (Rebalanced Anti-Materiel Rifle + Tactical Folding Bipod + Unified .50 BMG)
--- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3/v4)
+-- Compatible with 1.920.1.2+ on Windows PC & Geiger Offline (ModLoader v2/v3/v4)
 -- Shares ammo_50_bmg_m21, shell_50_bmg_m21, ammo_50_bmg_m21_reload, and _G.__dayr50CalBipod seamlessly with nato_us_arsenal.
 local ModAPI = ...
 if not ModAPI then
@@ -343,7 +343,7 @@ local function installShared50CalBipodSystem(api, weaponIds)
             end
         end
 
-        -- Match vanilla Day R battle_ui bt_skip ("End Turn") button1 / button1_green (4:1 weathered brass-iron plate)
+        -- Match vanilla battle_ui bt_skip ("End Turn") button1 / button1_green (4:1 weathered brass-iron plate)
         local btnH = math.max(48, math.floor(shk * 0.084))
         local btnW = math.max(196, math.min(math.floor(btnH * 4.05), math.floor(sw * 0.32)))
         grp.x = 0

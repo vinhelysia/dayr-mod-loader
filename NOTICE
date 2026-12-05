@@ -4,10 +4,10 @@ Geiger Mod Loader — Noncommercial Community License Notice
 =========================================================
 
 Covered Works:
-- `Geiger Launcher` (`dayr-launcher/`, desktop GUI + CLI, released as `DayR-Launcher.exe`)
-- `Geiger Mod Loader` (`android-mod-manager/`, Android companion APK, released as `DayRModManager.apk`)
-- `ModLoader` runtime (`modloader.lua` / `dayr_modloader.lu`, Forge Core v4.0)
-- `plugin-dayr-native` (`plugin-dayr-native/`)
+- `Geiger Launcher` (`geiger-launcher/`, desktop GUI + CLI, released as `Geiger-Launcher.exe`)
+- `Geiger Mod Loader` (`android-mod-manager/`, Android companion APK, released as `GeigerModManager.apk`)
+- `ModLoader` runtime (`modloader.lua` / `geiger_modloader.lu`, Forge Core v4.0)
+- `plugin-geiger-native` (`plugin-geiger-native/`)
 - Official VinhElysia / Geiger Modding mods under `mods/` and `mod_packages/`
 
 Permitted Community Uses:
@@ -26,7 +26,7 @@ Thông báo bản quyền & cộng đồng phi thương mại (Tiếng Việt)
 ===========================================================
 
 Phạm vi áp dụng:
-- Toàn bộ mã nguồn và sản phẩm của VinhElysia / Geiger Modding trong kho này (`Geiger Launcher` / `DayR-Launcher.exe`, `Geiger Mod Loader` / `DayRModManager.apk`, `ModLoader`, `plugin-dayr-native`, và các mod chính thức trong `mods/` và `mod_packages/`).
+- Toàn bộ mã nguồn và sản phẩm của VinhElysia / Geiger Modding trong kho này (`Geiger Launcher` / `Geiger-Launcher.exe`, `Geiger Mod Loader` / `GeigerModManager.apk`, `ModLoader`, `plugin-geiger-native`, và các mod chính thức trong `mods/` và `mod_packages/`).
 
 Được phép (Miễn phí cho cộng đồng):
 - Sử dụng để chơi, xem và học mã nguồn, chỉnh sửa, tự làm mod hoặc bản dịch riêng, và chia sẻ lại hoàn toàn miễn phí cho cộng đồng (giữ nguyên tệp `LICENSE` và dòng `Required Notice:` ở trên).

@@ -2391,7 +2391,7 @@ public final class MainActivity extends Activity {
         }
         setInstallProgress(2, Strings.installStartingInstalled(lang));
         runBuilderWorker(infiniteCaps, unlockPremium, workDir -> {
-            byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
+            byte[] modBytes = readAssetBytes("modloader_bin/geiger_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
             Map<String, byte[]> nativeLibs = loadBundledNativePluginLibs();
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
@@ -2427,7 +2427,7 @@ public final class MainActivity extends Activity {
 
     private void handlePickSourceApkUri(Uri uri) {
         if (isBuildingApk) return;
-        String rawName = resolveDisplayName(uri, "dayr_source.xapk").replaceAll("[^a-zA-Z0-9._-]", "_");
+        String rawName = resolveDisplayName(uri, "geiger_source.xapk").replaceAll("[^a-zA-Z0-9._-]", "_");
         if (!rawName.toLowerCase(Locale.US).endsWith(".xapk") && !rawName.toLowerCase(Locale.US).endsWith(".apk")) {
             rawName = rawName + ".xapk";
         }
@@ -2446,7 +2446,7 @@ public final class MainActivity extends Activity {
                     if (n > 0) fos.write(buf, 0, n);
                 }
             }
-            byte[] modBytes = readAssetBytes("modloader_bin/dayr_modloader.lu");
+            byte[] modBytes = readAssetBytes("modloader_bin/geiger_modloader.lu");
             byte[] mainBytes = readAssetBytes("modloader_bin/main_no_gpgs.lu");
             Map<String, byte[]> nativeLibs = loadBundledNativePluginLibs();
             ApkSignerV2.SigningMaterial mat = ensureDeviceSigningMaterial();
@@ -2498,7 +2498,7 @@ public final class MainActivity extends Activity {
             } finally {
                 deleteRecursive(workDir);
             }
-        }, "DayR-OnDeviceApkBuilder").start();
+        }, "Geiger-OnDeviceApkBuilder").start();
     }
 
     private void setInstallProgress(int pct, String msg) {
@@ -2522,7 +2522,7 @@ public final class MainActivity extends Activity {
         Map<String, byte[]> libs = new LinkedHashMap<>();
         for (String abi : new String[]{"arm64-v8a", "armeabi-v7a"}) {
             try {
-                byte[] so = readAssetBytes("modloader_bin/" + abi + "/libplugin.dayr_native.so");
+                byte[] so = readAssetBytes("modloader_bin/" + abi + "/libplugin.geiger_native.so");
                 if (so.length > 0) {
                     libs.put(abi, so);
                 }

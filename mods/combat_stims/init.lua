@@ -1,5 +1,5 @@
 -- Combat Stimulator Injectors (Propital, Zagustin, eTG-change, SJ6)
--- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3)
+-- Compatible with version 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3)
 local ModAPI = ...
 if not ModAPI then
     ModAPI = _G.ModAPI
@@ -7,9 +7,9 @@ end
 
 local MOD_ID = "combat_stims"
 
-local uiFw = ModAPI and ModAPI.getFramework and ModAPI.getFramework("dayr_loot_ui_framework", "1.2.0")
+local uiFw = ModAPI and ModAPI.getFramework and ModAPI.getFramework("geiger_loot_ui_framework", "1.2.0")
 if ModAPI and ModAPI.log then
-    ModAPI.log(MOD_ID .. (uiFw and ": UI framework active (v1.2.0+)" or ": warning - requires dayr_loot_ui_framework >= 1.2.0 for Caps Shop multi-stat card layout & scrollable loot previews"))
+    ModAPI.log(MOD_ID .. (uiFw and ": UI framework active (v1.2.0+)" or ": warning - requires geiger_loot_ui_framework >= 1.2.0 for Caps Shop multi-stat card layout & scrollable loot previews"))
 end
 
 local STIM_IDS = {

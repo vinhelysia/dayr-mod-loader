@@ -1,5 +1,5 @@
 -- PC Quality-of-Life Pack (pc_qol v1.0.1)
--- Target: Day R Survival 1.920.1.2+ on Windows PC (ModLoader v2, Lua 5.1)
+-- Target: 1.920.1.2+ on Windows PC (ModLoader v2, Lua 5.1)
 -- Zero save impact. Auto-skips on mobile platforms.
 
 local ModAPI = ...
@@ -39,7 +39,7 @@ if not _G.__pc_qol_modkeys_installed and Runtime and type(Runtime.addEventListen
 end
 
 -- ============================================================================
--- 1. Wider Local & Global Map Zoom (preserves Day R LOD tier counts)
+-- 1. Wider Local & Global Map Zoom (preserves vanilla LOD tier counts)
 -- ============================================================================
 ModAPI.onModule("lib.config.map_config", function(cfg)
     if type(cfg) ~= "table" then

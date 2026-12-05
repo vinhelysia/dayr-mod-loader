@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate mods/catalog.json and deterministic mod_packages/<id>.zip archives
-for Day R Survival PC Launcher & Android Mod Manager."""
+for Geiger Launcher (PC) & Geiger Mod Loader (Android)."""
 
 from __future__ import annotations
 

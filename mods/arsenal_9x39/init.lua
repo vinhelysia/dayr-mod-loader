@@ -1,5 +1,5 @@
 -- 9x39mm Spec-Ops Arsenal
--- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2)
+-- Compatible with 1.920.1.2+ on Windows PC & Geiger Offline (ModLoader v2)
 local ModAPI = ...
 if not ModAPI then
     ModAPI = _G.ModAPI
@@ -750,7 +750,7 @@ local TRADER_BUY_ENTRIES = {
 
 local TRADER_PRODUCT_IDS = { "ammo_9x39", "sr3m_vikhr", "as_val", "vss_9x39", "as_val_mod4", "kbp_9a91", "kbp_vsk94" }
 
--- 7. Localization Pairs (Day R localization modules return {{key, val}, ...})
+-- 7. Localization Pairs (game localization modules return {{key, val}, ...})
 local SP6_DESCRIPTION = "Subsonic armor-piercing cartridges for rifles chambered in 9x39mm."
 local KBP_9A91_DESCRIPTION = "A compact 9x39mm carbine with a folding stock. Fires a two-round armor-piercing burst."
 local KBP_VSK94_DESCRIPTION = "A 9x39mm marksman rifle fitted with a suppressor. Fires one armor-piercing round without triggering counterattacks."

@@ -13,8 +13,8 @@ import java.io.FileNotFoundException;
 
 public final class LocalApkProvider extends ContentProvider {
     public static final String AUTHORITY = "com.rebase.dayrmodloader.apkprovider";
-    public static final String APK_FILENAME = "DayR_offline_base_signed.apk";
-    public static final String SELF_UPDATE_APK_FILENAME = "DayRModManager_update.apk";
+    public static final String APK_FILENAME = "Geiger_offline_base_signed.apk";
+    public static final String SELF_UPDATE_APK_FILENAME = "GeigerModManager_update.apk";
 
     public static Uri getApkUri(android.content.Context ctx) {
         return new Uri.Builder()
@@ -25,7 +25,15 @@ public final class LocalApkProvider extends ContentProvider {
     }
 
     public static File getApkFile(android.content.Context ctx) {
-        return new File(new File(ctx.getFilesDir(), "builds"), APK_FILENAME);
+        File buildsDir = new File(ctx.getFilesDir(), "builds");
+        File current = new File(buildsDir, APK_FILENAME);
+        if (!current.isFile()) {
+            File legacy = new File(buildsDir, "DayR_offline_base_signed.apk");
+            if (legacy.isFile() && !legacy.renameTo(current)) {
+                return legacy;
+            }
+        }
+        return current;
     }
 
     public static Uri getSelfUpdateApkUri(android.content.Context ctx) {

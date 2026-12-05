@@ -1,6 +1,6 @@
 # PC Quality-of-Life Pack (`pc_qol` v1.0.0)
 
-Desktop-only Quality-of-Life mod for **Day R Survival (`1.920.1.2+`)** on Windows PC. Zero save impact (adds no custom items or save mutations) and automatically skips itself on Android/iOS.
+Desktop-only Quality-of-Life mod for **Windows PC (`1.920.1.2+`)**. Zero save impact (adds no custom items or save mutations) and automatically skips itself on Android/iOS.
 
 ## Features
 
@@ -35,8 +35,8 @@ Desktop-only Quality-of-Life mod for **Day R Survival (`1.920.1.2+`)** on Window
 | `Home` | Smoothly recenter camera on player |
 | `Space` (when idle on map) | Smoothly recenter camera on player (while still stopping movement when traveling or skipping cutscenes) |
 
-Zoom range is widened from `{0.0025 .. 0.24}` to `{0.0014 .. 0.48}` on the local map (and `{0.06 .. 1.15}` on the global map), preserving Day R's 5-tier / 3-tier LOD structure.
+Zoom range is widened from `{0.0025 .. 0.24}` to `{0.0014 .. 0.48}` on the local map (and `{0.06 .. 1.15}` on the global map), preserving the vanilla 5-tier / 3-tier LOD structure.
 
 ## Install on Windows PC
-1. Open **DayR-Launcher.exe** -> **MODS** -> **Import Mod (.zip / .json)** -> select `pc_qol.zip` (or enable `pc_qol` if already listed).
+1. Open **Geiger-Launcher.exe** -> **MODS** -> **Import Mod (.zip / .json)** -> select `pc_qol.zip` (or enable `pc_qol` if already listed).
 2. Click **PLAY**.

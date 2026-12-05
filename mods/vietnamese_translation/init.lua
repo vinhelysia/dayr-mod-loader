@@ -1,4 +1,4 @@
--- Vietnamese Translation (Tiếng Việt) for Day R Survival 1.920.1.2+ (ModLoader v4.0, Lua 5.1)
+-- Vietnamese Translation (Tiếng Việt) for 1.920.1.2+ (ModLoader v4.0, Lua 5.1)
 local ModAPI = ...
 if not ModAPI then
     ModAPI = _G.ModAPI

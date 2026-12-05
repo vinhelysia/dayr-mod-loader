@@ -1,6 +1,6 @@
 # 9x39mm Spec-Ops Arsenal (`arsenal_9x39` v1.4.1)
 
-Cross-platform **ModLoader v2+** expansion for **Day R Survival (`1.920.1.2+`)** with six rifles that share **9x39mm SP-6** ammo. Includes inventory and battle icons, custom weapon audio (including Escape from Tarkov AS VAL MOD.4 burst audio), ammo drops, and stock in the Caps Shop and at Settlement Traders.
+Cross-platform **ModLoader v2+** expansion for **`1.920.1.2+`** with six rifles that share **9x39mm SP-6** ammo. Includes inventory and battle icons, custom weapon audio (including Escape from Tarkov AS VAL MOD.4 burst audio), ammo drops, and stock in the Caps Shop and at Settlement Traders.
 
 ## Added Content
 
@@ -36,5 +36,5 @@ Cross-platform **ModLoader v2+** expansion for **Day R Survival (`1.920.1.2+`)**
 Settlement Specialists can repair all six rifles. Custom `.png` sprites and `.ogg` audio load on PC and Android through the Solar2D asset overlay hook.
 
 ## How to Install
-- **Windows PC (`DayR-Launcher.exe`)**: Open **Mods** -> click **`Import Mod (.zip / .json)`** -> select [`arsenal_9x39.zip`](../arsenal_9x39.zip) -> click **Play**.
-- **Android (`DayRModManager.apk`)**: Open **MODS** -> tap **`IMPORT MOD (.ZIP/.JSON)`** -> select **`arsenal_9x39.zip`** -> tap **`SYNC & LAUNCH DAY R`** (on standalone `Day R Offline`).
+- **Windows PC (`Geiger-Launcher.exe`)**: Open **Mods** -> click **`Import Mod (.zip / .json)`** -> select [`arsenal_9x39.zip`](../arsenal_9x39.zip) -> click **Play**.
+- **Android (`GeigerModManager.apk`)**: Open **MODS** -> tap **`+ Add Mod (.zip)`** -> select **`arsenal_9x39.zip`** -> tap **`PLAY GEIGER OFFLINE`** (on standalone `Geiger Offline`).

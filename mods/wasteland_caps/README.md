@@ -1,6 +1,6 @@
 # Wasteland Caps (Legitimate Offline Caps)
 
-Cross-platform progression mod for **Day R Survival 1.920.1.2+** (**Windows PC** and **Android Offline**). Restores lore-friendly, balanced ways to find, earn, and spend **Caps** naturally across early, mid, and late gameplay.
+Cross-platform progression mod for **1.920.1.2+** (**Windows PC** and **Geiger Offline**). Restores lore-friendly, balanced ways to find, earn, and spend **Caps** naturally across early, mid, and late gameplay.
 
 ## Features & Sources
 
@@ -10,7 +10,7 @@ Cross-platform progression mod for **Day R Survival 1.920.1.2+** (**Windows PC**
    - **Shops, Cafes, Restaurants, Pharmacies, Gas Stations & Post Offices**: `16%` base chance (`2–5` Caps); locked registers `28%` (`3–8` Caps).
    - **Police Stations, Administration & Banks**: `18–35%` (`2–10` Caps) in police/admin; `55%` (`8–18` Caps) in bank vaults.
    - **Shelters, Military Bases, Bunkers & Bandit Strongholds**: `25–55%` (`4–22` Caps) scaled by danger tier, boosted by equipped flashlight `searchBonus`.
-   - Automatically integrates with `dayr_loot_ui_framework` when installed for scrollable multi-row preview cards, and works standalone without it.
+   - Automatically integrates with `geiger_loot_ui_framework` when installed for scrollable multi-row preview cards, and works standalone without it.
 3. **Safes, Crates & Hidden Stashes**:
    - **Safes**: `safe1` (`65%`, `8–16`), `safe2` (`75%`, `15–30`), `safe3` (`90%`, `30–60`), weapon/special safes (`60%`, `10–25`).
    - **Parcels, Crates & Stashes**: `post_package`, `closed_crate`, `weapon_crate`, `daily_crate2`–`daily_crate4`, `event_stash_common`, `event_stash_bandit`, `quest_stash_crate`, and `polar_fox_stash` (`25–80%`, `2–30` Caps).

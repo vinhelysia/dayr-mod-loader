@@ -22,7 +22,7 @@ public final class AppUpdater {
             "https://api.github.com/repos/vinhelysia/geiger-mod-loader/releases/latest";
     public static final String GITHUB_RELEASES_URL =
             "https://github.com/vinhelysia/geiger-mod-loader/releases";
-    public static final String ANDROID_ASSET_NAME = "DayRModManager.apk";
+    public static final String ANDROID_ASSET_NAME = "GeigerModManager.apk";
 
     private static final long MIN_APK_BYTES = 64L * 1024L;
     private static final long MAX_APK_BYTES = 128L * 1024L * 1024L;
@@ -212,7 +212,7 @@ public final class AppUpdater {
                     JSONObject a = assets.optJSONObject(i);
                     if (a == null) continue;
                     String lower = a.optString("name", "").trim().toLowerCase(Locale.ROOT);
-                    if (lower.endsWith(".apk") && lower.contains("manager")) {
+                    if (lower.endsWith(".apk") && (lower.contains("manager") || lower.contains("geiger"))) {
                         picked = a;
                         break;
                     }
@@ -258,7 +258,7 @@ public final class AppUpdater {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(15_000);
-            conn.setRequestProperty("User-Agent", "DayRModManager/" + (current.isEmpty() ? "1.5.2" : current));
+            conn.setRequestProperty("User-Agent", "GeigerModManager/" + (current.isEmpty() ? "1.7.0" : current));
             conn.setRequestProperty("Accept", "application/vnd.github+json");
             conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
 
@@ -312,7 +312,7 @@ public final class AppUpdater {
 
     public static void downloadUpdateApk(ReleaseInfo release, File destFile, ProgressCallback cb) throws Exception {
         if (release == null || release.downloadUrl == null || !release.downloadUrl.startsWith("https://")) {
-            throw new IOException("Release has no HTTPS DayRModManager.apk download URL");
+            throw new IOException("Release has no HTTPS GeigerModManager.apk download URL");
         }
         File parent = destFile.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
@@ -421,7 +421,7 @@ public final class AppUpdater {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(15_000);
             conn.setReadTimeout(30_000);
-            conn.setRequestProperty("User-Agent", "DayRModManager");
+            conn.setRequestProperty("User-Agent", "GeigerModManager");
 
             int code = conn.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_PERM

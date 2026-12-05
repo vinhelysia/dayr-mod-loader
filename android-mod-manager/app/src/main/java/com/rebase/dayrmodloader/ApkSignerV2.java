@@ -102,7 +102,7 @@ public final class ApkSignerV2 {
         byte[] algSeq = derSeq(concat(oidSha256WithRsa, new byte[]{0x05, 0x00}));
 
         byte[] oidCn = derTag(0x06, new byte[]{0x55, 0x04, 0x03});
-        byte[] cnStr = derTag(0x0C, "DayR Offline Mod".getBytes(StandardCharsets.UTF_8));
+        byte[] cnStr = derTag(0x0C, "Geiger Offline".getBytes(StandardCharsets.UTF_8));
         byte[] rdnSet = derTag(0x31, derSeq(concat(oidCn, cnStr)));
         byte[] nameSeq = derSeq(rdnSet);
 

@@ -42,7 +42,7 @@ public final class OnDeviceApkBuilder {
 
         public PairipProtectedException(String reason) {
             super("Google Play Pairip protection detected (" + reason
-                    + "). Use the free survival package (com.gm_shaber.dayr) and enable Unlock Premium (Basic + Extra).");
+                    + "). Use the free base game package (.xapk / .apk) and enable Unlock Premium (Basic + Extra).");
             this.reason = reason;
         }
     }
@@ -190,7 +190,7 @@ public final class OnDeviceApkBuilder {
                             String abi = ne.getKey();
                             byte[] soBytes = ne.getValue();
                             if (abi == null || soBytes == null || soBytes.length == 0) continue;
-                            String targetEntry = "lib/" + abi + "/libplugin.dayr_native.so";
+                            String targetEntry = "lib/" + abi + "/libplugin.geiger_native.so";
                             boolean hasCoronaAbi = seen.contains("lib/" + abi + "/libcorona.so")
                                     || seen.contains("lib/" + abi + "/liblua.so");
                             if (hasCoronaAbi && !seen.contains(targetEntry)) {

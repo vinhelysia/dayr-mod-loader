@@ -760,42 +760,49 @@ public final class GitHubModCatalog {
                 installedById.put(m.id, m);
             }
         }
+        if (installedById.containsKey("dayr_loot_ui_framework")
+                && !installedById.containsKey("geiger_loot_ui_framework")) {
+            installedById.put("geiger_loot_ui_framework", installedById.get("dayr_loot_ui_framework"));
+        }
         Map<String, RemoteMod> byId = new HashMap<>();
         for (RemoteMod r : catalog) {
             byId.put(r.id, r);
         }
 
-        List<ModEntry> outdatedInstalled = new ArrayList<>();
+        List<RemoteMod> outdatedRoots = new ArrayList<>();
         Set<String> seenRootIds = new HashSet<>();
+        Set<String> enabledRoots = new HashSet<>();
         for (ModEntry inst : installedMods) {
-            if (!seenRootIds.add(inst.id)) continue;
-            RemoteMod r = byId.get(inst.id);
+            String lookupId = ("dayr_loot_ui_framework".equals(inst.id)
+                    && byId.containsKey("geiger_loot_ui_framework")
+                    && !byId.containsKey("dayr_loot_ui_framework"))
+                    ? "geiger_loot_ui_framework"
+                    : inst.id;
+            if (!seenRootIds.add(lookupId)) continue;
+            RemoteMod r = byId.get(lookupId);
             if (r != null && AppUpdater.isVersionNewer(r.version, inst.version)) {
-                outdatedInstalled.add(inst);
+                outdatedRoots.add(r);
+                if (inst.enabled) {
+                    enabledRoots.add(lookupId);
+                }
             }
         }
-        if (outdatedInstalled.isEmpty()) {
+        if (outdatedRoots.isEmpty()) {
             return Collections.emptyList();
         }
 
         Set<String> neededByEnabled = new HashSet<>();
         Set<String> enabledWalked = new HashSet<>();
-        for (ModEntry inst : outdatedInstalled) {
-            if (inst.enabled) {
-                RemoteMod root = byId.get(inst.id);
-                if (root != null) {
-                    collectEnabledDeps(root, byId, enabledWalked, neededByEnabled);
-                }
+        for (RemoteMod root : outdatedRoots) {
+            if (enabledRoots.contains(root.id)) {
+                collectEnabledDeps(root, byId, enabledWalked, neededByEnabled);
             }
         }
 
         Set<String> visited = new HashSet<>();
         List<BulkUpdateItem> order = new ArrayList<>();
-        for (ModEntry inst : outdatedInstalled) {
-            RemoteMod root = byId.get(inst.id);
-            if (root != null) {
-                resolveBulkDfs(root, byId, installedById, neededByEnabled, visited, order);
-            }
+        for (RemoteMod root : outdatedRoots) {
+            resolveBulkDfs(root, byId, installedById, neededByEnabled, visited, order);
         }
         return order;
     }
@@ -1249,7 +1256,7 @@ public final class GitHubModCatalog {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(20_000);
-            conn.setRequestProperty("User-Agent", "DayRModManager");
+            conn.setRequestProperty("User-Agent", "GeigerModManager");
             if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && hop == 0) {
                 conn.setRequestProperty("If-None-Match", ifNoneMatch);
             }

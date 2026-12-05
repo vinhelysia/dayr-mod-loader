@@ -1,5 +1,5 @@
 -- 12.7x55mm Arsenal: ASh-12 Bullpup Rifle, RSh-12 Assault Revolver & 12.7x55mm PS12B
--- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3)
+-- Compatible with 1.920.1.2+ on Windows PC & Geiger Offline (ModLoader v2/v3)
 local ModAPI = ...
 if not ModAPI then
     ModAPI = _G.ModAPI

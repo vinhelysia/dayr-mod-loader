@@ -1,6 +1,6 @@
 # Russian Civilian & Custom Arsenal (`ru_civilian_arsenal` v1.0.0)
 
-Cross-platform firearm expansion for **Day R Survival `1.920.1.2+`** on **Windows PC** and **Android (`Day R Offline`)** (`ModLoader v2 / v3 / v4`).
+Cross-platform firearm expansion for **`1.920.1.2+`** on **Windows PC** and **Android (`Geiger Offline`)** (`ModLoader v2 / v3 / v4`).
 
 Adds **14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms** across **7 Tarkov-rendered 3D calibers** with **real Escape from Tarkov gunshot & bolt audio** and **1-tap durability-preserving Dual-Ammo Switching** between Tarkov armor-piercing cartridges and common vanilla Soviet wasteland ammo.
 

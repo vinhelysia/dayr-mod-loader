@@ -10,7 +10,7 @@
 *.exe
 *.dll
 *.so
-!dayr-launcher/assets/**
+!geiger-launcher/assets/**
 !android-mod-manager/app/src/main/assets/modloader_bin/**
 *.log
 *.zip
@@ -19,7 +19,6 @@
 pc-runtime/
 solar2d-runtime/
 save-backups/
-DayRLauncher/
 # Local mods under development (never pushed to GitHub)
 dev_mods/
 # Large Blender/WIP art source folders inside mods (keep runtime assets/ tracked)
@@ -27,10 +26,9 @@ mods/*/art/
 *.blend
 *.blend1
 launcher_config.json
-patch_dayr.py
 
 # Rust build artifacts
-dayr-launcher/target/
+geiger-launcher/target/
 **/target/
 
 # Android Studio / Gradle local artifacts

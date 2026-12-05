@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Tactical Battle VFX Overhaul (battle_fx_overhaul) v1.0.0
--- Target: Day R Survival v1.920.1.2+ (Windows PC & Android / ModLoader v2-v4)
+-- Target: 1.920.1.2+ (Windows PC & Geiger Offline / ModLoader v2-v4)
 -- Author: VinhElysia
 -- =============================================================================
 -- Features:
@@ -14,7 +14,7 @@
 --   2. 40x46mm Grenade Launchers (NATO M79 Thumper, Milkor M32 MGL + Vanilla M406
 --      launchers smug_launcher, smug_launcher_cmd, smug26_gl, ch26_launcher):
 --      * Fixes 40mm launchers firing rocket-propelled missiles with rocket exhaust.
---      * Uses Day R's parabolic 2.5D launcherGrenade arc with a split Escape from
+--      * Uses the vanilla parabolic 2.5D launcherGrenade arc with a split Escape from
 --        Tarkov 3D M406 golden-dome top-down 40mm HE warhead (tarkov_40mm_warhead.png)
 --        and a 6-frame directional 40mm high-low propellant smoke cone (gl_thumper_smoke.png).
 --   3. Flash-Hider Firearms (SVD, SVK, SR-3M Vikhr, M4A1, M16A4, AUG A3, Mk 14 EBR,
@@ -164,7 +164,7 @@ local function installAssetOverlay()
             end
         end
 
-        -- Day R loads battle muzzle-flash sprite sheets via graphics.newImageSheet(entry.pathFile, entry)!
+        -- Solar2D loads battle muzzle-flash sprite sheets via graphics.newImageSheet(entry.pathFile, entry)!
         if type(_G.graphics.newImageSheet) == "function" then
             local origNewImageSheet = _G.graphics.newImageSheet
             _G.graphics.newImageSheet = function(filename, arg1, arg2)

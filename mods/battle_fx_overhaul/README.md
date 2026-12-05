@@ -1,6 +1,6 @@
 # Tactical Battle VFX Overhaul (`battle_fx_overhaul` v1.0.0)
 
-Cross-platform battle firing and projectile VFX overhaul for **Day R Survival `1.920.1.2+`** (Windows PC & Android `Day R Offline`, ModLoader v2–v4).
+Cross-platform battle firing and projectile VFX overhaul for **`1.920.1.2+`** (Windows PC & Android `Geiger Offline`, ModLoader v2–v4).
 
 ## What It Overhauls
 
@@ -16,7 +16,7 @@ Cross-platform battle firing and projectile VFX overhaul for **Day R Survival `1
    - **Covered Weapons**:
      - *NATO & US Military Arsenal*: `M79 "Thumper"` (single lob), `Milkor M32 MGL` (2-round rapid volley)
      - *Vanilla*: `M406` smuggler & event grenade launchers (`smug_launcher`, `smug_launcher_cmd`, `smug26_gl`, `ch26_launcher`)
-   - Replaces the rocket-launcher missile and rocket exhaust flame with Day R's parabolic 2.5D grenade-lobbing arc (`launcherGrenade`), firing a top-down **Escape from Tarkov 3D M406 40x46mm HE warhead** (split cleanly from its M118 shell casing) paired with a 6-frame directional 40mm high-low propellant smoke cone (`gl_thumper_smoke.png`).
+   - Replaces the rocket-launcher missile and rocket exhaust flame with the vanilla parabolic 2.5D grenade-lobbing arc (`launcherGrenade`), firing a top-down **Escape from Tarkov 3D M406 40x46mm HE warhead** (split cleanly from its M118 shell casing) paired with a 6-frame directional 40mm high-low propellant smoke cone (`gl_thumper_smoke.png`).
 
 3. **3-Prong / Birdcage Flash-Hider Firearms**
    - **Covered Weapons**: `SVD`, `SVK`, `SR-3M Vikhr`, `HK MP5A3`, `HK UMP-45`, `FN P90`, `KRISS Vector`, `Colt M4A1`, `Colt M16A4`, `Steyr AUG A3`, `Mk 14 EBR`, `SAG AK-545`, `ADAR 2-15`.

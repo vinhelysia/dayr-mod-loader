@@ -1,5 +1,5 @@
--- Smart Navigator (smart_navigator v1.1.1)
--- Cross-platform shortest-detour world map pathfinding for Day R Survival 1.920.1.2+
+-- Smart Navigator (smart_navigator v1.1.2)
+-- Cross-platform shortest-detour world map pathfinding for 1.920.1.2+
 -- Works on Windows PC & Android (Single-Tap and Double-Tap modes) across all vehicles.
 -- Clean-room Lua 5.1 module. Zero custom items; 100% save-safe.
 
@@ -72,7 +72,10 @@ end
 -- ============================================================================
 -- 1. Compact Biome Tile Cache (512 byte-strings of length 512 per macro-tile)
 -- ============================================================================
-local okNativePlugin, nativeAccel = pcall(require, "plugin.dayr_native")
+local okNativePlugin, nativeAccel = pcall(require, "plugin.geiger_native")
+if not (okNativePlugin and type(nativeAccel) == "table" and type(nativeAccel.decode_biome_rows) == "function") then
+    okNativePlugin, nativeAccel = pcall(require, "plugin.dayr_native")
+end
 if not (okNativePlugin and type(nativeAccel) == "table" and type(nativeAccel.decode_biome_rows) == "function") then
     nativeAccel = nil
 end

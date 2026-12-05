@@ -17,8 +17,8 @@ Bản offline chạy song song và không ảnh hưởng tới app Play Store ch
 
 **Tải về (chỉ tải từ GitHub chính thức):**
 https://github.com/vinhelysia/geiger-mod-loader/releases
-- `DayR-Launcher.exe` -> Geiger Launcher (Windows)
-- `DayRModManager.apk` -> Geiger Mod Loader (Android)
+- `Geiger-Launcher.exe` -> Geiger Launcher (Windows)
+- `GeigerModManager.apk` -> Geiger Mod Loader (Android)
 
 **Bộ này có gì?**
 - Forge Core v4.0: mod `.zip`/`.json`, phụ thuộc phiên bản, Kho Mod trực tuyến, Cập nhật tất cả 1 chạm.
@@ -36,14 +36,14 @@ https://github.com/vinhelysia/geiger-mod-loader/releases
 **Yêu cầu:** Windows 10/11 64-bit (khuyến nghị), dung lượng trống vài GB, có mạng ở lần cài đầu, file game `.xapk` hoặc `.apk` (ưu tiên 1.920.1.2).
 
 **1. Đặt launcher**
-- Tải `DayR-Launcher.exe` từ Releases.
-- Bỏ vào thư mục riêng, ví dụ `D:\DayR\` - nên tránh `Program Files` nếu không có quyền ghi.
+- Tải `Geiger-Launcher.exe` từ Releases.
+- Bỏ vào thư mục riêng, ví dụ `D:\Geiger\` - nên tránh `Program Files` nếu không có quyền ghi.
 - Nếu SmartScreen chặn: More info -> Run anyway (Thông tin thêm -> Vẫn chạy). File hiện chưa ký số.
 
 **2. Chọn game**
-- Mở `DayR-Launcher.exe`.
+- Mở `Geiger-Launcher.exe`.
 - Tab TRÒ CHƠI -> Chọn .xapk / .apk, hoặc kéo-thả file game vào cửa sổ.
-- Chưa có file? Bấm **Tải .xapk (Uptodown)** (https://day-r.en.uptodown.com/android) hoặc **APKPure** (https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr) để tải gói game miễn phí chính thức.
+- Chưa có file? Bấm **Tải .xapk (Uptodown)** ([link Uptodown](https://day-r.en.uptodown.com/android)) hoặc **APKPure** ([link APKPure](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)) để tải gói game miễn phí chính thức.
 
 **3. Cài và chơi**
 - Bấm CÀI & CHƠI.
@@ -92,8 +92,7 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 **Nguyên tắc:** thoát game trước khi nhập/nạp save; giữ bản ZIP gốc; bật đúng mod mà save cần trước khi load.
 
 **Vị trí save Windows**
-`%APPDATA%\DayR\Documents`
-Launcher tự backup save hiện có vào `save-backups/` trước khi nhập.
+Launcher tự tìm thư mục save Windows cục bộ và backup save hiện có vào `save-backups/` trước khi nhập.
 
 **Windows -> Android**
 1. Windows: tab TRÒ CHƠI -> Xuất Save (.zip).
@@ -102,7 +101,7 @@ Launcher tự backup save hiện có vào `save-backups/` trước khi nhập.
 4. Ở mục vừa nhập -> NẠP VÀO GAME -> Sao lưu & Nạp Save.
 
 **Android -> Windows**
-1. Android: tab LƯU GAME -> LẤY SAVE TỪ DAY R -> Mở & Trích xuất.
+1. Android: tab LƯU GAME -> Sao lưu hiện tại -> Mở & Trích xuất.
 2. Quay lại app -> XUẤT .ZIP -> chép ZIP sang PC.
 3. Windows: tab TRÒ CHƠI -> Nhập Save (.zip) -> CHƠI NGAY.
 
@@ -140,7 +139,7 @@ Launcher tự backup save hiện có vào `save-backups/` trước khi nhập.
 - UI ghi "ModLoader V2" nhưng giới thiệu v3.2? Nhãn UI cũ; engine thực tế là v3.2 (theo README/code).
 
 **Checklist**
-- [ ] Đã cài đúng DayR-Launcher.exe
+- [ ] Đã cài đúng Geiger-Launcher.exe
 - [ ] Đã có file game .xapk/.apk
 - [ ] Đã bật đúng mod
 - [ ] Đã Làm mới Index
