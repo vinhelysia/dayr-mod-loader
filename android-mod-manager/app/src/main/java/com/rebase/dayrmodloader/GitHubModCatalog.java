@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 public final class GitHubModCatalog {
     public static final String GITHUB_REPO_OWNER = "vinhelysia";
@@ -86,6 +88,9 @@ public final class GitHubModCatalog {
         public final String iconUrl;
         public final List<RemoteFile> files;
         public final long totalBytes;
+        public final String zipRepoPath;
+        public final long zipSize;
+        public final String zipSha256;
         public final List<String> dependencyIds;
         public final String githubUrl;
 
@@ -104,6 +109,30 @@ public final class GitHubModCatalog {
                 long totalBytes,
                 List<String> dependencyIds,
                 String githubUrl) {
+            this(
+                    id, name, version, author, gameVersion, description, entryScript,
+                    kind, iconRelPath, iconUrl, files, totalBytes,
+                    null, 0L, null, dependencyIds, githubUrl);
+        }
+
+        public RemoteMod(
+                String id,
+                String name,
+                String version,
+                String author,
+                String gameVersion,
+                String description,
+                String entryScript,
+                ModEntry.Kind kind,
+                String iconRelPath,
+                String iconUrl,
+                List<RemoteFile> files,
+                long totalBytes,
+                String zipRepoPath,
+                long zipSize,
+                String zipSha256,
+                List<String> dependencyIds,
+                String githubUrl) {
             this.id = id;
             this.name = name;
             this.version = version;
@@ -116,6 +145,9 @@ public final class GitHubModCatalog {
             this.iconUrl = iconUrl;
             this.files = files;
             this.totalBytes = totalBytes;
+            this.zipRepoPath = zipRepoPath;
+            this.zipSize = zipSize;
+            this.zipSha256 = zipSha256;
             this.dependencyIds = dependencyIds;
             this.githubUrl = githubUrl;
         }
@@ -157,7 +189,17 @@ public final class GitHubModCatalog {
         return lower.endsWith(".blend")
                 || lower.endsWith(".blend1")
                 || lower.endsWith(".zip")
-                || lower.endsWith(".disabled");
+                || lower.endsWith(".disabled")
+                || lower.endsWith(".lu")
+                || lower.endsWith(".meta");
+    }
+
+    public static boolean isSafeZipRepoPath(String zp) {
+        if (zp == null) return false;
+        String trimmed = zp.trim();
+        return (trimmed.startsWith("mod_packages/") || trimmed.startsWith("mods/"))
+                && trimmed.toLowerCase(Locale.ROOT).endsWith(".zip")
+                && ModStore.isSafeRelativePath(trimmed);
     }
 
     public static String encodeUrlPath(String path) {
@@ -394,17 +436,30 @@ public final class GitHubModCatalog {
 
             Map<String, List<RemoteFile>> folderMap = new TreeMap<>();
             List<RemoteFile> flatJsonFiles = new ArrayList<>();
+            Map<String, RemoteFile> zipPackages = new HashMap<>();
 
             for (int i = 0; i < tree.length(); i++) {
                 JSONObject item = tree.optJSONObject(i);
                 if (item == null) continue;
                 if (!"blob".equals(item.optString("type", ""))) continue;
                 String path = item.optString("path", "");
+                long size = Math.max(0L, item.optLong("size", 0L));
+                if (path.startsWith("mod_packages/")) {
+                    String afterPkg = path.substring("mod_packages/".length());
+                    if (!afterPkg.contains("/")
+                            && afterPkg.toLowerCase(Locale.ROOT).endsWith(".zip")
+                            && ModStore.isSafeRelativePath(path)) {
+                        String stem = afterPkg.substring(0, afterPkg.length() - 4);
+                        if (!stem.isEmpty()) {
+                            zipPackages.put(stem, new RemoteFile(afterPkg, path, size));
+                        }
+                    }
+                    continue;
+                }
                 if (!path.startsWith("mods/")) continue;
                 String afterMods = path.substring("mods/".length());
                 if (afterMods.isEmpty()) continue;
 
-                long size = Math.max(0L, item.optLong("size", 0L));
                 int slash = afterMods.indexOf('/');
                 if (slash > 0) {
                     String folderName = afterMods.substring(0, slash);
@@ -504,9 +559,17 @@ public final class GitHubModCatalog {
                         }
                         String ghUrl = "https://github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME
                                 + "/tree/" + GITHUB_REPO_BRANCH + "/mods/" + encodeUrlPath(folderName);
+                        RemoteFile pkgZip = zipPackages.get(folderName);
+                        if (pkgZip == null) {
+                            pkgZip = zipPackages.get(id);
+                        }
                         out.add(new RemoteMod(
                                 id, name, version, author, gameVersion, description, entryScript,
-                                ModEntry.Kind.FOLDER_LUA, iconRel, iconUrl, files, totalBytes, deps, ghUrl));
+                                ModEntry.Kind.FOLDER_LUA, iconRel, iconUrl, files, totalBytes,
+                                pkgZip != null ? pkgZip.repoPath : null,
+                                pkgZip != null ? pkgZip.size : 0L,
+                                null,
+                                deps, ghUrl));
                         return null;
                     });
                 }
@@ -612,6 +675,14 @@ public final class GitHubModCatalog {
                 }
 
                 List<String> deps = parseDependencies(item.opt("dependencies"));
+                String rawZipPath = item.optString("zip_path", "").trim();
+                String zipRepoPath = isSafeZipRepoPath(rawZipPath) ? rawZipPath : null;
+                long zipSize = Math.max(0L, item.optLong("zip_size", 0L));
+                String rawSha = item.optString("zip_sha256", "").trim();
+                String zipSha256 = (rawSha.length() == 64 && rawSha.matches("^[0-9a-fA-F]{64}$"))
+                        ? rawSha.toLowerCase(Locale.ROOT)
+                        : null;
+
                 String effectiveId = (kind == ModEntry.Kind.FLAT_JSON && !entryScript.isEmpty())
                         ? entryScript
                         : id;
@@ -621,7 +692,8 @@ public final class GitHubModCatalog {
                                 : "/blob/" + GITHUB_REPO_BRANCH + "/mods/" + encodeUrlPath(entryScript));
                 out.add(new RemoteMod(
                         effectiveId, name, version, author, gameVersion, description, entryScript,
-                        kind, iconRel, iconUrl, files, totalBytes, deps, ghUrl));
+                        kind, iconRel, iconUrl, files, totalBytes,
+                        zipRepoPath, zipSize, zipSha256, deps, ghUrl));
             }
             Collections.sort(out, (a, b) -> a.name.toLowerCase(Locale.ROOT).compareTo(b.name.toLowerCase(Locale.ROOT)));
             return out;
@@ -702,6 +774,29 @@ public final class GitHubModCatalog {
             throw new IOException("Failed to create temp staging folder");
         }
         try {
+            if (mod.zipRepoPath != null && !mod.zipRepoPath.isEmpty()) {
+                File tmpZip = new File(cacheDir, "gh_pkg_" + modId + "_" + System.currentTimeMillis() + ".zip");
+                try {
+                    boolean zipDownloaded = downloadZipWithProgress(
+                            rawGithubUrl(mod.zipRepoPath),
+                            mod.zipSize,
+                            mod.zipSha256,
+                            modId,
+                            tmpZip,
+                            cb);
+                    if (zipDownloaded) {
+                        if (cb != null) cb.onProgress(92, modId + ".zip · extracting...");
+                        File extractedRoot = extractModZipToDir(tmpZip, stage, mod.entryScript);
+                        String installed = modStore.installFolderFromDir(modId, extractedRoot);
+                        if (cb != null) cb.onProgress(100, installed);
+                        return installed;
+                    }
+                } finally {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpZip.delete();
+                }
+            }
+
             final int totalFiles = mod.files.size();
             final String stageCanon = stage.getCanonicalPath() + File.separator;
             for (RemoteFile f : mod.files) {
@@ -787,6 +882,162 @@ public final class GitHubModCatalog {
         } finally {
             deleteRecursively(stage);
         }
+    }
+
+    private static boolean downloadZipWithProgress(
+            String zipUrl,
+            long declaredSize,
+            String expectedSha256,
+            String modId,
+            File destZip,
+            ProgressCallback cb) throws IOException {
+        HttpURLConnection conn;
+        try {
+            conn = openFollowingHttpsRedirects(zipUrl, false);
+        } catch (IOException e) {
+            if (e.getMessage() != null && e.getMessage().contains("HTTP 404")) {
+                return false;
+            }
+            throw e;
+        }
+        try {
+            long contentLength = conn.getContentLengthLong();
+            long totalHint = contentLength > 0 ? contentLength : declaredSize;
+            if (totalHint > MAX_MOD_TOTAL_BYTES) {
+                throw new IOException("Mod archive exceeds 64 MB size limit");
+            }
+            MessageDigest sha256;
+            try {
+                sha256 = MessageDigest.getInstance("SHA-256");
+            } catch (Exception e) {
+                throw new IOException("SHA-256 unavailable", e);
+            }
+            long downloaded = 0L;
+            int lastReportedPct = -1;
+            try (InputStream is = new BufferedInputStream(conn.getInputStream());
+                 FileOutputStream fos = new FileOutputStream(destZip)) {
+                byte[] buf = new byte[32_768];
+                int n;
+                while ((n = is.read(buf)) >= 0) {
+                    if (n == 0) continue;
+                    downloaded += n;
+                    if (downloaded > MAX_MOD_TOTAL_BYTES) {
+                        throw new IOException("Mod archive exceeded 64 MB size limit");
+                    }
+                    sha256.update(buf, 0, n);
+                    fos.write(buf, 0, n);
+                    if (cb != null) {
+                        int pct = totalHint > 0
+                                ? Math.min(88, Math.max(4, (int) ((downloaded * 88L) / totalHint)))
+                                : 45;
+                        if (pct != lastReportedPct) {
+                            lastReportedPct = pct;
+                            long kbDone = downloaded / 1024L;
+                            String msg = totalHint > 0
+                                    ? (modId + ".zip (" + kbDone + " / " + (totalHint / 1024L) + " KB)")
+                                    : (modId + ".zip (" + kbDone + " KB)");
+                            cb.onProgress(pct, msg);
+                        }
+                    }
+                }
+            }
+            if (expectedSha256 != null && !expectedSha256.isEmpty()) {
+                byte[] dig = sha256.digest();
+                StringBuilder hex = new StringBuilder(64);
+                for (byte b : dig) {
+                    hex.append(String.format(Locale.US, "%02x", b & 0xFF));
+                }
+                if (!hex.toString().equalsIgnoreCase(expectedSha256.trim())) {
+                    throw new IOException("SHA-256 mismatch for " + modId + ".zip");
+                }
+            }
+            return true;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static File extractModZipToDir(File zipFile, File stage, String entryScript) throws IOException {
+        String stageCanonical = stage.getCanonicalPath() + File.separator;
+        long totalUncompressed = 0L;
+        int fileCount = 0;
+        byte[] buf = new byte[16_384];
+
+        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String rawName = entry.getName().replace('\\', '/');
+                if (rawName.startsWith("__MACOSX/")
+                        || rawName.endsWith("/.DS_Store")
+                        || ".DS_Store".equals(rawName)) {
+                    continue;
+                }
+                File out = new File(stage, rawName.replace('/', File.separatorChar));
+                if (!out.getCanonicalPath().startsWith(stageCanonical)) {
+                    throw new IOException("Blocked unsafe zip path: " + rawName);
+                }
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                String checkRel = rawName;
+                int firstSlash = rawName.indexOf('/');
+                if (firstSlash > 0) {
+                    checkRel = rawName.substring(firstSlash + 1);
+                }
+                if (shouldSkipRepoModPath(checkRel)) {
+                    continue;
+                }
+                fileCount++;
+                if (fileCount > MAX_MOD_FILES) {
+                    throw new IOException("Mod archive exceeds " + MAX_MOD_FILES + " file limit");
+                }
+                File parent = out.getParentFile();
+                if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                    throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
+                }
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = zis.read(buf)) >= 0) {
+                        if (n == 0) continue;
+                        totalUncompressed += n;
+                        if (totalUncompressed > MAX_MOD_TOTAL_BYTES) {
+                            throw new IOException("Decompressed mod archive exceeds 64 MB limit");
+                        }
+                        fos.write(buf, 0, n);
+                    }
+                }
+            }
+        }
+
+        File modRoot = null;
+        if (new File(stage, "mod.json").isFile()
+                || new File(stage, "init.lua").isFile()
+                || (entryScript != null && !entryScript.isEmpty() && new File(stage, entryScript).isFile())) {
+            modRoot = stage;
+        } else {
+            File[] children = stage.listFiles();
+            if (children != null) {
+                File singleDir = null;
+                int dirCount = 0;
+                for (File c : children) {
+                    if (c.isDirectory()) {
+                        dirCount++;
+                        singleDir = c;
+                    }
+                }
+                if (dirCount == 1 && singleDir != null
+                        && (new File(singleDir, "mod.json").isFile()
+                        || new File(singleDir, "init.lua").isFile()
+                        || (entryScript != null && !entryScript.isEmpty() && new File(singleDir, entryScript).isFile()))) {
+                    modRoot = singleDir;
+                }
+            }
+        }
+        if (modRoot == null) {
+            throw new IOException("Mod archive missing mod.json and init.lua");
+        }
+        deleteRecursively(new File(modRoot, "art"));
+        return modRoot;
     }
 
     public static Bitmap loadThumbnail(Context ctx, String cacheKey, String iconUrl, int targetPx) {

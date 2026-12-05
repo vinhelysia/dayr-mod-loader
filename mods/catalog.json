@@ -13,6 +13,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 142441,
+      "zip_path": "mod_packages/ak50_m21.zip",
+      "zip_size": 106878,
+      "zip_sha256": "52716c934609d91d64a99b8253d6f0f694033211230b7b2bc3c87f983b6b0314",
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
@@ -63,6 +66,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 361743,
+      "zip_path": "mod_packages/arsenal_9x39.zip",
+      "zip_size": 329760,
+      "zip_sha256": "23e45f52376079641e5e6df93cb2a8a96dd26e7332bf12e119f3019db55d231d",
       "files": [
         {
           "path": "README.md",
@@ -178,6 +184,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 236652,
+      "zip_path": "mod_packages/ash12_127x55.zip",
+      "zip_size": 215753,
+      "zip_sha256": "772cff11976d4decae0af085658c792f86ec27c5da69a46c157d5c2bfe6d7c20",
       "files": [
         {
           "path": "assets/ammo_127x55_ps12b.png",
@@ -243,6 +252,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 20683478,
+      "zip_path": "mod_packages/battle_decor.zip",
+      "zip_size": 20699197,
+      "zip_sha256": "328fefb2ed3738e7f4112036a85a76b918819061aa79e4ac80c310b37f58fbd9",
       "files": [
         {
           "path": "assets/dune_1x1_1.png",
@@ -808,6 +820,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 633931,
+      "zip_path": "mod_packages/battle_ground.zip",
+      "zip_size": 634313,
+      "zip_sha256": "f0bfe47e3602bfa358b977636a94edb48fea814f619f6f4c5adc19e629e56ee9",
       "files": [
         {
           "path": "assets/battle_city.jpg",
@@ -872,6 +887,9 @@
         }
       ],
       "total_bytes": 1054658,
+      "zip_path": "mod_packages/battle_prop_blend.zip",
+      "zip_size": 1056781,
+      "zip_sha256": "babd8c2f4bd6c237923020ba559757fa8e0989caf01c79574cd30b72b5458c2c",
       "files": [
         {
           "path": "assets/city_rock.png",
@@ -1057,6 +1075,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 487328,
+      "zip_path": "mod_packages/battle_water.zip",
+      "zip_size": 488527,
+      "zip_sha256": "32004e12aaaebebf03a0a7164404c67b3df20d4162dc16bc037e431f9397bfcb",
       "files": [
         {
           "path": "assets/water1.png",
@@ -1122,6 +1143,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 6762,
+      "zip_path": "mod_packages/belaz_infinite_durability.zip",
+      "zip_size": 6054,
+      "zip_sha256": "5eaef91927bd84f901be3f996235a94d66ea88e9eb2781066691132273e8130a",
       "files": [
         {
           "path": "icon.png",
@@ -1156,6 +1180,9 @@
         }
       ],
       "total_bytes": 88752,
+      "zip_path": "mod_packages/combat_stims.zip",
+      "zip_size": 67480,
+      "zip_sha256": "d9538f2bf6f31c071d7ac6b7b6f9aeb355d16c86429f63101d66270d98480ac5",
       "files": [
         {
           "path": "assets/stim_etg_change.png",
@@ -1201,6 +1228,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 61386,
+      "zip_path": "mod_packages/dayr_loot_ui_framework.zip",
+      "zip_size": 18309,
+      "zip_sha256": "8e423659428dff54d7ab40ddba8ba1e3eb9506fa33e65fc2c35d34e968e8ccbb",
       "files": [
         {
           "path": "README.md",
@@ -1236,6 +1266,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 43948,
+      "zip_path": "mod_packages/item_spawner_android.zip",
+      "zip_size": 13181,
+      "zip_sha256": "9d90bc1689424839a160acd2bfead425733d8af77520eb3ddaf362888a574320",
       "files": [
         {
           "path": "icon.png",
@@ -1266,6 +1299,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 46726,
+      "zip_path": "mod_packages/item_spawner_pc.zip",
+      "zip_size": 13389,
+      "zip_sha256": "61e28d6ac29583a1cb23fe7c406b7a6458c3b9be10edd005eb9df3713561e1e5",
       "files": [
         {
           "path": "icon.png",
@@ -1296,6 +1332,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 2197643,
+      "zip_path": "mod_packages/nato_us_arsenal.zip",
+      "zip_size": 2114244,
+      "zip_sha256": "660ec03900a7d167e72b5dfd9af15e9869ad2b64e1906cae58bf02a5791234d8",
       "files": [
         {
           "path": "README.md",
@@ -1751,6 +1790,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 31905,
+      "zip_path": "mod_packages/pc_qol.zip",
+      "zip_size": 12035,
+      "zip_sha256": "403fbff682f2d6d4e3c7381dc1ae8e082a80b6d52363701f35783a8a74b136f8",
       "files": [
         {
           "path": "README.md",
@@ -1791,6 +1833,9 @@
         }
       ],
       "total_bytes": 146867,
+      "zip_path": "mod_packages/relics_of_the_road.zip",
+      "zip_size": 138176,
+      "zip_sha256": "bda5b7b24ba68df830cc24294b9c5787c824616fba7886a9f599415c08ae3c84",
       "files": [
         {
           "path": "README.md",
@@ -1841,6 +1886,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 1452583,
+      "zip_path": "mod_packages/ru_civilian_arsenal.zip",
+      "zip_size": 1387868,
+      "zip_sha256": "a3fdada4d1a96e4cb0cf1ce427cc4d484836069ce3618d6fbd3a33c9c5b34af6",
       "files": [
         {
           "path": "README.md",
@@ -2156,6 +2204,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 61595,
+      "zip_path": "mod_packages/smart_navigator.zip",
+      "zip_size": 16665,
+      "zip_sha256": "e0bea158070f4b5f97708cf1ba25fb7d21fadbfa7ee5d9c659812ab14562cc03",
       "files": [
         {
           "path": "README.md",
@@ -2191,6 +2242,9 @@
       "entry": "init.lua",
       "dependencies": [],
       "total_bytes": 42044,
+      "zip_path": "mod_packages/wasteland_caps.zip",
+      "zip_size": 21541,
+      "zip_sha256": "053fe64e9d68ffedb3c2b1b2be72305fd05746d2b250c71d7db13f0480747211",
       "files": [
         {
           "path": "README.md",

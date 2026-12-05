@@ -77,6 +77,9 @@ pub struct RemoteModEntry {
     pub icon_url: Option<String>,
     pub files: Vec<RemoteModFile>,
     pub total_bytes: u64,
+    pub zip_repo_path: Option<String>,
+    pub zip_size: Option<u64>,
+    pub zip_sha256: Option<String>,
     pub dependencies: Vec<RemoteModDependency>,
     pub github_url: String,
 }
@@ -93,6 +96,8 @@ pub struct TreeModStub {
     pub kind: ModKind,
     pub files: Vec<RemoteModFile>,
     pub total_bytes: u64,
+    pub zip_repo_path: Option<String>,
+    pub zip_size: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +147,15 @@ pub fn should_skip_repo_mod_path(rel: &str) -> bool {
         || lower.ends_with(".blend1")
         || lower.ends_with(".zip")
         || lower.ends_with(".disabled")
+        || lower.ends_with(".lu")
+        || lower.ends_with(".meta")
+}
+
+pub fn is_safe_zip_repo_path(zp: &str) -> bool {
+    let trimmed = zp.trim();
+    (trimmed.starts_with("mod_packages/") || trimmed.starts_with("mods/"))
+        && trimmed.to_ascii_lowercase().ends_with(".zip")
+        && is_safe_mod_rel_path(trimmed)
 }
 
 pub fn encode_url_path(path: &str) -> String {
@@ -283,9 +297,22 @@ pub fn parse_github_tree_stubs(tree_json: &str) -> Result<Vec<TreeModStub>> {
 
     let mut folder_files: BTreeMap<String, Vec<RemoteModFile>> = BTreeMap::new();
     let mut flat_json_files: Vec<(String, RemoteModFile)> = Vec::new();
+    let mut zip_packages: HashMap<String, (String, u64)> = HashMap::new();
 
     for item in parsed.tree {
         if item.kind != "blob" {
+            continue;
+        }
+        if let Some(after_pkg) = item.path.strip_prefix("mod_packages/") {
+            if !after_pkg.contains('/')
+                && after_pkg.to_ascii_lowercase().ends_with(".zip")
+                && is_safe_mod_rel_path(&item.path)
+            {
+                let stem = &after_pkg[..after_pkg.len() - 4];
+                if !stem.is_empty() {
+                    zip_packages.insert(stem.to_string(), (item.path, item.size));
+                }
+            }
             continue;
         }
         let Some(after_mods) = item.path.strip_prefix("mods/") else {
@@ -343,11 +370,14 @@ pub fn parse_github_tree_stubs(tree_json: &str) -> Result<Vec<TreeModStub>> {
             continue;
         }
         let total_bytes: u64 = files.iter().map(|f| f.size).sum();
+        let pkg = zip_packages.get(&folder_id).cloned();
         stubs.push(TreeModStub {
             id: folder_id,
             kind: ModKind::FolderLua,
             files,
             total_bytes,
+            zip_repo_path: pkg.as_ref().map(|(p, _)| p.clone()),
+            zip_size: pkg.map(|(_, sz)| sz),
         });
     }
 
@@ -358,6 +388,8 @@ pub fn parse_github_tree_stubs(tree_json: &str) -> Result<Vec<TreeModStub>> {
             kind: ModKind::FlatJson,
             files: vec![file],
             total_bytes,
+            zip_repo_path: None,
+            zip_size: None,
         });
     }
 
@@ -456,6 +488,9 @@ pub fn hydrate_stub_with_mod_json(
         icon_url,
         files: stub.files,
         total_bytes: stub.total_bytes,
+        zip_repo_path: stub.zip_repo_path,
+        zip_size: stub.zip_size,
+        zip_sha256: None,
         dependencies,
         github_url,
     }
@@ -592,6 +627,22 @@ pub fn parse_catalog_json(catalog_json: &str) -> Result<Vec<RemoteModEntry>> {
 
         let dependencies = parse_dependencies_value(item.get("dependencies"));
         let github_url = tree_github_url(&id, &kind, &entry_script);
+        let zip_repo_path = item
+            .get("zip_path")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| is_safe_zip_repo_path(s))
+            .map(str::to_string);
+        let zip_size = item
+            .get("zip_size")
+            .and_then(|v| v.as_u64())
+            .filter(|&sz| sz > 0 && sz <= MAX_MOD_TOTAL_BYTES);
+        let zip_sha256 = item
+            .get("zip_sha256")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(|s| s.to_ascii_lowercase());
 
         out.push(RemoteModEntry {
             id,
@@ -606,6 +657,9 @@ pub fn parse_catalog_json(catalog_json: &str) -> Result<Vec<RemoteModEntry>> {
             icon_url,
             files,
             total_bytes,
+            zip_repo_path,
+            zip_size,
+            zip_sha256,
             dependencies,
             github_url,
         });
@@ -695,6 +749,175 @@ fn fetch_url_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<V
         .call()
         .with_context(|| format!("GET {url} failed"))?;
     read_response_capped(resp, url, max_bytes)
+}
+
+enum ZipFetchOutcome {
+    Bytes(Vec<u8>),
+    NotFoundFallback,
+}
+
+fn fetch_zip_bytes_with_progress<F>(
+    agent: &ureq::Agent,
+    url: &str,
+    max_bytes: usize,
+    declared_size: Option<u64>,
+    mut on_chunk: F,
+) -> Result<ZipFetchOutcome>
+where
+    F: FnMut(u64, Option<u64>),
+{
+    if !url.starts_with("https://") {
+        bail!("refusing non-HTTPS URL: {url}");
+    }
+    let resp = match agent
+        .get(url)
+        .set("User-Agent", &format!("DayR-Launcher/{APP_VERSION}"))
+        .call()
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => return Ok(ZipFetchOutcome::NotFoundFallback),
+        Err(e) => return Err(anyhow::anyhow!("GET {url} failed: {e}")),
+    };
+
+    let header_len = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse::<u64>().ok())
+        .or(declared_size);
+    if let Some(len) = header_len {
+        if len > max_bytes as u64 {
+            bail!("response from {url} exceeds {max_bytes} byte limit");
+        }
+    }
+
+    let mut reader = resp.into_reader();
+    let mut out = Vec::with_capacity(header_len.unwrap_or(65_536).min(8 * 1024 * 1024) as usize);
+    let mut buf = [0u8; 32_768];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if out.len() + n > max_bytes {
+            bail!("download from {url} exceeded {max_bytes} byte limit");
+        }
+        out.extend_from_slice(&buf[..n]);
+        on_chunk(out.len() as u64, header_len);
+    }
+    Ok(ZipFetchOutcome::Bytes(out))
+}
+
+pub fn extract_mod_zip_bytes_to_stage(
+    zip_bytes: &[u8],
+    expected_sha256: Option<&str>,
+    entry_script: &str,
+    stage: &Path,
+) -> Result<()> {
+    if let Some(exp) = expected_sha256 {
+        let digest = Sha256::digest(zip_bytes);
+        let mut actual_hex = String::with_capacity(64);
+        for b in digest {
+            actual_hex.push_str(&format!("{b:02x}"));
+        }
+        if !actual_hex.eq_ignore_ascii_case(exp.trim()) {
+            bail!(
+                "SHA-256 mismatch on downloaded mod archive (expected {}, got {})",
+                exp.trim(),
+                actual_hex
+            );
+        }
+    }
+
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
+        .context("downloaded mod package is not a valid .zip archive")?;
+    if archive.len() > MAX_MOD_FILES * 2 {
+        bail!(
+            "mod zip archive has {} entries (limit {})",
+            archive.len(),
+            MAX_MOD_FILES * 2
+        );
+    }
+
+    let raw_extract = stage.join("__zip_extract_raw");
+    if raw_extract.exists() {
+        let _ = fs::remove_dir_all(&raw_extract);
+    }
+    fs::create_dir_all(&raw_extract)?;
+
+    let extract_res: Result<()> = (|| {
+        let mut total_uncompressed: u64 = 0;
+        let mut file_count: usize = 0;
+
+        for i in 0..archive.len() {
+            let mut zf = archive.by_index(i)?;
+            let raw_name = zf.name().replace('\\', "/");
+            if raw_name.starts_with("__MACOSX/")
+                || raw_name.ends_with("/.DS_Store")
+                || raw_name == ".DS_Store"
+            {
+                continue;
+            }
+            let Some(enclosed) = zf.enclosed_name() else {
+                bail!("blocked unsafe zip path `{}`", zf.name());
+            };
+            if zf.is_dir() {
+                continue;
+            }
+            file_count += 1;
+            if file_count > MAX_MOD_FILES {
+                bail!("mod zip exceeds {MAX_MOD_FILES} file limit");
+            }
+            if zf.size() > MAX_MOD_TOTAL_BYTES {
+                bail!("mod zip entry `{raw_name}` exceeds 64 MB limit");
+            }
+            let out_path = raw_extract.join(enclosed);
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out_f = fs::File::create(&out_path)?;
+            let mut buf = [0u8; 16_384];
+            loop {
+                let n = zf.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total_uncompressed = total_uncompressed.saturating_add(n as u64);
+                if total_uncompressed > MAX_MOD_TOTAL_BYTES {
+                    bail!("decompressed mod zip exceeds 64 MB limit");
+                }
+                std::io::Write::write_all(&mut out_f, &buf[..n])?;
+            }
+        }
+
+        let mod_root = if raw_extract.join("mod.json").is_file()
+            || raw_extract.join(entry_script).is_file()
+            || raw_extract.join("init.lua").is_file()
+        {
+            raw_extract.clone()
+        } else {
+            let mut subdirs = Vec::new();
+            for item in fs::read_dir(&raw_extract)? {
+                let p = item?.path();
+                if p.is_dir() {
+                    subdirs.push(p);
+                }
+            }
+            if subdirs.len() == 1
+                && (subdirs[0].join("mod.json").is_file()
+                    || subdirs[0].join(entry_script).is_file()
+                    || subdirs[0].join("init.lua").is_file())
+            {
+                subdirs.remove(0)
+            } else {
+                bail!("mod zip archive is missing mod.json and {entry_script}");
+            }
+        };
+
+        copy_dir_filtered(&mod_root, stage)?;
+        Ok(())
+    })();
+
+    let _ = fs::remove_dir_all(&raw_extract);
+    extract_res
 }
 
 pub fn load_cached_catalog(cache_dir: &Path) -> Option<RemoteCatalogResult> {
@@ -1053,123 +1276,166 @@ where
     fs::create_dir_all(&stage)?;
 
     let install_res: Result<String> = (|| {
-        let total_files = entry.files.len();
-        let mut parent_dirs: HashSet<std::path::PathBuf> = HashSet::new();
-        for file in &entry.files {
-            if !is_safe_mod_rel_path(&file.rel_path) || should_skip_repo_mod_path(&file.rel_path) {
-                bail!("blocked unsafe mod path `{}`", file.rel_path);
-            }
-            let mut out_path = stage.clone();
-            for seg in file.rel_path.split('/') {
-                out_path.push(seg);
-            }
-            if let Some(parent) = out_path.parent() {
-                parent_dirs.insert(parent.to_path_buf());
+        let mut extracted_from_zip = false;
+        if let Some(zip_repo_path) = entry.zip_repo_path.as_deref() {
+            let zip_url = raw_github_url(zip_repo_path);
+            on_progress(0.05, format!("Downloading {mod_id}.zip..."));
+            match fetch_zip_bytes_with_progress(
+                agent,
+                &zip_url,
+                MAX_MOD_TOTAL_BYTES as usize,
+                entry.zip_size,
+                |done, total| {
+                    let pct = match total.filter(|&t| t > 0) {
+                        Some(tot) => ((done as f32) / (tot as f32) * 0.88).clamp(0.05, 0.88),
+                        None => 0.45,
+                    };
+                    let kb_done = done / 1024;
+                    let msg = match total.filter(|&t| t > 0) {
+                        Some(tot) => {
+                            format!("Downloading {mod_id}.zip ({kb_done} / {} KB)...", tot / 1024)
+                        }
+                        None => format!("Downloading {mod_id}.zip ({kb_done} KB)..."),
+                    };
+                    on_progress(pct, msg);
+                },
+            )? {
+                ZipFetchOutcome::Bytes(zip_bytes) => {
+                    on_progress(0.92, format!("Extracting {mod_id}.zip..."));
+                    extract_mod_zip_bytes_to_stage(
+                        &zip_bytes,
+                        entry.zip_sha256.as_deref(),
+                        &entry.entry_script,
+                        &stage,
+                    )?;
+                    extracted_from_zip = true;
+                }
+                ZipFetchOutcome::NotFoundFallback => {}
             }
         }
-        for dir in parent_dirs {
-            fs::create_dir_all(&dir)?;
-        }
 
-        let workers = total_files.min(PARALLEL_DOWNLOAD_WORKERS).max(1);
-        let cursor = AtomicUsize::new(0);
-        let completed = AtomicUsize::new(0);
-        let downloaded_total = AtomicU64::new(0);
-        let cancelled = AtomicBool::new(false);
-        let first_err: Mutex<Option<anyhow::Error>> = Mutex::new(None);
-        let (prog_tx, prog_rx) = std::sync::mpsc::channel::<(f32, String)>();
-        let files_ref = &entry.files;
-        let stage_ref = &stage;
-        let mod_id_ref = &mod_id;
+        if !extracted_from_zip {
+            let total_files = entry.files.len();
+            let mut parent_dirs: HashSet<std::path::PathBuf> = HashSet::new();
+            for file in &entry.files {
+                if !is_safe_mod_rel_path(&file.rel_path) || should_skip_repo_mod_path(&file.rel_path)
+                {
+                    bail!("blocked unsafe mod path `{}`", file.rel_path);
+                }
+                let mut out_path = stage.clone();
+                for seg in file.rel_path.split('/') {
+                    out_path.push(seg);
+                }
+                if let Some(parent) = out_path.parent() {
+                    parent_dirs.insert(parent.to_path_buf());
+                }
+            }
+            for dir in parent_dirs {
+                fs::create_dir_all(&dir)?;
+            }
 
-        let cursor_ref = &cursor;
-        let completed_ref = &completed;
-        let downloaded_ref = &downloaded_total;
-        let cancelled_ref = &cancelled;
-        let err_ref = &first_err;
+            let workers = total_files.min(PARALLEL_DOWNLOAD_WORKERS).max(1);
+            let cursor = AtomicUsize::new(0);
+            let completed = AtomicUsize::new(0);
+            let downloaded_total = AtomicU64::new(0);
+            let cancelled = AtomicBool::new(false);
+            let first_err: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+            let (prog_tx, prog_rx) = std::sync::mpsc::channel::<(f32, String)>();
+            let files_ref = &entry.files;
+            let stage_ref = &stage;
+            let mod_id_ref = &mod_id;
 
-        std::thread::scope(|s| {
-            for _ in 0..workers {
-                let prog_tx = prog_tx.clone();
-                s.spawn(move || loop {
-                    if cancelled_ref.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let idx = cursor_ref.fetch_add(1, Ordering::Relaxed);
-                    if idx >= total_files {
-                        break;
-                    }
-                    let file = &files_ref[idx];
-                    let cur_bytes = downloaded_ref.load(Ordering::Relaxed);
-                    if cur_bytes >= MAX_MOD_TOTAL_BYTES {
-                        cancelled_ref.store(true, Ordering::Relaxed);
-                        if let Ok(mut eg) = err_ref.lock() {
-                            if eg.is_none() {
-                                *eg = Some(anyhow::anyhow!("mod `{mod_id_ref}` exceeds 64 MB size limit"));
-                            }
+            let cursor_ref = &cursor;
+            let completed_ref = &completed;
+            let downloaded_ref = &downloaded_total;
+            let cancelled_ref = &cancelled;
+            let err_ref = &first_err;
+
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    let prog_tx = prog_tx.clone();
+                    s.spawn(move || loop {
+                        if cancelled_ref.load(Ordering::Relaxed) {
+                            break;
                         }
-                        break;
-                    }
-                    let remaining = MAX_MOD_TOTAL_BYTES.saturating_sub(cur_bytes) as usize;
-                    match fetch_url_bytes(agent, &raw_github_url(&file.repo_path), remaining) {
-                        Ok(bytes) => {
-                            let new_tot = downloaded_ref
-                                .fetch_add(bytes.len() as u64, Ordering::Relaxed)
-                                .saturating_add(bytes.len() as u64);
-                            if new_tot > MAX_MOD_TOTAL_BYTES {
-                                cancelled_ref.store(true, Ordering::Relaxed);
-                                if let Ok(mut eg) = err_ref.lock() {
-                                    if eg.is_none() {
-                                        *eg = Some(anyhow::anyhow!(
-                                            "mod `{mod_id_ref}` exceeds 64 MB size limit"
-                                        ));
-                                    }
-                                }
-                                break;
-                            }
-                            let mut out_path = stage_ref.clone();
-                            for seg in file.rel_path.split('/') {
-                                out_path.push(seg);
-                            }
-                            if let Err(e) = fs::write(&out_path, &bytes) {
-                                cancelled_ref.store(true, Ordering::Relaxed);
-                                if let Ok(mut eg) = err_ref.lock() {
-                                    if eg.is_none() {
-                                        *eg = Some(e.into());
-                                    }
-                                }
-                                break;
-                            }
-                            let done_n = completed_ref.fetch_add(1, Ordering::Relaxed) + 1;
-                            let pct = ((done_n as f32) / (total_files as f32)).min(0.98);
-                            let _ = prog_tx.send((
-                                pct,
-                                format!(
-                                    "Downloading {mod_id_ref}/{} ({done_n}/{total_files})...",
-                                    file.rel_path
-                                ),
-                            ));
+                        let idx = cursor_ref.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total_files {
+                            break;
                         }
-                        Err(e) => {
+                        let file = &files_ref[idx];
+                        let cur_bytes = downloaded_ref.load(Ordering::Relaxed);
+                        if cur_bytes >= MAX_MOD_TOTAL_BYTES {
                             cancelled_ref.store(true, Ordering::Relaxed);
                             if let Ok(mut eg) = err_ref.lock() {
                                 if eg.is_none() {
-                                    *eg = Some(e);
+                                    *eg = Some(anyhow::anyhow!(
+                                        "mod `{mod_id_ref}` exceeds 64 MB size limit"
+                                    ));
                                 }
                             }
                             break;
                         }
-                    }
-                });
-            }
-            drop(prog_tx);
-            while let Ok((pct, msg)) = prog_rx.recv() {
-                on_progress(pct, msg);
-            }
-        });
+                        let remaining = MAX_MOD_TOTAL_BYTES.saturating_sub(cur_bytes) as usize;
+                        match fetch_url_bytes(agent, &raw_github_url(&file.repo_path), remaining) {
+                            Ok(bytes) => {
+                                let new_tot = downloaded_ref
+                                    .fetch_add(bytes.len() as u64, Ordering::Relaxed)
+                                    .saturating_add(bytes.len() as u64);
+                                if new_tot > MAX_MOD_TOTAL_BYTES {
+                                    cancelled_ref.store(true, Ordering::Relaxed);
+                                    if let Ok(mut eg) = err_ref.lock() {
+                                        if eg.is_none() {
+                                            *eg = Some(anyhow::anyhow!(
+                                                "mod `{mod_id_ref}` exceeds 64 MB size limit"
+                                            ));
+                                        }
+                                    }
+                                    break;
+                                }
+                                let mut out_path = stage_ref.clone();
+                                for seg in file.rel_path.split('/') {
+                                    out_path.push(seg);
+                                }
+                                if let Err(e) = fs::write(&out_path, &bytes) {
+                                    cancelled_ref.store(true, Ordering::Relaxed);
+                                    if let Ok(mut eg) = err_ref.lock() {
+                                        if eg.is_none() {
+                                            *eg = Some(e.into());
+                                        }
+                                    }
+                                    break;
+                                }
+                                let done_n = completed_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                                let pct = ((done_n as f32) / (total_files as f32)).min(0.98);
+                                let _ = prog_tx.send((
+                                    pct,
+                                    format!(
+                                        "Downloading {mod_id_ref}/{} ({done_n}/{total_files})...",
+                                        file.rel_path
+                                    ),
+                                ));
+                            }
+                            Err(e) => {
+                                cancelled_ref.store(true, Ordering::Relaxed);
+                                if let Ok(mut eg) = err_ref.lock() {
+                                    if eg.is_none() {
+                                        *eg = Some(e);
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    });
+                }
+                drop(prog_tx);
+                while let Ok((pct, msg)) = prog_rx.recv() {
+                    on_progress(pct, msg);
+                }
+            });
 
-        if let Some(err) = first_err.into_inner().unwrap_or(None) {
-            return Err(err);
+            if let Some(err) = first_err.into_inner().unwrap_or(None) {
+                return Err(err);
+            }
         }
 
         let has_manifest = stage.join("mod.json").is_file();
@@ -1190,6 +1456,7 @@ where
             fs::remove_dir_all(&dest)?;
         }
         copy_dir_filtered(&stage, &dest)?;
+        let _ = crate::bootstrap::precompile_mods_bytecode(mods_dir, None);
         let _ = write_mod_index(mods_dir)?;
         on_progress(1.0, format!("Installed {mod_id}"));
         Ok(mod_id.clone())
@@ -1492,5 +1759,112 @@ mod tests {
         let k3 = thumbnail_cache_key("arsenal_9x39", "1.4.1", "https://example.com/as_val_mod4.png");
         assert_ne!(k1, k2);
         assert_ne!(k2, k3);
+    }
+
+    #[test]
+    fn zip_package_metadata_and_archive_extractor_verify_sha256_and_filter_files() {
+        use std::io::Write;
+
+        let mut zip_buf = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_buf));
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zw.start_file("ak50_m21/mod.json", opts).unwrap();
+            zw.write_all(br#"{"id":"ak50_m21","name":"AK-50","version":"1.5.0"}"#)
+                .unwrap();
+            zw.start_file("ak50_m21/init.lua", opts).unwrap();
+            zw.write_all(b"local ModAPI = ...\nreturn true\n").unwrap();
+            zw.start_file("ak50_m21/assets/rifle.png", opts).unwrap();
+            zw.write_all(b"\x89PNG\r\n\x1a\n").unwrap();
+            zw.start_file("ak50_m21/art/source.blend", opts).unwrap();
+            zw.write_all(b"SKIP_ME").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let digest = Sha256::digest(&zip_buf);
+        let mut sha_hex = String::new();
+        for b in digest {
+            sha_hex.push_str(&format!("{b:02x}"));
+        }
+
+        let catalog_json = serde_json::json!({
+            "schema": 1,
+            "mods": [{
+                "id": "ak50_m21",
+                "name": "AK-50",
+                "version": "1.5.0",
+                "kind": "folder",
+                "entry": "init.lua",
+                "zip_path": "mod_packages/ak50_m21.zip",
+                "zip_size": zip_buf.len(),
+                "zip_sha256": sha_hex,
+                "files": [
+                    { "path": "mod.json", "size": 48 },
+                    { "path": "init.lua", "size": 31 }
+                ]
+            }]
+        })
+        .to_string();
+
+        let parsed = parse_catalog_json(&catalog_json).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(
+            parsed[0].zip_repo_path.as_deref(),
+            Some("mod_packages/ak50_m21.zip")
+        );
+        assert_eq!(parsed[0].zip_size, Some(zip_buf.len() as u64));
+        assert_eq!(parsed[0].zip_sha256.as_deref(), Some(sha_hex.as_str()));
+
+        let stage = std::env::temp_dir().join(format!("dayr_zip_ext_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&stage);
+        fs::create_dir_all(&stage).unwrap();
+
+        // Wrong SHA-256 must fail before installing
+        let bad_sha = "0".repeat(64);
+        assert!(extract_mod_zip_bytes_to_stage(&zip_buf, Some(&bad_sha), "init.lua", &stage).is_err());
+
+        // Valid SHA-256 extracts cleanly and strips art/*.blend
+        extract_mod_zip_bytes_to_stage(&zip_buf, Some(&sha_hex), "init.lua", &stage).unwrap();
+        assert!(stage.join("mod.json").is_file());
+        assert!(stage.join("init.lua").is_file());
+        assert!(stage.join("assets").join("rifle.png").is_file());
+        assert!(!stage.join("art").exists());
+
+        let _ = fs::remove_dir_all(&stage);
+
+        // Verify every real generated mod_packages/*.zip referenced by mods/catalog.json!
+        let ws_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let real_cat_path = ws_root.join("mods").join("catalog.json");
+        if real_cat_path.is_file() {
+            let real_raw = fs::read_to_string(&real_cat_path).unwrap();
+            let entries = parse_catalog_json(&real_raw).unwrap();
+            assert!(!entries.is_empty());
+            for entry in &entries {
+                if entry.kind == ModKind::FolderLua {
+                    let zp = entry.zip_repo_path.as_deref().expect("missing zip_path");
+                    let zip_bytes = fs::read(ws_root.join(zp)).expect("missing zip file on disk");
+                    assert_eq!(entry.zip_size, Some(zip_bytes.len() as u64));
+                    let s2 = std::env::temp_dir().join(format!(
+                        "dayr_real_pkg_{}_{}",
+                        entry.id,
+                        std::process::id()
+                    ));
+                    let _ = fs::remove_dir_all(&s2);
+                    fs::create_dir_all(&s2).unwrap();
+                    extract_mod_zip_bytes_to_stage(
+                        &zip_bytes,
+                        entry.zip_sha256.as_deref(),
+                        &entry.entry_script,
+                        &s2,
+                    )
+                    .unwrap_or_else(|e| panic!("failed extracting {}: {e:#}", entry.id));
+                    assert!(
+                        s2.join("mod.json").is_file() || s2.join(&entry.entry_script).is_file()
+                    );
+                    let _ = fs::remove_dir_all(&s2);
+                }
+            }
+        }
     }
 }
