@@ -17,14 +17,14 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 
 use dayr_launcher::bootstrap::{
-    delete_mod_entry, discover_mods, import_mod_archive_or_json, refresh_runtime_scripts,
-    write_mod_index, write_mod_index_with_opts, DiscoveredMod, ModKind,
+    delete_mod_entry, discover_mods, import_mod_archive_or_json, precompile_mods_bytecode,
+    refresh_runtime_scripts, write_mod_index, write_mod_index_with_opts, DiscoveredMod, ModKind,
 };
 use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::mod_repo::{
     fetch_and_decode_thumbnail, fetch_github_mod_catalog_cached, install_dev_mod_folder,
-    install_remote_mod, load_cached_catalog, resolve_install_order, thumbnail_cache_key,
-    DecodedThumb, RemoteCatalogResult, RemoteModEntry,
+    install_remote_mod_with_options, load_cached_catalog, resolve_bulk_update_order,
+    resolve_install_order, thumbnail_cache_key, DecodedThumb, RemoteCatalogResult, RemoteModEntry,
 };
 use dayr_launcher::patches::{PatchConfig, PatchTarget};
 use dayr_launcher::updater::{
@@ -849,6 +849,11 @@ impl LauncherApp {
         if let Ok(exe) = std::env::current_exe() {
             cleanup_stale_updater_files(&exe);
         }
+        if let Some(cached) = load_cached_catalog(&app.catalog_cache_dir()) {
+            app.remote_mods_status = Some(cached.source_note);
+            app.remote_mods = cached.mods;
+            app.selected_remote_mod_idx = (!app.remote_mods.is_empty()).then_some(0);
+        }
         app.refresh_state(&cc.egui_ctx);
         app.start_app_update_check(false);
         app.log("Client ready.");
@@ -1077,7 +1082,24 @@ impl LauncherApp {
         key
     }
 
+    fn count_updatable_mods(&self) -> usize {
+        self.mods
+            .iter()
+            .filter(|installed| {
+                self.remote_mods
+                    .iter()
+                    .find(|rm| rm.id == installed.id)
+                    .map(|rm| is_version_newer(&rm.version, &installed.version))
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+
     fn start_install_remote_mod(&mut self, target_idx: usize) {
+        self.start_install_remote_mod_ex(target_idx, false);
+    }
+
+    fn start_install_remote_mod_ex(&mut self, target_idx: usize, keep_target_disabled: bool) {
         if self.busy {
             return;
         }
@@ -1093,6 +1115,8 @@ impl LauncherApp {
         let plan = resolve_install_order(&target, &self.remote_mods, &installed_ids);
         let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
         let mods_dir = runtime::resource_dir_for(&rt_dir).join("mods");
+        let luac_override = self.luac_detected.clone();
+        let high_ram_mode = self.cfg.high_ram_mode;
 
         self.busy = true;
         self.progress = 0.0;
@@ -1104,8 +1128,9 @@ impl LauncherApp {
             let mut installed_names = Vec::new();
             for (idx, entry) in plan.iter().enumerate() {
                 let base_p = (idx as f32) / (total_mods as f32);
-                let span = 1.0 / (total_mods as f32);
-                match install_remote_mod(entry, &mods_dir, |p, msg| {
+                let span = 0.90 / (total_mods as f32);
+                let keep_dis = keep_target_disabled && entry.id == target.id;
+                match install_remote_mod_with_options(entry, &mods_dir, keep_dis, false, |p, msg| {
                     let _ = tx.send(WorkerEvent::Progress(base_p + p * span, msg));
                 }) {
                     Ok(id) => installed_names.push(id),
@@ -1118,6 +1143,14 @@ impl LauncherApp {
                     }
                 }
             }
+            let _ = tx.send(WorkerEvent::Progress(
+                0.94,
+                "Updating mod_index.json...".to_string(),
+            ));
+            if !keep_target_disabled || plan.len() > 1 {
+                let _ = precompile_mods_bytecode(&mods_dir, luac_override.as_deref());
+            }
+            let _ = write_mod_index_with_opts(&mods_dir, Some(high_ram_mode));
             let summary = if installed_names.len() > 1 {
                 format!(
                     "Installed {} from GitHub (with dependencies: {}).",
@@ -1128,6 +1161,121 @@ impl LauncherApp {
                 format!("Installed `{}` v{} from GitHub.", target.name, target.version)
             };
             let _ = tx.send(WorkerEvent::Done(Ok(summary)));
+        });
+    }
+
+    fn start_update_all_mods(&mut self) {
+        if self.busy || self.mods.is_empty() {
+            return;
+        }
+        let t = ui_text(self.cfg.language);
+        let installed_snapshot: Vec<(String, String, bool)> = self
+            .mods
+            .iter()
+            .map(|m| (m.id.clone(), m.version.clone(), m.enabled))
+            .collect();
+        let fallback_catalog = self.remote_mods.clone();
+        let cache_dir = self.catalog_cache_dir();
+        let rt_dir = PathBuf::from(&self.cfg.runtime_dir);
+        let mods_dir = runtime::resource_dir_for(&rt_dir).join("mods");
+        let luac_override = self.luac_detected.clone();
+        let high_ram_mode = self.cfg.high_ram_mode;
+        let checking_msg = t.mods_checking_updates.to_string();
+        let all_up_to_date_msg = t.mods_all_up_to_date.to_string();
+
+        let cat_tx = if !self.remote_mods_loading {
+            let (ctx_tx, ctx_rx) = mpsc::channel();
+            self.remote_mods_loading = true;
+            self.remote_mods_loaded_once = true;
+            self.remote_mods_error = None;
+            self.remote_mods_rx = Some(ctx_rx);
+            Some(ctx_tx)
+        } else {
+            None
+        };
+
+        self.busy = true;
+        self.progress = 0.02;
+        self.log(checking_msg.clone());
+        let (tx, rx) = mpsc::channel();
+        self.worker_rx = Some(rx);
+
+        thread::spawn(move || {
+            let _ = tx.send(WorkerEvent::Progress(0.04, checking_msg));
+            let catalog_mods = match fetch_github_mod_catalog_cached(Some(&cache_dir)) {
+                Ok(cat) => {
+                    if let Some(ctx_tx) = &cat_tx {
+                        let _ = ctx_tx.send(Ok(cat.clone()));
+                    }
+                    cat.mods
+                }
+                Err(e) => {
+                    let err_str = format!("{e:#}");
+                    if let Some(ctx_tx) = &cat_tx {
+                        let _ = ctx_tx.send(Err(err_str.clone()));
+                    }
+                    if !fallback_catalog.is_empty() {
+                        fallback_catalog
+                    } else {
+                        let _ = tx.send(WorkerEvent::Done(Err(format!(
+                            "Failed to check mod updates: {err_str}"
+                        ))));
+                        return;
+                    }
+                }
+            };
+
+            let plan = resolve_bulk_update_order(&installed_snapshot, &catalog_mods);
+            if plan.is_empty() {
+                let _ = tx.send(WorkerEvent::Done(Ok(all_up_to_date_msg)));
+                return;
+            }
+
+            let total_mods = plan.len();
+            let mut updated_names = Vec::with_capacity(total_mods);
+            for (idx, item) in plan.iter().enumerate() {
+                let base_p = 0.08 + (idx as f32) * (0.86 / total_mods as f32);
+                let span = 0.86 / total_mods as f32;
+                match install_remote_mod_with_options(
+                    &item.entry,
+                    &mods_dir,
+                    item.keep_disabled,
+                    false,
+                    |p, msg| {
+                        let _ = tx.send(WorkerEvent::Progress(
+                            base_p + p * span,
+                            format!("[{}/{}] {msg}", idx + 1, total_mods),
+                        ));
+                    },
+                ) {
+                    Ok(_) => {
+                        updated_names.push(format!("{} v{}", item.entry.name, item.entry.version))
+                    }
+                    Err(e) => {
+                        if idx > 0 {
+                            let _ = precompile_mods_bytecode(&mods_dir, luac_override.as_deref());
+                            let _ = write_mod_index_with_opts(&mods_dir, Some(high_ram_mode));
+                        }
+                        let _ = tx.send(WorkerEvent::Done(Err(format!(
+                            "Failed to update `{}`: {e:#}",
+                            item.entry.id
+                        ))));
+                        return;
+                    }
+                }
+            }
+
+            let _ = tx.send(WorkerEvent::Progress(
+                0.96,
+                "Compiling Lua 5.1 bytecode & updating mod_index.json...".to_string(),
+            ));
+            let _ = precompile_mods_bytecode(&mods_dir, luac_override.as_deref());
+            let _ = write_mod_index_with_opts(&mods_dir, Some(high_ram_mode));
+            let _ = tx.send(WorkerEvent::Done(Ok(format!(
+                "Updated {} mod(s): {}.",
+                updated_names.len(),
+                updated_names.join(", ")
+            ))));
         });
     }
 
@@ -3170,12 +3318,15 @@ impl LauncherApp {
         let t = ui_text(self.cfg.language);
         let has_dev_mods_dir = self.base_dir.join("dev_mods").is_dir();
 
-        if self.mods_sub_tab == ModsSubTab::BrowseGitHub
-            && !self.remote_mods_loaded_once
-            && !self.remote_mods_loading
-        {
+        if !self.remote_mods_loaded_once && !self.remote_mods_loading {
             self.start_fetch_github_mods();
         }
+        let updatable_count = self.count_updatable_mods();
+        let update_all_lbl = if updatable_count > 0 {
+            format!("{} ({updatable_count})", t.btn_update_all_mods)
+        } else {
+            t.btn_update_all_mods.to_string()
+        };
 
         ui.add_space(10.0);
         let outer_avail = ui.available_size();
@@ -3200,6 +3351,30 @@ impl LauncherApp {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let header_btn_h = 34.0;
+                        let draw_update_all_btn = |ui: &mut egui::Ui, busy: bool, has_mods: bool| {
+                            let (fill, stroke_col, fg) = if updatable_count > 0 {
+                                (Color32::from_rgb(66, 50, 22), SAND_HOVER, SAND_BRIGHT)
+                            } else {
+                                (BG_SURFACE, BORDER_STEEL, SAND_BRIGHT)
+                            };
+                            let resp = ui.add_enabled(
+                                !busy && has_mods,
+                                egui::Button::new(
+                                    RichText::new(&update_all_lbl)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(fg),
+                                )
+                                .fill(fill)
+                                .stroke(Stroke::new(if updatable_count > 0 { 1.5 } else { 1.0 }, stroke_col))
+                                .min_size(Vec2::new(112.0, header_btn_h)),
+                            );
+                            if resp.hovered() && !busy && has_mods {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            resp.clicked()
+                        };
+
                         match self.mods_sub_tab {
                             ModsSubTab::Installed => {
                                 if ui
@@ -3225,6 +3400,9 @@ impl LauncherApp {
                                     self.refresh_mods();
                                     self.log("Regenerated mods/mod_index.json.");
                                 }
+                                if draw_update_all_btn(ui, self.busy, !self.mods.is_empty()) {
+                                    self.start_update_all_mods();
+                                }
                                 if ui
                                     .add(
                                         egui::Button::new(
@@ -3243,6 +3421,17 @@ impl LauncherApp {
                                 }
                             }
                             ModsSubTab::BrowseGitHub => {
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new(t.btn_open_github).size(13.0))
+                                            .min_size(Vec2::new(104.0, header_btn_h)),
+                                    )
+                                    .clicked()
+                                {
+                                    open_url_in_browser(
+                                        "https://github.com/vinhelysia/dayr-mod-loader/tree/main/mods",
+                                    );
+                                }
                                 let refresh_lbl = if self.remote_mods_loading {
                                     t.btn_working
                                 } else {
@@ -3260,19 +3449,11 @@ impl LauncherApp {
                                 {
                                     self.start_fetch_github_mods();
                                 }
+                                if draw_update_all_btn(ui, self.busy, !self.mods.is_empty()) {
+                                    self.start_update_all_mods();
+                                }
                                 if self.remote_mods_loading {
                                     draw_loading_spinner(ui, 18.0, SAND_BRIGHT);
-                                }
-                                if ui
-                                    .add(
-                                        egui::Button::new(RichText::new(t.btn_open_github).size(13.0))
-                                            .min_size(Vec2::new(104.0, header_btn_h)),
-                                    )
-                                    .clicked()
-                                {
-                                    open_url_in_browser(
-                                        "https://github.com/vinhelysia/dayr-mod-loader/tree/main/mods",
-                                    );
                                 }
                             }
                             ModsSubTab::DevMods => {
@@ -3703,9 +3884,16 @@ impl LauncherApp {
         }
 
         let layout = compute_split_pane_layout(ui.available_size());
+        let remote_updates: HashMap<String, (usize, String)> = self
+            .remote_mods
+            .iter()
+            .enumerate()
+            .map(|(i, rm)| (rm.id.clone(), (i, rm.version.clone())))
+            .collect();
         let mut list_toggle_idx: Option<usize> = None;
         let mut detail_toggle_idx: Option<usize> = None;
         let mut delete_entry: Option<String> = None;
+        let mut update_remote_req: Option<(usize, bool)> = None;
 
         show_responsive_split(
             ui,
@@ -3733,8 +3921,22 @@ impl LauncherApp {
                                 ModKind::FolderLua => "LUA",
                                 ModKind::FlatJson => "JSON",
                             };
-                            let meta_line = format!("v{}  ·  {kind_tag}", m.version);
-                            let badge = if m.enabled {
+                            let remote_update = remote_updates
+                                .get(&m.id)
+                                .filter(|(_, rv)| is_version_newer(rv, &m.version));
+                            let meta_line = if let Some((_, rv)) = remote_update {
+                                format!("v{} -> v{}  ·  {kind_tag}", m.version, rv)
+                            } else {
+                                format!("v{}  ·  {kind_tag}", m.version)
+                            };
+                            let badge = if remote_update.is_some() {
+                                ModCardBadge {
+                                    text: t.mods_badge_update,
+                                    fg: SAND_BRIGHT,
+                                    bg: Color32::from_rgb(56, 44, 22),
+                                    border: SAND_HOVER,
+                                }
+                            } else if m.enabled {
                                 ModCardBadge {
                                     text: t.status_enabled,
                                     fg: Color32::from_rgb(174, 224, 146),
@@ -3839,6 +4041,29 @@ impl LauncherApp {
                                                         }
                                                     }
                                                     ui.add_space(8.0);
+                                                    if let Some((r_idx, new_ver)) = remote_updates
+                                                        .get(&m.id)
+                                                        .filter(|(_, rv)| is_version_newer(rv, &m.version))
+                                                    {
+                                                        let upd_btn = ui.add_enabled(
+                                                            !app.busy,
+                                                            egui::Button::new(
+                                                                RichText::new(format!("{} (v{new_ver})", t.btn_update_mod))
+                                                                    .size(13.0)
+                                                                    .strong()
+                                                                    .color(SAND_BRIGHT),
+                                                            )
+                                                            .fill(Color32::from_rgb(56, 44, 24))
+                                                            .stroke(Stroke::new(1.0, SAND_HOVER))
+                                                            .min_size(Vec2::new(118.0, 32.0)),
+                                                        );
+                                                        if upd_btn.hovered() && !app.busy {
+                                                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                                        }
+                                                        if upd_btn.clicked() {
+                                                            update_remote_req = Some((*r_idx, !m.enabled));
+                                                        }
+                                                    }
                                                     let toggle_lbl = if m.enabled { t.btn_disable_mod } else { t.btn_enable_mod };
                                                     let tog_btn = ui.add(
                                                         egui::Button::new(
@@ -3972,6 +4197,9 @@ impl LauncherApp {
             },
         );
 
+        if let Some((r_idx, keep_dis)) = update_remote_req {
+            self.start_install_remote_mod_ex(r_idx, keep_dis);
+        }
         if let Some(idx) = list_toggle_idx.or(detail_toggle_idx) {
             self.toggle_mod(idx);
         }

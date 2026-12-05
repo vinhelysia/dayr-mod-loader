@@ -870,7 +870,7 @@ where
     })
 }
 
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const APP_VERSION: &str = "1.5.7.1";
 pub const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/vinhelysia/dayr-mod-loader/releases/latest";
 pub const GITHUB_RELEASES_URL: &str = "https://github.com/vinhelysia/dayr-mod-loader/releases";
@@ -1418,6 +1418,17 @@ mod tests {
         assert!(is_version_newer("1.4.0", "v1.3.0"));
         assert!(!is_version_newer("v1.3.0", "1.3.0"));
         assert!(!is_version_newer("v1.2.9", "1.3.0"));
+    }
+
+    #[test]
+    fn four_part_patch_version_compares_correctly() {
+        assert_eq!(parse_version_tuple(APP_VERSION), vec![1, 5, 7, 1]);
+        assert!(is_version_newer("1.5.7.1", "1.5.7"));
+        assert!(is_version_newer("v1.5.7.1", "1.5.7"));
+        assert!(!is_version_newer("1.5.7.1", APP_VERSION));
+        assert!(!is_version_newer("1.5.7", APP_VERSION));
+        assert!(is_version_newer("1.5.7.2", APP_VERSION));
+        assert!(is_version_newer("1.5.8", APP_VERSION));
     }
 
     #[test]

@@ -709,6 +709,35 @@ public final class Strings {
         return isVi(l) ? "Cập nhật v" + version : "Update v" + version;
     }
 
+    public static String btnUpdateAllMods(String l, int count) {
+        if (count > 0) {
+            return isVi(l) ? "Cập nhật tất cả (" + count + ")" : "Update All (" + count + ")";
+        }
+        return isVi(l) ? "Cập nhật tất cả" : "Update All";
+    }
+
+    public static String dlgUpdatingAllModsTitle(String l) {
+        return isVi(l) ? "Đang cập nhật tất cả Mod" : "Updating Installed Mods";
+    }
+
+    public static String dlgCheckingModUpdates(String l) {
+        return isVi(l)
+                ? "Đang kiểm tra bản cập nhật mod trên GitHub..."
+                : "Checking GitHub catalog for mod updates...";
+    }
+
+    public static String toastUpdatedAllMods(String l, int count) {
+        return isVi(l)
+                ? "Đã cập nhật " + count + " mod lên bản mới nhất! Nhấn CHƠI NGAY để vào game."
+                : "Updated " + count + " mod(s) to the latest version! Tap PLAY to launch.";
+    }
+
+    public static String toastAllModsUpToDate(String l) {
+        return isVi(l)
+                ? "Tất cả mod đã cài đều đang ở bản mới nhất!"
+                : "All installed mods are already up to date!";
+    }
+
     public static String btnReinstallRemoteMod(String l) {
         return isVi(l) ? "Cài lại" : "Reinstall";
     }

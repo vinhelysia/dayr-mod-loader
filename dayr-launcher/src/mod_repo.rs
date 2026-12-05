@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::bootstrap::{
     is_safe_mod_rel_path, write_mod_index, ModKind, ModMetadata,
 };
-use crate::updater::APP_VERSION;
+use crate::updater::{is_version_newer, APP_VERSION};
 
 pub const GITHUB_REPO_OWNER: &str = "vinhelysia";
 pub const GITHUB_REPO_NAME: &str = "dayr-mod-loader";
@@ -713,6 +713,124 @@ pub fn resolve_install_order(
     order
 }
 
+#[derive(Debug, Clone)]
+pub struct BulkModUpdateItem {
+    pub entry: RemoteModEntry,
+    pub keep_disabled: bool,
+}
+
+pub fn resolve_bulk_update_order(
+    installed: &[(String, String, bool)],
+    catalog: &[RemoteModEntry],
+) -> Vec<BulkModUpdateItem> {
+    let installed_by_id: HashMap<&str, (&str, bool)> = installed
+        .iter()
+        .map(|(id, ver, enabled)| (id.as_str(), (ver.as_str(), *enabled)))
+        .collect();
+    let by_id: HashMap<&str, &RemoteModEntry> =
+        catalog.iter().map(|m| (m.id.as_str(), m)).collect();
+
+    let mut roots: Vec<(&RemoteModEntry, bool)> = Vec::new();
+    let mut seen_roots: HashSet<&str> = HashSet::new();
+    for (id, cur_ver, enabled) in installed {
+        if !seen_roots.insert(id.as_str()) {
+            continue;
+        }
+        if let Some(&remote) = by_id.get(id.as_str()) {
+            if is_version_newer(&remote.version, cur_ver) {
+                roots.push((remote, *enabled));
+            }
+        }
+    }
+    if roots.is_empty() {
+        return Vec::new();
+    }
+
+    let mut needed_by_enabled: HashSet<String> = HashSet::new();
+    let mut enabled_walked: HashSet<String> = HashSet::new();
+    fn collect_enabled_deps<'a>(
+        mod_entry: &'a RemoteModEntry,
+        by_id: &HashMap<&'a str, &'a RemoteModEntry>,
+        walked: &mut HashSet<String>,
+        needed_by_enabled: &mut HashSet<String>,
+    ) {
+        if !walked.insert(mod_entry.id.clone()) {
+            return;
+        }
+        for dep in &mod_entry.dependencies {
+            needed_by_enabled.insert(dep.id.clone());
+            if let Some(&dep_entry) = by_id.get(dep.id.as_str()) {
+                collect_enabled_deps(dep_entry, by_id, walked, needed_by_enabled);
+            }
+        }
+    }
+    for (root, enabled) in &roots {
+        if *enabled {
+            collect_enabled_deps(root, &by_id, &mut enabled_walked, &mut needed_by_enabled);
+        }
+    }
+
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut order: Vec<BulkModUpdateItem> = Vec::new();
+    fn dfs<'a>(
+        mod_entry: &'a RemoteModEntry,
+        by_id: &HashMap<&'a str, &'a RemoteModEntry>,
+        installed_by_id: &HashMap<&'a str, (&'a str, bool)>,
+        needed_by_enabled: &HashSet<String>,
+        visited: &mut HashSet<String>,
+        order: &mut Vec<BulkModUpdateItem>,
+    ) {
+        if !visited.insert(mod_entry.id.clone()) {
+            return;
+        }
+        for dep in &mod_entry.dependencies {
+            if let Some(&dep_entry) = by_id.get(dep.id.as_str()) {
+                let dep_needs_install_or_update = match installed_by_id.get(dep.id.as_str()) {
+                    None => true,
+                    Some(&(cur_dep_ver, _)) => {
+                        is_version_newer(&dep_entry.version, cur_dep_ver)
+                            || dep
+                                .min_version
+                                .as_deref()
+                                .map(|mv| is_version_newer(mv, cur_dep_ver))
+                                .unwrap_or(false)
+                    }
+                };
+                if dep_needs_install_or_update {
+                    dfs(
+                        dep_entry,
+                        by_id,
+                        installed_by_id,
+                        needed_by_enabled,
+                        visited,
+                        order,
+                    );
+                }
+            }
+        }
+        let keep_disabled = match installed_by_id.get(mod_entry.id.as_str()) {
+            Some(&(_, false)) => !needed_by_enabled.contains(&mod_entry.id),
+            _ => false,
+        };
+        order.push(BulkModUpdateItem {
+            entry: mod_entry.clone(),
+            keep_disabled,
+        });
+    }
+
+    for (root, _) in roots {
+        dfs(
+            root,
+            &by_id,
+            &installed_by_id,
+            &needed_by_enabled,
+            &mut visited,
+            &mut order,
+        );
+    }
+    order
+}
+
 fn read_response_capped(resp: ureq::Response, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     if let Some(len) = resp
         .header("Content-Length")
@@ -1202,6 +1320,19 @@ fn is_valid_image_bytes(bytes: &[u8]) -> bool {
 pub fn install_remote_mod<F>(
     entry: &RemoteModEntry,
     mods_dir: &Path,
+    on_progress: F,
+) -> Result<String>
+where
+    F: FnMut(f32, String),
+{
+    install_remote_mod_with_options(entry, mods_dir, false, true, on_progress)
+}
+
+pub fn install_remote_mod_with_options<F>(
+    entry: &RemoteModEntry,
+    mods_dir: &Path,
+    keep_disabled: bool,
+    finalize_index: bool,
     mut on_progress: F,
 ) -> Result<String>
 where
@@ -1245,12 +1376,23 @@ where
             .next()
             .unwrap_or("pack.json")
             .to_string();
-        let disabled_sibling = mods_dir.join(format!("{safe_name}.disabled"));
-        if disabled_sibling.exists() {
-            let _ = fs::remove_file(&disabled_sibling);
+        let enabled_path = mods_dir.join(&safe_name);
+        let disabled_path = mods_dir.join(format!("{safe_name}.disabled"));
+        if enabled_path.exists() {
+            let _ = fs::remove_file(&enabled_path);
         }
-        fs::write(mods_dir.join(&safe_name), &bytes)?;
-        let _ = write_mod_index(mods_dir)?;
+        if disabled_path.exists() {
+            let _ = fs::remove_file(&disabled_path);
+        }
+        let dest_path = if keep_disabled {
+            &disabled_path
+        } else {
+            &enabled_path
+        };
+        fs::write(dest_path, &bytes)?;
+        if finalize_index {
+            let _ = write_mod_index(mods_dir)?;
+        }
         on_progress(1.0, format!("Installed {safe_name}"));
         return Ok(safe_name);
     }
@@ -1455,9 +1597,14 @@ where
         if dest.exists() {
             fs::remove_dir_all(&dest)?;
         }
-        copy_dir_filtered(&stage, &dest)?;
-        let _ = crate::bootstrap::precompile_mods_bytecode(mods_dir, None);
-        let _ = write_mod_index(mods_dir)?;
+        let final_dest = if keep_disabled { &disabled_dest } else { &dest };
+        copy_dir_filtered(&stage, final_dest)?;
+        if finalize_index {
+            if !keep_disabled {
+                let _ = crate::bootstrap::precompile_mods_bytecode(mods_dir, None);
+            }
+            let _ = write_mod_index(mods_dir)?;
+        }
         on_progress(1.0, format!("Installed {mod_id}"));
         Ok(mod_id.clone())
     })();
@@ -1866,5 +2013,67 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn bulk_update_order_resolves_dependencies_skips_current_and_preserves_disabled() {
+        let catalog_json = r#"{
+            "schema": 1,
+            "mods": [
+                {
+                    "id": "fw_core",
+                    "name": "Framework Core",
+                    "version": "1.2.0",
+                    "kind": "folder",
+                    "entry": "init.lua",
+                    "files": [{ "path": "init.lua", "size": 100 }]
+                },
+                {
+                    "id": "enabled_overhaul",
+                    "name": "Enabled Overhaul",
+                    "version": "1.1.0",
+                    "kind": "folder",
+                    "entry": "init.lua",
+                    "dependencies": [{ "id": "fw_core", "min_version": "1.2.0" }],
+                    "files": [{ "path": "init.lua", "size": 200 }]
+                },
+                {
+                    "id": "disabled_standalone",
+                    "name": "Disabled Standalone",
+                    "version": "2.0.0",
+                    "kind": "folder",
+                    "entry": "init.lua",
+                    "files": [{ "path": "init.lua", "size": 150 }]
+                },
+                {
+                    "id": "already_latest",
+                    "name": "Already Latest",
+                    "version": "1.0.5",
+                    "kind": "folder",
+                    "entry": "init.lua",
+                    "files": [{ "path": "init.lua", "size": 120 }]
+                }
+            ]
+        }"#;
+        let catalog = parse_catalog_json(catalog_json).unwrap();
+        let installed = vec![
+            ("already_latest".to_string(), "1.0.5".to_string(), true),
+            ("disabled_standalone".to_string(), "1.5.0".to_string(), false),
+            ("enabled_overhaul".to_string(), "1.0.0".to_string(), true),
+        ];
+
+        let plan = resolve_bulk_update_order(&installed, &catalog);
+        let summary: Vec<(&str, bool)> = plan
+            .iter()
+            .map(|p| (p.entry.id.as_str(), p.keep_disabled))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("disabled_standalone", true),
+                ("fw_core", false),
+                ("enabled_overhaul", false),
+            ]
+        );
     }
 }

@@ -738,6 +738,104 @@ public final class GitHubModCatalog {
         }
     }
 
+    public static final class BulkUpdateItem {
+        public final RemoteMod mod;
+        public final boolean keepDisabled;
+
+        public BulkUpdateItem(RemoteMod mod, boolean keepDisabled) {
+            this.mod = mod;
+            this.keepDisabled = keepDisabled;
+        }
+    }
+
+    public static List<BulkUpdateItem> resolveBulkUpdateOrder(
+            List<ModEntry> installedMods,
+            List<RemoteMod> catalog) {
+        if (installedMods == null || installedMods.isEmpty() || catalog == null || catalog.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, ModEntry> installedById = new HashMap<>();
+        for (ModEntry m : installedMods) {
+            if (!installedById.containsKey(m.id)) {
+                installedById.put(m.id, m);
+            }
+        }
+        Map<String, RemoteMod> byId = new HashMap<>();
+        for (RemoteMod r : catalog) {
+            byId.put(r.id, r);
+        }
+
+        List<ModEntry> outdatedInstalled = new ArrayList<>();
+        Set<String> seenRootIds = new HashSet<>();
+        for (ModEntry inst : installedMods) {
+            if (!seenRootIds.add(inst.id)) continue;
+            RemoteMod r = byId.get(inst.id);
+            if (r != null && AppUpdater.isVersionNewer(r.version, inst.version)) {
+                outdatedInstalled.add(inst);
+            }
+        }
+        if (outdatedInstalled.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<String> neededByEnabled = new HashSet<>();
+        Set<String> enabledWalked = new HashSet<>();
+        for (ModEntry inst : outdatedInstalled) {
+            if (inst.enabled) {
+                RemoteMod root = byId.get(inst.id);
+                if (root != null) {
+                    collectEnabledDeps(root, byId, enabledWalked, neededByEnabled);
+                }
+            }
+        }
+
+        Set<String> visited = new HashSet<>();
+        List<BulkUpdateItem> order = new ArrayList<>();
+        for (ModEntry inst : outdatedInstalled) {
+            RemoteMod root = byId.get(inst.id);
+            if (root != null) {
+                resolveBulkDfs(root, byId, installedById, neededByEnabled, visited, order);
+            }
+        }
+        return order;
+    }
+
+    private static void collectEnabledDeps(
+            RemoteMod mod,
+            Map<String, RemoteMod> byId,
+            Set<String> walked,
+            Set<String> neededByEnabled) {
+        if (!walked.add(mod.id)) return;
+        for (String depId : mod.dependencyIds) {
+            neededByEnabled.add(depId);
+            RemoteMod dep = byId.get(depId);
+            if (dep != null) {
+                collectEnabledDeps(dep, byId, walked, neededByEnabled);
+            }
+        }
+    }
+
+    private static void resolveBulkDfs(
+            RemoteMod mod,
+            Map<String, RemoteMod> byId,
+            Map<String, ModEntry> installedById,
+            Set<String> neededByEnabled,
+            Set<String> visited,
+            List<BulkUpdateItem> order) {
+        if (!visited.add(mod.id)) return;
+        for (String depId : mod.dependencyIds) {
+            RemoteMod dep = byId.get(depId);
+            if (dep == null) continue;
+            ModEntry curDep = installedById.get(depId);
+            if (curDep == null || AppUpdater.isVersionNewer(dep.version, curDep.version)) {
+                resolveBulkDfs(dep, byId, installedById, neededByEnabled, visited, order);
+            }
+        }
+        ModEntry inst = installedById.get(mod.id);
+        boolean keepDisabled = inst != null && !inst.enabled && !neededByEnabled.contains(mod.id);
+        order.add(new BulkUpdateItem(mod, keepDisabled));
+    }
+
     public static String downloadAndInstallMod(
             RemoteMod mod,
             ModStore modStore,
