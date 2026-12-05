@@ -41,13 +41,15 @@ pub struct DiscoveredMod {
     pub icon_path: Option<PathBuf>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct ModIndexFile {
     schema: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    high_ram_mode: Option<bool>,
     mods: Vec<ModIndexEntry>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct ModIndexEntry {
     id: String,
     kind: String,
@@ -475,6 +477,10 @@ local ModAPI = {
     _assetMap = {},
     _assetResolveCache = {},
     _assetOverlayInstalled = false,
+    highRamMode = false,
+    _pinnedTextures = {},
+    _pinnedTextureMap = {},
+    _pinnedTextureCount = 0,
     _bytecodeCacheHits = 0,
     _logBuffer = {},
     _logPath = nil,
@@ -1178,6 +1184,40 @@ local function installSharedAssetOverlay()
     ModAPI._assetOverlayInstalled = true
 
     local origPathForFile = system.pathForFile
+    local rawNewTexture = (type(graphics) == "table" and type(graphics.newTexture) == "function") and graphics.newTexture or nil
+
+    local function pinTextureOnce(rel, dir, cacheKey)
+        if not rawNewTexture or not dir or type(rel) ~= "string" then
+            return
+        end
+        if ModAPI._pinnedTextureMap[cacheKey] ~= nil or ModAPI._pinnedTextureCount >= 512 then
+            return
+        end
+        local lower = string.lower(rel)
+        local ext4 = string.sub(lower, -4)
+        if ext4 ~= ".png" and ext4 ~= ".jpg" and string.sub(lower, -5) ~= ".jpeg" then
+            ModAPI._pinnedTextureMap[cacheKey] = false
+            return
+        end
+        local okT, tex = pcall(rawNewTexture, { type = "image", filename = rel, baseDir = dir })
+        if okT and tex ~= nil then
+            ModAPI._pinnedTextureMap[cacheKey] = tex
+            ModAPI._pinnedTextures[#ModAPI._pinnedTextures + 1] = tex
+            ModAPI._pinnedTextureCount = ModAPI._pinnedTextureCount + 1
+        else
+            ModAPI._pinnedTextureMap[cacheKey] = false
+        end
+    end
+
+    local function maybePinVanillaPath(vpath)
+        if not ModAPI.highRamMode or type(vpath) ~= "string" or not system.ResourceDirectory then
+            return
+        end
+        local p6 = string.sub(vpath, 1, 6)
+        if p6 == "image/" then
+            pinTextureOnce(vpath, system.ResourceDirectory, "v:" .. vpath)
+        end
+    end
 
     local function isReadableFile(absPath)
         if type(absPath) ~= "string" or absPath == "" then
@@ -1242,8 +1282,10 @@ local function installSharedAssetOverlay()
         if type(a1) == "string" then
             local rel, dir = resolveAsset(a1)
             if not rel then
+                if ModAPI.highRamMode then maybePinVanillaPath(a1) end
                 return origFn(a1, a2, a3, a4, a5, ...)
             end
+            if ModAPI.highRamMode then pinTextureOnce(rel, dir, "m:" .. rel) end
             if isDirToken(a2) then
                 return origFn(rel, dir, a3, a4, a5, ...)
             end
@@ -1251,14 +1293,32 @@ local function installSharedAssetOverlay()
         elseif type(a2) == "string" then
             local rel, dir = resolveAsset(a2)
             if not rel then
+                if ModAPI.highRamMode then maybePinVanillaPath(a2) end
                 return origFn(a1, a2, a3, a4, a5, ...)
             end
+            if ModAPI.highRamMode then pinTextureOnce(rel, dir, "m:" .. rel) end
             if isDirToken(a3) then
                 return origFn(a1, rel, dir, a4, a5, ...)
             end
             return origFn(a1, rel, dir, a3, a4, a5, ...)
         end
         return origFn(a1, a2, a3, a4, a5, ...)
+    end
+
+    ModAPI._pinRegisteredAssets = function()
+        if not ModAPI.highRamMode or not rawNewTexture then
+            return 0
+        end
+        for vpath, _ in pairs(ModAPI._assetMap) do
+            if ModAPI._pinnedTextureCount >= 512 then
+                break
+            end
+            local rel, dir = resolveAsset(vpath)
+            if rel and dir then
+                pinTextureOnce(rel, dir, "m:" .. rel)
+            end
+        end
+        return ModAPI._pinnedTextureCount
     end
 
     system.pathForFile = function(filename, baseDir)
@@ -1286,22 +1346,43 @@ local function installSharedAssetOverlay()
         end
     end
 
-    if type(graphics) == "table" and type(graphics.newTexture) == "function" then
-        local origNewTexture = graphics.newTexture
-        graphics.newTexture = function(options)
-            if type(options) == "table" and type(options.filename) == "string" then
-                local rel, dir = resolveAsset(options.filename)
-                if rel then
-                    local copy = {}
-                    for k, v in pairs(options) do
-                        copy[k] = v
+    if type(graphics) == "table" then
+        if type(graphics.newImageSheet) == "function" then
+            local origNewImageSheet = graphics.newImageSheet
+            graphics.newImageSheet = function(filename, ...)
+                if type(filename) == "string" then
+                    local rel, dir = resolveAsset(filename)
+                    if not rel then
+                        if ModAPI.highRamMode then maybePinVanillaPath(filename) end
+                        return origNewImageSheet(filename, ...)
                     end
-                    copy.filename = rel
-                    copy.baseDir = dir
-                    return origNewTexture(copy)
+                    if ModAPI.highRamMode then pinTextureOnce(rel, dir, "m:" .. rel) end
+                    local a1 = select(1, ...)
+                    if isDirToken(a1) then
+                        return origNewImageSheet(rel, dir, select(2, ...))
+                    end
+                    return origNewImageSheet(rel, dir, ...)
                 end
+                return origNewImageSheet(filename, ...)
             end
-            return origNewTexture(options)
+        end
+        if type(graphics.newTexture) == "function" then
+            local origNewTexture = graphics.newTexture
+            graphics.newTexture = function(options)
+                if type(options) == "table" and type(options.filename) == "string" then
+                    local rel, dir = resolveAsset(options.filename)
+                    if rel then
+                        local copy = {}
+                        for k, v in pairs(options) do
+                            copy[k] = v
+                        end
+                        copy.filename = rel
+                        copy.baseDir = dir
+                        return origNewTexture(copy)
+                    end
+                end
+                return origNewTexture(options)
+            end
         end
     end
 
@@ -2663,6 +2744,15 @@ function ModAPI._fireGameBoot()
         pcall(ModAPI._updateHudWidgets)
     end
     ModAPI._flushLogs()
+    collectgarbage("collect")
+    if ModAPI.highRamMode then
+        collectgarbage("setpause", 320)
+        collectgarbage("setstepmul", 100)
+        writeModLog("4GB+ High-RAM Boost ON (lazy VRAM texture pinning active, gc_pause=320)")
+    else
+        collectgarbage("setpause", 115)
+        collectgarbage("setstepmul", 260)
+    end
     pcall(ModAPI._sendDiagReport, "boot")
 end
 
@@ -2755,17 +2845,17 @@ local function loadLuaScript(relOrAbs, baseDir, modMeta, preloadedCode, preloade
         code, resolvedPath = readFileBytes(relOrAbs, baseDir)
     end
     if not code then
-        return false, "file not found: " .. tostring(relOrAbs)
+        return false, "file not found: " .. tostring(relOrAbs), nil
     end
     local chunk, err = loadstring(code, "@" .. tostring(resolvedPath or relOrAbs))
     if not chunk then
-        return false, err
+        return false, err, nil
     end
     local ok, runErr = pcall(chunk, ModAPI, modMeta)
     if not ok then
-        return false, runErr
+        return false, runErr, nil
     end
-    return true
+    return true, nil, chunk
 end
 
 local function isSafeModsSubdir(dirPath)
@@ -3084,6 +3174,10 @@ function ModAPI._syncFromAndroidManager(opts)
         writeModLog("invalid manifest from Android Mod Manager")
         return didSaveAction
     end
+    if type(manifest.high_ram_mode) == "boolean" then
+        ModAPI.highRamMode = manifest.high_ram_mode
+        ModAPI._syncedHighRamMode = manifest.high_ram_mode
+    end
 
     local targetModsDir = opts.docsModsDir
     if not targetModsDir and system and system.pathForFile and system.DocumentsDirectory then
@@ -3117,7 +3211,10 @@ function ModAPI._syncFromAndroidManager(opts)
     end
 
     local keepRel = { [".dayr_sync_meta.json"] = true }
+    local keepTopDirs = {}
     local newMeta = {}
+    local needList = {}
+    local needByRel = {}
     local written = 0
     local reused = 0
 
@@ -3126,6 +3223,10 @@ function ModAPI._syncFromAndroidManager(opts)
             local rel = string.gsub(item.path, "\\", "/")
             if string.sub(rel, 1, 1) ~= "/" and not string.find(rel, "..", 1, true) and not string.find(rel, ":", 1, true) then
                 keepRel[rel] = true
+                local topDir = string.match(rel, "^([^/]+)/")
+                if topDir and topDir ~= "" then
+                    keepTopDirs[topDir] = true
+                end
                 local destPath = targetModsDir .. "/" .. rel
                 local expSize = tonumber(item.size)
                 local expMtime = tonumber(item.mtime)
@@ -3143,27 +3244,83 @@ function ModAPI._syncFromAndroidManager(opts)
                     newMeta[rel] = prev
                     reused = reused + 1
                 else
-                    local url = type(item.url) == "string" and item.url or ("/file/" .. rel)
-                    local fCode, fBody = httpRequest("GET", url, nil, 2.5)
-                    if fCode == 200 and fBody ~= nil then
-                        local parentDir = string.match(destPath, "^(.*)/[^/]+$")
-                        if parentDir then
-                            ensureDirTree(parentDir, lfs)
-                        end
-                        local outFile, openErr = io.open(destPath, "wb")
-                        if outFile then
-                            outFile:write(fBody)
-                            outFile:flush()
-                            outFile:close()
-                            written = written + 1
-                            newMeta[rel] = { size = expSize or #fBody, mtime = expMtime or 0 }
-                        else
-                            writeModLog("failed to write `" .. destPath .. "`: " .. tostring(openErr), true)
-                        end
-                    else
-                        writeModLog("failed to fetch mod file `" .. rel .. "` (HTTP " .. tostring(fCode) .. ")", true)
-                    end
+                    local entry = {
+                        rel = rel,
+                        destPath = destPath,
+                        expSize = expSize,
+                        expMtime = expMtime,
+                        url = type(item.url) == "string" and item.url or ("/file/" .. rel),
+                        fetched = false,
+                    }
+                    needList[#needList + 1] = entry
+                    needByRel[rel] = entry
                 end
+            end
+        end
+    end
+
+    local function writeSyncedFile(entry, rawBytes)
+        local parentDir = string.match(entry.destPath, "^(.*)/[^/]+$")
+        if parentDir then
+            ensureDirTree(parentDir, lfs)
+        end
+        local outFile, openErr = io.open(entry.destPath, "wb")
+        if outFile then
+            outFile:write(rawBytes)
+            outFile:flush()
+            outFile:close()
+            entry.fetched = true
+            written = written + 1
+            newMeta[entry.rel] = { size = entry.expSize or #rawBytes, mtime = entry.expMtime or 0 }
+        else
+            writeModLog("failed to write `" .. entry.destPath .. "`: " .. tostring(openErr), true)
+        end
+    end
+
+    local usedBundle = false
+    if #needList >= 2 then
+        local reqLines = {}
+        for i = 1, #needList do
+            reqLines[i] = needList[i].rel
+        end
+        local bCode, bBody = httpRequest("POST", "/bundle", table.concat(reqLines, "\n"), 15.0)
+        if bCode == 200 and type(bBody) == "string" and #bBody >= 4 then
+            usedBundle = true
+            local pos = 1
+            local bodyLen = #bBody
+            while pos <= bodyLen do
+                if string.sub(bBody, pos, pos + 3) == "END\n" then
+                    break
+                end
+                local _, hEnd, rLenS, dLenS = string.find(bBody, "^FILE (%d+) (%d+)\n", pos)
+                if not hEnd then
+                    break
+                end
+                local rLen = tonumber(rLenS) or 0
+                local dLen = tonumber(dLenS) or 0
+                local dataEnd = hEnd + rLen + dLen
+                if dataEnd > bodyLen then
+                    break
+                end
+                local rel = string.sub(bBody, hEnd + 1, hEnd + rLen)
+                local rawData = string.sub(bBody, hEnd + rLen + 1, dataEnd)
+                local entry = needByRel[rel]
+                if entry and not entry.fetched then
+                    writeSyncedFile(entry, rawData)
+                end
+                pos = dataEnd + 1
+            end
+        end
+    end
+
+    for i = 1, #needList do
+        local entry = needList[i]
+        if not entry.fetched then
+            local fCode, fBody = httpRequest("GET", entry.url, nil, 2.5)
+            if fCode == 200 and fBody ~= nil then
+                writeSyncedFile(entry, fBody)
+            else
+                writeModLog("failed to fetch mod file `" .. entry.rel .. "` (HTTP " .. tostring(fCode) .. ")", true)
             end
         end
     end
@@ -3194,7 +3351,8 @@ function ModAPI._syncFromAndroidManager(opts)
                         empty = false
                     end
                 else
-                    if not keepRel[childRel] then
+                    local keepCacheFile = (name == ".dayr_cache.lu" or name == ".dayr_cache.meta") and keepTopDirs[relPrefix]
+                    if not keepRel[childRel] and not keepCacheFile then
                         pcall(os.remove, childAbs)
                         removed = removed + 1
                     else
@@ -3223,7 +3381,7 @@ function ModAPI._syncFromAndroidManager(opts)
 
     pcall(httpRequest, "GET", "/ack", nil, 0.5)
     ModAPI._syncedFromManager = true
-    writeModLog(string.format("synced Android mods (fetched=%d, reused=%d, pruned=%d)", written, reused, removed))
+    writeModLog(string.format("synced Android mods (fetched=%d, reused=%d, pruned=%d%s)", written, reused, removed, usedBundle and ", mode=bundle" or ""))
     return true
 end
 
@@ -3309,7 +3467,12 @@ do
 
     function ModAPI._discoverAndLoad(opts)
         opts = opts or {}
+        if type(opts.highRamMode) == "boolean" then
+            ModAPI.highRamMode = opts.highRamMode
+        end
+        ModAPI._syncedHighRamMode = nil
         pcall(ModAPI._syncFromAndroidManager, opts)
+        local highRamResolved = (type(opts.highRamMode) == "boolean") or (type(ModAPI._syncedHighRamMode) == "boolean")
         local okJson, json = pcall(require, "json")
         local okLfs, lfs = pcall(require, "lfs")
         local candidates, order = {}, {}
@@ -3359,6 +3522,10 @@ do
             local raw = readFileBytes(root .. "/mod_index.json", base)
             if raw and source == "documents" then ModAPI._activeIndexRaw = raw end
             local index = decode(raw, root .. "/mod_index.json")
+            if not highRamResolved and index and type(index.high_ram_mode) == "boolean" then
+                ModAPI.highRamMode = index.high_ram_mode
+                highRamResolved = true
+            end
             if index and type(index.mods) == "table" then
                 for _, item in ipairs(index.mods) do
                     if type(item) == "table" then
@@ -3464,12 +3631,14 @@ do
                     scriptCode, scriptPath = readFileBytes(mod.script, mod.base)
                 end
                 if scriptCode ~= nil or mod.explicit or not mod.payload then
-                    local ok, err = loadLuaScript(mod.script, mod.base, mod.meta, scriptCode, scriptPath)
+                    local ok, err, compiledFn = loadLuaScript(mod.script, mod.base, mod.meta, scriptCode, scriptPath)
                     if not ok and usedBytecode then
                         -- Safety fallback: if cached bytecode ever fails, reload fresh Lua source directly
+                        usedBytecode = false
                         local fallbackCode, fallbackPath = readFileBytes(mod.script, mod.base)
                         if fallbackCode ~= nil then
-                            ok, err = loadLuaScript(mod.script, mod.base, mod.meta, fallbackCode, fallbackPath)
+                            scriptPath = fallbackPath
+                            ok, err, compiledFn = loadLuaScript(mod.script, mod.base, mod.meta, fallbackCode, fallbackPath)
                         end
                     end
                     if not ok then
@@ -3477,6 +3646,28 @@ do
                         mod.state = "failed"
                         writeModLog("error running `" .. mod.id .. "`: " .. tostring(err), true)
                         return
+                    end
+                    if not usedBytecode and mod.base == nil and mod.prefix and mod.entryName
+                       and okLfs and lfs and type(scriptPath) == "string" and scriptPath ~= ""
+                       and type(compiledFn) == "function" and type(string.dump) == "function" then
+                        local attr = lfs.attributes(scriptPath)
+                        if attr and attr.mode == "file" then
+                            local okDump, dumped = pcall(string.dump, compiledFn)
+                            if okDump and type(dumped) == "string" and string.sub(dumped, 1, 5) == "\27LuaQ" then
+                                local wfLu = io.open(mod.prefix .. "/.dayr_cache.lu", "wb")
+                                if wfLu then
+                                    wfLu:write(dumped)
+                                    wfLu:flush()
+                                    wfLu:close()
+                                    local wfMeta = io.open(mod.prefix .. "/.dayr_cache.meta", "wb")
+                                    if wfMeta then
+                                        wfMeta:write("v1:" .. tostring(mod.entryName) .. ":" .. tostring(attr.size) .. ":" .. tostring(attr.modification))
+                                        wfMeta:flush()
+                                        wfMeta:close()
+                                    end
+                                end
+                            end
+                        end
                     end
                     writeModLog("loaded Lua mod `" .. tostring(mod.meta.name or mod.id) .. "` (" .. mod.id .. ")" .. (usedBytecode and " [luac-cached]" or ""))
                 end
@@ -4797,10 +4988,19 @@ do
     end
 end
 
+local carRamBytes = nil
+
 local function loadCarChunk(entryName)
     local dataOff = carIndex[entryName]
     if not dataOff then
         return nil, "not found in dayr_patched.car: " .. tostring(entryName)
+    end
+    if carRamBytes then
+        local blen = u32le(carRamBytes, dataOff + 9)
+        local s = dataOff + 13
+        if (s + blen - 1) <= #carRamBytes then
+            return loadstring(string.sub(carRamBytes, s, s + blen - 1), "@" .. entryName)
+        end
     end
     if not carFile then
         carFile = io.open(carPath, "rb")
@@ -4939,6 +5139,17 @@ if not modLoaderPath then
 end
 local ModAPI = assert(loadfile(modLoaderPath))()
 ModAPI._discoverAndLoad()
+if ModAPI.highRamMode and carFile then
+    if carFile:seek("set", 0) then
+        local allBytes = carFile:read("*a")
+        if allBytes and #allBytes > 65536 then
+            carRamBytes = allBytes
+            ModAPI._carRamResident = true
+            pcall(function() carFile:close() end)
+            carFile = nil
+        end
+    end
+end
 
 if ModAPI and type(ModAPI.onModule) == "function" then
     ModAPI.onModule("lib.inapp.inapp_logic", function(t)
@@ -5144,7 +5355,12 @@ local function makeNoopProxy(name)
     return proxy
 end
 
-for _, modName in ipairs({ "com.dayr.gpgs", "licensing", "plugin.huaweiIAP", "plugin.getapp_inapp", "com.dayr.rustore", "com.dayr.yookassa" }) do
+for _, modName in ipairs({
+    "com.dayr.gpgs", "licensing", "plugin.huaweiIAP", "plugin.getapp_inapp",
+    "com.dayr.rustore", "com.dayr.yookassa",
+    "plugin.firebaseAnalytics", "plugin.appsflyer", "plugin.myTracker",
+    "plugin.adjust", "plugin.facebook.v4a", "ads"
+}) do
     package.preload[modName] = function()
         return makeNoopProxy(modName)
     end
@@ -5701,6 +5917,14 @@ pub fn discover_mods(mods_dir: &Path) -> Vec<DiscoveredMod> {
 }
 
 pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
+    let existing_high_ram = fs::read_to_string(mods_dir.join("mod_index.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ModIndexFile>(&raw).ok())
+        .and_then(|idx| idx.high_ram_mode);
+    write_mod_index_with_opts(mods_dir, existing_high_ram)
+}
+
+pub fn write_mod_index_with_opts(mods_dir: &Path, high_ram_mode: Option<bool>) -> Result<usize> {
     fs::create_dir_all(mods_dir)?;
     let mods = discover_mods(mods_dir);
     let mut indexed = Vec::new();
@@ -5733,6 +5957,7 @@ pub fn write_mod_index(mods_dir: &Path) -> Result<usize> {
     let count = indexed.len();
     let payload = ModIndexFile {
         schema: 2,
+        high_ram_mode,
         mods: indexed,
     };
     fs::write(

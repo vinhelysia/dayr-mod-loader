@@ -1,7 +1,7 @@
 {
   "id": "smart_navigator",
   "name": "Smart Navigator (Auto Water & Shore Detour)",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Cross-platform navigation QoL for Windows PC and Android: automatically routes land vehicles, walkers, and boats around impassable water or land via the shortest passable bridge or shoreline, with live route lines on the world map. Zero save impact.",

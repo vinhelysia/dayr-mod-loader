@@ -1,5 +1,6 @@
 package com.rebase.dayrmodloader;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -12,6 +13,7 @@ public final class Strings {
     private static final String KEY_LANG = "ui_lang";
     private static final String KEY_INF_CAPS = "opt_infinite_caps";
     private static final String KEY_UNLOCK_PREMIUM = "opt_unlock_premium";
+    private static final String KEY_HIGH_RAM = "opt_high_ram_mode";
     private static final String KEY_BUILT_CAPS = "last_built_infinite_caps";
     private static final String KEY_BUILT_PREMIUM = "last_built_unlock_premium";
     private static final String KEY_HAS_BUILT_META = "has_built_opts_meta";
@@ -37,6 +39,34 @@ public final class Strings {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_UNLOCK_PREMIUM, enabled)
+                .apply();
+    }
+
+    public static boolean isDeviceFourGbPlus(Context ctx) {
+        try {
+            ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                return mi.totalMem >= 3_700_000_000L;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    public static boolean getHighRamModeOption(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (sp.contains(KEY_HIGH_RAM)) {
+            return sp.getBoolean(KEY_HIGH_RAM, false);
+        }
+        return isDeviceFourGbPlus(ctx);
+    }
+
+    public static void setHighRamModeOption(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_HIGH_RAM, enabled)
                 .apply();
     }
 
@@ -172,6 +202,18 @@ public final class Strings {
         return isVi(l)
                 ? "Quạ, rương Premium và các đặc quyền thêm"
                 : "Raven companion, Premium chests & extra perks";
+    }
+
+    public static String optHighRamTitle(String l) {
+        return isVi(l)
+                ? "Tăng tốc hiệu năng (RAM 4 GB+)"
+                : "4 GB+ RAM Performance Boost";
+    }
+
+    public static String optHighRamDesc(String l) {
+        return isVi(l)
+                ? "Giữ texture trên RAM, đệm 144 ô bản đồ & giảm giật GC"
+                : "Pin textures in VRAM, cache 144 map tiles & cut Lua GC pauses";
     }
 
     public static String step1Title(String l) {

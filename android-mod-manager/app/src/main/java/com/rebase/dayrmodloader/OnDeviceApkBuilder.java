@@ -597,12 +597,41 @@ public final class OnDeviceApkBuilder {
                 "com.android.vending.splits",
                 "com.android.vending.derived.apk.id"
         ));
-        Set<String> stripProviderNames = new HashSet<>(Collections.singletonList(
-                "com.google.android.gms.games.provider.PlayGamesInitProvider"
+        Set<String> stripProviderNames = new HashSet<>(Arrays.asList(
+                "com.google.android.gms.games.provider.PlayGamesInitProvider",
+                "com.my.target.common.MyTargetContentProvider",
+                "com.yandex.mobile.ads.core.initializer.MobileAdsInitializeProvider",
+                "com.facebook.internal.FacebookInitProvider",
+                "com.applovin.sdk.AppLovinInitProvider",
+                "io.appmetrica.analytics.internal.PreloadInfoContentProvider",
+                "com.google.android.gms.ads.MobileAdsInitProvider",
+                "com.adjust.sdk.SystemLifecycleContentProvider"
         ));
+
+        final int RID_LARGE_HEAP = 0x0101035A;
+        int largeHeapIdx = -1;
+        boolean poolMutated = doClone;
+        for (int i = 0; i < resIds.length; i++) {
+            if (resIds[i] == RID_LARGE_HEAP) {
+                largeHeapIdx = i;
+                break;
+            }
+        }
+        if (largeHeapIdx < 0) {
+            for (int i = 0; i < resIds.length && i < newStrings.size(); i++) {
+                if (stripRids.contains(resIds[i])) {
+                    largeHeapIdx = i;
+                    resIds[i] = RID_LARGE_HEAP;
+                    newStrings.set(i, "largeHeap");
+                    poolMutated = true;
+                    break;
+                }
+            }
+        }
 
         while (pos + 8 <= axml.length) {
             int ctype = bb.getShort(pos) & 0xFFFF;
+            int hsz = bb.getShort(pos + 2) & 0xFFFF;
             int csz = bb.getInt(pos + 4);
 
             if (skipNextEndMetadata) {
@@ -615,9 +644,16 @@ public final class OnDeviceApkBuilder {
             }
 
             if (ctype == 0x0001) {
-                if (!doClone) {
+                if (!poolMutated) {
                     rebuiltPool = Arrays.copyOfRange(axml, pos, pos + csz);
                 }
+            } else if (ctype == 0x0180) {
+                byte[] resChunk = Arrays.copyOfRange(axml, pos, pos + csz);
+                ByteBuffer rbb = ByteBuffer.wrap(resChunk).order(ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i < resIds.length && (hsz + 4 * i + 4) <= resChunk.length; i++) {
+                    rbb.putInt(hsz + 4 * i, resIds[i]);
+                }
+                chunksAfterPool.write(resChunk);
             } else if (ctype == 0x0102) {
                 int nameIdx = bb.getInt(pos + 20);
                 int attrStart = bb.getShort(pos + 24) & 0xFFFF;
@@ -649,7 +685,26 @@ public final class OnDeviceApkBuilder {
                     }
                 }
 
-                ByteArrayOutputStream keptAttrs = new ByteArrayOutputStream(attrCnt * attrSz);
+                boolean isAppTag = "application".equals(tag) && attrSz == 20 && largeHeapIdx >= 0;
+                int androidNsIdx = -1;
+                boolean hasLargeHeapAttr = false;
+                if (isAppTag) {
+                    for (int i = 0; i < attrCnt; i++) {
+                        int ao = pos + 16 + attrStart + i * attrSz;
+                        int ns = bb.getInt(ao);
+                        int anIdx = bb.getInt(ao + 4);
+                        int rid = (anIdx >= 0 && anIdx < resIds.length) ? resIds[anIdx] : 0;
+                        if (rid != 0 && ns >= 0 && androidNsIdx < 0) {
+                            androidNsIdx = ns;
+                        }
+                        if (rid == RID_LARGE_HEAP) {
+                            hasLargeHeapAttr = true;
+                        }
+                    }
+                }
+                boolean insertedLargeHeap = false;
+
+                ByteArrayOutputStream keptAttrs = new ByteArrayOutputStream((attrCnt + 1) * attrSz);
                 int keptCnt = 0;
                 for (int i = 0; i < attrCnt; i++) {
                     int ao = pos + 16 + attrStart + i * attrSz;
@@ -659,7 +714,28 @@ public final class OnDeviceApkBuilder {
                     if ("manifest".equals(tag) && (stripAttrs.contains(aname) || stripRids.contains(rid))) {
                         continue;
                     }
+                    if (isAppTag && !hasLargeHeapAttr && !insertedLargeHeap && androidNsIdx >= 0
+                            && (rid == 0 || (rid & 0xFFFFFFFFL) > (RID_LARGE_HEAP & 0xFFFFFFFFL))) {
+                        byte[] lhAttr = new byte[20];
+                        ByteBuffer lhb = ByteBuffer.wrap(lhAttr).order(ByteOrder.LITTLE_ENDIAN);
+                        lhb.putInt(0, androidNsIdx);
+                        lhb.putInt(4, largeHeapIdx);
+                        lhb.putInt(8, -1);
+                        lhb.putShort(12, (short) 8);
+                        lhb.put(14, (byte) 0);
+                        lhb.put(15, (byte) 0x12);
+                        lhb.putInt(16, -1);
+                        keptAttrs.write(lhAttr);
+                        keptCnt++;
+                        insertedLargeHeap = true;
+                    }
                     byte[] attrBytes = Arrays.copyOfRange(axml, ao, ao + attrSz);
+                    if (isAppTag && rid == RID_LARGE_HEAP) {
+                        ByteBuffer lhb = ByteBuffer.wrap(attrBytes).order(ByteOrder.LITTLE_ENDIAN);
+                        lhb.putInt(8, -1);
+                        lhb.put(15, (byte) 0x12);
+                        lhb.putInt(16, -1);
+                    }
                     if (doClone && attrSz >= 20) {
                         ByteBuffer ab = ByteBuffer.wrap(attrBytes).order(ByteOrder.LITTLE_ENDIAN);
                         int atype = ab.get(15) & 0xFF;
@@ -684,6 +760,19 @@ public final class OnDeviceApkBuilder {
                     keptAttrs.write(attrBytes);
                     keptCnt++;
                 }
+                if (isAppTag && !hasLargeHeapAttr && !insertedLargeHeap && androidNsIdx >= 0) {
+                    byte[] lhAttr = new byte[20];
+                    ByteBuffer lhb = ByteBuffer.wrap(lhAttr).order(ByteOrder.LITTLE_ENDIAN);
+                    lhb.putInt(0, androidNsIdx);
+                    lhb.putInt(4, largeHeapIdx);
+                    lhb.putInt(8, -1);
+                    lhb.putShort(12, (short) 8);
+                    lhb.put(14, (byte) 0);
+                    lhb.put(15, (byte) 0x12);
+                    lhb.putInt(16, -1);
+                    keptAttrs.write(lhAttr);
+                    keptCnt++;
+                }
 
                 int headLen = 16 + attrStart;
                 int tailOff = pos + headLen + attrCnt * attrSz;
@@ -703,7 +792,7 @@ public final class OnDeviceApkBuilder {
             pos += csz;
         }
 
-        if (doClone) {
+        if (poolMutated) {
             rebuiltPool = serializeResStringPool(newStrings, poolFlags & ~0x01);
         }
         if (rebuiltPool == null) {

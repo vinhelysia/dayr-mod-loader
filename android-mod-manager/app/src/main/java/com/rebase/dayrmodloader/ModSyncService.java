@@ -345,6 +345,9 @@ public final class ModSyncService extends Service {
             new ModStore(this).setLastModReport(reportText);
             rescheduleStop(IDLE_TIMEOUT_MS);
             writeResponse(out, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+        } else if ("/bundle".equals(path)) {
+            rescheduleStop(IDLE_TIMEOUT_MS);
+            serveModBundle(out, body);
         } else {
             writeResponse(out, 404, "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
         }
@@ -412,6 +415,48 @@ public final class ModSyncService extends Service {
         }
         String contentType = relPath.endsWith(".json") ? "application/json" : "application/octet-stream";
         writeResponse(out, 200, contentType, bytes);
+    }
+
+    private void serveModBundle(OutputStream out, byte[] reqBody) throws IOException {
+        File root = modsRoot;
+        if (root == null) {
+            writeResponse(out, 404, "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String rootCanonical = root.getCanonicalPath() + File.separator;
+        String reqText = new String(reqBody, StandardCharsets.UTF_8);
+        String[] lines = reqText.split("\r\n|\n");
+
+        ByteArrayOutputStream bundle = new ByteArrayOutputStream(256 * 1024);
+        byte[] copyBuf = new byte[65536];
+        ByteArrayOutputStream fileBuf = new ByteArrayOutputStream(32768);
+
+        for (String rawLine : lines) {
+            String relPath = rawLine.trim();
+            if (relPath.isEmpty() || relPath.contains("..") || relPath.startsWith("/") || relPath.startsWith("\\")) {
+                continue;
+            }
+            File candidate = new File(root, relPath);
+            String candCanonical = candidate.getCanonicalPath();
+            if (!candCanonical.startsWith(rootCanonical) || !candidate.isFile()) {
+                continue;
+            }
+            fileBuf.reset();
+            try (FileInputStream fis = new FileInputStream(candidate)) {
+                int r;
+                while ((r = fis.read(copyBuf)) > 0) {
+                    fileBuf.write(copyBuf, 0, r);
+                }
+            }
+            byte[] relBytes = relPath.getBytes(StandardCharsets.UTF_8);
+            byte[] dataBytes = fileBuf.toByteArray();
+            String recHdr = "FILE " + relBytes.length + " " + dataBytes.length + "\n";
+            bundle.write(recHdr.getBytes(StandardCharsets.US_ASCII));
+            bundle.write(relBytes);
+            bundle.write(dataBytes);
+        }
+        bundle.write("END\n".getBytes(StandardCharsets.US_ASCII));
+        writeResponse(out, 200, "application/octet-stream", bundle.toByteArray());
     }
 
     private static String readHttpHeaderBlock(InputStream in) throws IOException {

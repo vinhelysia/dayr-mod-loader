@@ -2149,13 +2149,13 @@
     {
       "id": "smart_navigator",
       "name": "Smart Navigator (Auto Water & Shore Detour)",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": "VinhElysia",
       "description": "Cross-platform navigation QoL for Windows PC and Android: automatically routes land vehicles, walkers, and boats around impassable water or land via the shortest passable bridge or shoreline, with live route lines on the world map. Zero save impact.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 60473,
+      "total_bytes": 61595,
       "files": [
         {
           "path": "README.md",
@@ -2170,7 +2170,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/smart_navigator/init.lua",
-          "size": 56833
+          "size": 57955
         },
         {
           "path": "mod.json",

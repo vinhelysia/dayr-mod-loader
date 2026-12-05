@@ -166,6 +166,9 @@ public final class MainActivity extends Activity {
     private TextView installProgressView;
     private Switch infiniteCapsSwitch;
     private Switch unlockPremiumSwitch;
+    private Switch highRamHeroSwitch;
+    private Switch highRamSetupSwitch;
+    private boolean syncingHighRamSwitches = false;
     private Button patchInstalledBtn;
     private Button buildFromFileBtn;
     private LinearLayout step3Box;
@@ -431,7 +434,36 @@ public final class MainActivity extends Activity {
         savesTile.addView(tileSavesValueView);
         savesTile.setOnClickListener(v -> switchTab(Tab.SAVES));
         tilesRow.addView(savesTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        readyHeroCard.addView(tilesRow, lpWithBottomMargin(12));
+        readyHeroCard.addView(tilesRow, lpWithBottomMargin(10));
+
+        LinearLayout heroBoostBox = makeBox(Color.parseColor("#181A1F"), COL_BORDER);
+        LinearLayout heroBoostRow = new LinearLayout(this);
+        heroBoostRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroBoostRow.setGravity(Gravity.CENTER_VERTICAL);
+        heroBoostRow.addView(makeIconChip(R.drawable.ic_terminal, COL_SAND));
+
+        LinearLayout heroBoostTextCol = new LinearLayout(this);
+        heroBoostTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView heroBoostTitle = new TextView(this);
+        heroBoostTitle.setText(Strings.optHighRamTitle(lang));
+        heroBoostTitle.setTextColor(COL_BONE);
+        heroBoostTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        heroBoostTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        heroBoostTextCol.addView(heroBoostTitle);
+
+        TextView heroBoostDesc = new TextView(this);
+        heroBoostDesc.setText(Strings.optHighRamDesc(lang));
+        heroBoostDesc.setTextColor(COL_MUTED);
+        heroBoostDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        heroBoostTextCol.addView(heroBoostDesc);
+        heroBoostRow.addView(heroBoostTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        highRamHeroSwitch = new Switch(this);
+        highRamHeroSwitch.setChecked(Strings.getHighRamModeOption(this));
+        highRamHeroSwitch.setOnCheckedChangeListener((btn, checked) -> onHighRamOptionToggled(checked));
+        heroBoostRow.addView(highRamHeroSwitch);
+        heroBoostBox.addView(heroBoostRow);
+        readyHeroCard.addView(heroBoostBox, lpWithBottomMargin(12));
 
         rebuildNoticeBox = makeBox(Color.parseColor("#2A2016"), COL_SAND);
         TextView rebuildNoticeTv = new TextView(this);
@@ -596,6 +628,41 @@ public final class MainActivity extends Activity {
         });
         premiumRow.addView(unlockPremiumSwitch);
         optsBox.addView(premiumRow);
+
+        View optsDivider2 = new View(this);
+        optsDivider2.setBackgroundColor(COL_BORDER);
+        LinearLayout.LayoutParams divLp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        divLp2.topMargin = dp(8);
+        divLp2.bottomMargin = dp(8);
+        optsBox.addView(optsDivider2, divLp2);
+
+        LinearLayout highRamRow = new LinearLayout(this);
+        highRamRow.setOrientation(LinearLayout.HORIZONTAL);
+        highRamRow.setGravity(Gravity.CENTER_VERTICAL);
+        highRamRow.addView(makeIconChip(R.drawable.ic_terminal, COL_SAND));
+
+        LinearLayout highRamTextCol = new LinearLayout(this);
+        highRamTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView highRamTitle = new TextView(this);
+        highRamTitle.setText(Strings.optHighRamTitle(lang));
+        highRamTitle.setTextColor(COL_BONE);
+        highRamTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        highRamTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        highRamTextCol.addView(highRamTitle);
+
+        TextView highRamDesc = new TextView(this);
+        highRamDesc.setText(Strings.optHighRamDesc(lang));
+        highRamDesc.setTextColor(COL_MUTED);
+        highRamDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        highRamTextCol.addView(highRamDesc);
+        highRamRow.addView(highRamTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        highRamSetupSwitch = new Switch(this);
+        highRamSetupSwitch.setChecked(Strings.getHighRamModeOption(this));
+        highRamSetupSwitch.setOnCheckedChangeListener((btn, checked) -> onHighRamOptionToggled(checked));
+        highRamRow.addView(highRamSetupSwitch);
+        optsBox.addView(highRamRow);
         setupWizardContainer.addView(optsBox, lpWithBottomMargin(8));
 
         // Step 1: Create Day R Offline
@@ -959,6 +1026,28 @@ public final class MainActivity extends Activity {
 
         item.setOnClickListener(v -> onClick.run());
         return item;
+    }
+
+    private void onHighRamOptionToggled(boolean checked) {
+        if (syncingHighRamSwitches) {
+            return;
+        }
+        syncingHighRamSwitches = true;
+        try {
+            Strings.setHighRamModeOption(this, checked);
+            if (highRamHeroSwitch != null && highRamHeroSwitch.isChecked() != checked) {
+                highRamHeroSwitch.setChecked(checked);
+            }
+            if (highRamSetupSwitch != null && highRamSetupSwitch.isChecked() != checked) {
+                highRamSetupSwitch.setChecked(checked);
+            }
+            try {
+                modStore.writeIndexAndBuildManifestJson();
+            } catch (IOException ignored) {
+            }
+        } finally {
+            syncingHighRamSwitches = false;
+        }
     }
 
     private LinearLayout.LayoutParams makeButtonLp(int heightDp, int bottomMarginDp) {

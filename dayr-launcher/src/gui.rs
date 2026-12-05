@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use dayr_launcher::bootstrap::{
     delete_mod_entry, discover_mods, import_mod_archive_or_json, refresh_runtime_scripts,
-    write_mod_index, DiscoveredMod, ModKind,
+    write_mod_index, write_mod_index_with_opts, DiscoveredMod, ModKind,
 };
 use dayr_launcher::i18n::{ui_text, Lang};
 use dayr_launcher::mod_repo::{
@@ -108,6 +108,8 @@ struct LauncherConfig {
     shop_bypass: bool,
     grant_belaz: bool,
     unbreakable_belaz: bool,
+    #[serde(default = "default_true")]
+    high_ram_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -281,6 +283,7 @@ fn load_or_default_config(base_dir: &Path, config_path: &Path) -> LauncherConfig
         shop_bypass: true,
         grant_belaz: true,
         unbreakable_belaz: true,
+        high_ram_mode: true,
     }
 }
 
@@ -1789,7 +1792,7 @@ impl LauncherApp {
         let rt_dir = PathBuf::from(self.cfg.runtime_dir.trim());
         let res_dir = rt_dir.join("Resources");
         let _ = refresh_runtime_scripts(&res_dir);
-        let _ = write_mod_index(&res_dir.join("mods"));
+        let _ = write_mod_index_with_opts(&res_dir.join("mods"), Some(self.cfg.high_ram_mode));
         self.save_config();
 
         if self.cfg.solar2d_override.trim().is_empty() {
@@ -2720,6 +2723,9 @@ impl LauncherApp {
                             if self.cfg.unbreakable_belaz {
                                 v.push((UiIcon::Wrench, "Unbreakable BelAZ".to_string()));
                             }
+                            if self.cfg.high_ram_mode {
+                                v.push((UiIcon::Terminal, "4GB+ Boost".to_string()));
+                            }
                             v
                         };
 
@@ -2759,7 +2765,26 @@ impl LauncherApp {
                             });
                         }
 
-                        ui.add_space(14.0);
+                        ui.add_space(10.0);
+                        let high_ram_lbl = match self.cfg.language {
+                            Lang::Vi => "Tăng tốc RAM 4 GB+ (Pin texture trên VRAM + Nạp CAR trên RAM + Giảm giật GC)",
+                            Lang::En => "4 GB+ RAM Performance Boost (VRAM Texture Pinning + Resident CAR + Fast GC)",
+                        };
+                        if ui
+                            .checkbox(
+                                &mut self.cfg.high_ram_mode,
+                                RichText::new(high_ram_lbl).size(12.0).color(TEXT_BONE),
+                            )
+                            .changed()
+                        {
+                            self.save_config();
+                            let mods_dir = PathBuf::from(self.cfg.runtime_dir.trim())
+                                .join("Resources")
+                                .join("mods");
+                            let _ = write_mod_index_with_opts(&mods_dir, Some(self.cfg.high_ram_mode));
+                        }
+
+                        ui.add_space(10.0);
                         ui.horizontal(|ui| {
                             if ui
                                 .add(
@@ -2962,6 +2987,29 @@ impl LauncherApp {
                         &mut self.cfg.unbreakable_belaz,
                         None,
                     );
+                    ui.add_space(6.0);
+                    let high_ram_changed = option_card_row(
+                        ui,
+                        UiIcon::Terminal,
+                        SAND_BRIGHT,
+                        match self.cfg.language {
+                            Lang::Vi => "Tăng tốc hiệu năng (RAM 4 GB+)",
+                            Lang::En => "4 GB+ RAM Performance Boost",
+                        },
+                        match self.cfg.language {
+                            Lang::Vi => "Giữ texture mod trên VRAM, nạp toàn bộ CAR vào RAM 4 GB LAA, đệm 144 ô bản đồ & giảm giật Lua GC",
+                            Lang::En => "Pin mod textures in VRAM, keep CAR resident in 4 GB LAA RAM, cache 144 map tiles & cut Lua GC pauses",
+                        },
+                        &mut self.cfg.high_ram_mode,
+                        None,
+                    );
+                    if high_ram_changed {
+                        let mods_dir = PathBuf::from(self.cfg.runtime_dir.trim())
+                            .join("Resources")
+                            .join("mods");
+                        let _ = write_mod_index_with_opts(&mods_dir, Some(self.cfg.high_ram_mode));
+                    }
+                    dirty |= high_ram_changed;
 
                     if dirty {
                         self.save_config();
@@ -5010,7 +5058,26 @@ impl LauncherApp {
                             self.save_config();
                         }
 
-                        ui.add_space(14.0);
+                        ui.add_space(10.0);
+                        let high_ram_lbl = match self.cfg.language {
+                            Lang::Vi => "Tăng tốc RAM 4 GB+ (Pin texture trên VRAM + Nạp CAR trên RAM + Giảm giật GC)",
+                            Lang::En => "4 GB+ RAM Performance Boost (VRAM Texture Pinning + Resident CAR + Fast GC)",
+                        };
+                        if ui
+                            .checkbox(
+                                &mut self.cfg.high_ram_mode,
+                                RichText::new(high_ram_lbl).size(12.0).color(TEXT_BONE),
+                            )
+                            .changed()
+                        {
+                            self.save_config();
+                            let mods_dir = PathBuf::from(self.cfg.runtime_dir.trim())
+                                .join("Resources")
+                                .join("mods");
+                            let _ = write_mod_index_with_opts(&mods_dir, Some(self.cfg.high_ram_mode));
+                        }
+
+                        ui.add_space(10.0);
                         ui.horizontal(|ui| {
                             if ui.button(t.btn_save_rescan).clicked() {
                                 self.textures_loaded = false;

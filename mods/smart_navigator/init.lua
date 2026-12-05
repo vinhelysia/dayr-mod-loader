@@ -1,4 +1,4 @@
--- Smart Navigator (smart_navigator v1.1.0)
+-- Smart Navigator (smart_navigator v1.1.1)
 -- Cross-platform shortest-detour world map pathfinding for Day R Survival 1.920.1.2+
 -- Works on Windows PC & Android (Single-Tap and Double-Tap modes) across all vehicles.
 -- Clean-room Lua 5.1 module. Zero custom items; 100% save-safe.
@@ -79,6 +79,9 @@ end
 
 local tileCache = {}
 local tileLruOrder = {}
+local routeMemo = {}
+local routeMemoOrder = {}
+local MAX_ROUTE_MEMO = 64
 
 local function touchTileLru(tid)
     for i = #tileLruOrder, 1, -1 do
@@ -88,10 +91,19 @@ local function touchTileLru(tid)
         end
     end
     tileLruOrder[#tileLruOrder + 1] = tid
-    while #tileLruOrder > MAX_CACHED_TILES do
+    local maxTiles = (ModAPI and ModAPI.highRamMode) and TILE_COUNT or MAX_CACHED_TILES
+    while #tileLruOrder > maxTiles do
         local evictId = table.remove(tileLruOrder, 1)
         tileCache[evictId] = nil
     end
+end
+
+local function cloneWaypoints(wps)
+    local out = {}
+    for i = 1, #wps do
+        out[i] = { x = wps[i].x, y = wps[i].y }
+    end
+    return out
 end
 
 local function readBiomeJsonText(tid)
@@ -1068,6 +1080,15 @@ local function computeShortestDetour(startWX, startWY, goalWX, goalWY, opts)
         ngx, ngy, snappedGoal = gx, gy, true
     end
 
+    local memoKey = nil
+    if ModAPI and ModAPI.highRamMode and opts.sampleBiome == nil then
+        memoKey = string.format("%d:%d:%d:%d:%s:%s", sx, sy, ngx, ngy, tostring(profile.transportId), tostring(profile.isWinter))
+        local hit = routeMemo[memoKey]
+        if hit then
+            return cloneWaypoints(hit.wps), hit.mode
+        end
+    end
+
     -- Tier 1: Exact 1-cell resolution (catches narrow 1..3 cell river bridges accurately)
     local cellPath, reachedExact, expanded = runGridAStar(
         sx, sy, ngx, ngy, 1, MAX_EXACT_NODES, sampleBiome, passable, extractSubgrid
@@ -1096,6 +1117,14 @@ local function computeShortestDetour(startWX, startWY, goalWX, goalWY, opts)
     )
 
     local mode = reachedExact and (snappedGoal and "detour_shore" or "detour") or "detour_closest_shore"
+    if memoKey and waypoints and #waypoints > 0 then
+        routeMemo[memoKey] = { wps = cloneWaypoints(waypoints), mode = mode }
+        routeMemoOrder[#routeMemoOrder + 1] = memoKey
+        while #routeMemoOrder > MAX_ROUTE_MEMO do
+            local ev = table.remove(routeMemoOrder, 1)
+            routeMemo[ev] = nil
+        end
+    end
     return waypoints, mode
 end
 
@@ -1573,6 +1602,8 @@ local SmartNavigator = {
             mode = navState.mode,
             finalDest = navState.finalDest,
             nativePlugin = (nativeAccel ~= nil),
+            highRamMode = (ModAPI and ModAPI.highRamMode == true) or false,
+            cachedTiles = #tileLruOrder,
         }
     end,
 }
@@ -1582,5 +1613,5 @@ if ModAPI and type(ModAPI.registerModule) == "function" then
     pcall(ModAPI.registerModule, "smart_navigator.api", SmartNavigator)
 end
 
-logInfo("initialized v1.1.0 (cross-platform shortest-detour pathfinding" .. (nativeAccel and ", Rust native accel ON)" or " for all vehicles)"))
+logInfo("initialized v1.1.1 (cross-platform shortest-detour pathfinding" .. (nativeAccel and ", Rust native accel ON)" or " for all vehicles)"))
 return SmartNavigator

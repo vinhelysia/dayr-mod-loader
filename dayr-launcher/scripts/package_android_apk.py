@@ -120,7 +120,43 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
     }
     strip_provider_names = {
         "com.google.android.gms.games.provider.PlayGamesInitProvider",
+        "com.my.target.common.MyTargetContentProvider",
+        "com.yandex.mobile.ads.core.initializer.MobileAdsInitializeProvider",
+        "com.facebook.internal.FacebookInitProvider",
+        "com.applovin.sdk.AppLovinInitProvider",
+        "io.appmetrica.analytics.internal.PreloadInfoContentProvider",
+        "com.google.android.gms.ads.MobileAdsInitProvider",
+        "com.adjust.sdk.SystemLifecycleContentProvider",
     }
+
+    rid_large_heap = 0x0101035A
+    pool_flags = 0
+    scan_pos = 8
+    while scan_pos + 8 <= len(axml):
+        sct, shsz, scsz = struct.unpack_from("<HHI", axml, scan_pos)
+        if sct == 0x0001:
+            strings = _read_axml_strings(axml, scan_pos)
+            pool_flags = struct.unpack_from("<I", axml, scan_pos + 16)[0]
+        elif sct == 0x0180:
+            cnt = (scsz - shsz) // 4
+            res_ids = list(struct.unpack_from(f"<{cnt}I", axml, scan_pos + shsz))
+            break
+        scan_pos += scsz
+
+    large_heap_idx = -1
+    pool_mutated = False
+    for i, r in enumerate(res_ids):
+        if r == rid_large_heap:
+            large_heap_idx = i
+            break
+    if large_heap_idx < 0:
+        for i, r in enumerate(res_ids):
+            if r in strip_manifest_rids and i < len(strings):
+                large_heap_idx = i
+                res_ids[i] = rid_large_heap
+                strings[i] = "largeHeap"
+                pool_mutated = True
+                break
 
     while pos + 8 <= len(axml):
         ctype, hsz, csz = struct.unpack_from("<HHI", axml, pos)
@@ -135,12 +171,16 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
             continue
 
         if ctype == 0x0001:
-            strings = _read_axml_strings(axml, pos)
-            out.extend(chunk)
+            if pool_mutated:
+                out.extend(_serialize_res_string_pool(strings, pool_flags & ~0x01))
+            else:
+                out.extend(chunk)
         elif ctype == 0x0180:
-            cnt = (csz - hsz) // 4
-            res_ids = list(struct.unpack_from(f"<{cnt}I", chunk, hsz))
-            out.extend(chunk)
+            new_rchunk = bytearray(chunk[:hsz])
+            if res_ids:
+                new_rchunk.extend(struct.pack(f"<{len(res_ids)}I", *res_ids))
+            struct.pack_into("<I", new_rchunk, 4, len(new_rchunk))
+            out.extend(new_rchunk)
         elif ctype == 0x0102:
             _, name_idx = struct.unpack_from("<II", chunk, 16)
             attr_start, attr_sz, attr_cnt, id_idx, cls_idx, sty_idx = struct.unpack_from("<HHHHHH", chunk, 24)
@@ -159,6 +199,49 @@ def patch_manifest_standalone(axml: bytes) -> bytes:
                     if aname in strip_manifest_attrs or rid in strip_manifest_rids:
                         continue
                     kept_attrs.extend(attr_bytes)
+                    kept_cnt += 1
+                new_chunk = (
+                    bytearray(chunk[: 16 + attr_start])
+                    + kept_attrs
+                    + bytearray(chunk[16 + attr_start + attr_cnt * attr_sz :])
+                )
+                struct.pack_into("<I", new_chunk, 4, len(new_chunk))
+                struct.pack_into("<H", new_chunk, 28, kept_cnt)
+                out.extend(new_chunk)
+            elif tag == "application" and attr_sz == 20 and large_heap_idx >= 0:
+                android_ns_idx = -1
+                has_large_heap = False
+                for i in range(attr_cnt):
+                    ao = 16 + attr_start + i * attr_sz
+                    ns, aname_idx = struct.unpack_from("<II", chunk, ao)
+                    rid = res_ids[aname_idx] if aname_idx < len(res_ids) else 0
+                    if rid != 0 and ns != 0xFFFFFFFF and android_ns_idx < 0:
+                        android_ns_idx = ns
+                    if rid == rid_large_heap:
+                        has_large_heap = True
+                kept_attrs = bytearray()
+                kept_cnt = 0
+                inserted_lh = False
+                lh_bytes = (
+                    struct.pack("<IIIHBBI", android_ns_idx, large_heap_idx, 0xFFFFFFFF, 8, 0, 0x12, 0xFFFFFFFF)
+                    if android_ns_idx >= 0
+                    else b""
+                )
+                for i in range(attr_cnt):
+                    ao = 16 + attr_start + i * attr_sz
+                    attr_bytes = bytearray(chunk[ao : ao + attr_sz])
+                    _, aname_idx = struct.unpack_from("<II", attr_bytes, 0)
+                    rid = res_ids[aname_idx] if aname_idx < len(res_ids) else 0
+                    if not has_large_heap and not inserted_lh and lh_bytes and (rid == 0 or rid > rid_large_heap):
+                        kept_attrs.extend(lh_bytes)
+                        kept_cnt += 1
+                        inserted_lh = True
+                    if rid == rid_large_heap:
+                        struct.pack_into("<IHBBI", attr_bytes, 8, 0xFFFFFFFF, 8, 0, 0x12, 0xFFFFFFFF)
+                    kept_attrs.extend(attr_bytes)
+                    kept_cnt += 1
+                if not has_large_heap and not inserted_lh and lh_bytes:
+                    kept_attrs.extend(lh_bytes)
                     kept_cnt += 1
                 new_chunk = (
                     bytearray(chunk[: 16 + attr_start])
@@ -223,17 +306,30 @@ def _enc_len_utf8(n: int) -> bytes:
     return bytes([((n >> 8) & 0x7F) | 0x80, n & 0xFF])
 
 
+def _enc_len_utf16(n: int) -> bytes:
+    if n < 0x8000:
+        return struct.pack("<H", n)
+    return struct.pack("<HH", 0x8000 | ((n >> 16) & 0x7FFF), n & 0xFFFF)
+
+
 def _serialize_res_string_pool(strs: list[str], flags: int = 0x100) -> bytes:
+    utf8 = (flags & 0x100) != 0
     offs = []
     data = bytearray()
     for s in strs:
         offs.append(len(data))
-        u8 = s.encode("utf-8")
-        u16_len = len(s.encode("utf-16-le")) // 2
-        data.extend(_enc_len_utf8(u16_len))
-        data.extend(_enc_len_utf8(len(u8)))
-        data.extend(u8)
-        data.append(0)
+        u16 = s.encode("utf-16-le")
+        u16_len = len(u16) // 2
+        if utf8:
+            u8 = s.encode("utf-8")
+            data.extend(_enc_len_utf8(u16_len))
+            data.extend(_enc_len_utf8(len(u8)))
+            data.extend(u8)
+            data.append(0)
+        else:
+            data.extend(_enc_len_utf16(u16_len))
+            data.extend(u16)
+            data.extend(b"\x00\x00")
     while len(data) % 4 != 0:
         data.append(0)
     hsz = 28

@@ -439,8 +439,11 @@ public final class ModStore {
                 }
             }
 
+            boolean highRam = Strings.getHighRamModeOption(context);
+
             JSONObject indexObj = new JSONObject();
             indexObj.put("schema", 2);
+            indexObj.put("high_ram_mode", highRam);
             indexObj.put("mods", modsArray);
             byte[] indexBytes = indexObj.toString(2).replace("\\/", "/").getBytes(StandardCharsets.UTF_8);
             try (FileOutputStream fos = new FileOutputStream(new File(modsRoot, "mod_index.json"))) {
@@ -449,6 +452,7 @@ public final class ModStore {
 
             JSONObject manifest = new JSONObject();
             manifest.put("schema", 2);
+            manifest.put("high_ram_mode", highRam);
             manifest.put("mods", modsArray);
             manifest.put("files", filesArray);
             return manifest.toString(2).replace("\\/", "/");
