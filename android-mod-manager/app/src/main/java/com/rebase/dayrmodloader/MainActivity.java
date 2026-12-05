@@ -324,7 +324,7 @@ public final class MainActivity extends Activity {
         freeNoticeBar.addView(freeNoticeTxt);
         freeNoticeBar.setOnClickListener(v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/vinhelysia/dayr-mod-loader")));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/vinhelysia/geiger-mod-loader")));
             } catch (Throwable ignored) {
             }
         });

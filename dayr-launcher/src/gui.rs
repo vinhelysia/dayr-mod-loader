@@ -2736,7 +2736,7 @@ impl LauncherApp {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 if scam_resp.clicked() {
-                    open_url_in_browser("https://github.com/vinhelysia/dayr-mod-loader");
+                    open_url_in_browser("https://github.com/vinhelysia/geiger-mod-loader");
                 }
 
                 // First-time 2-step onboarding card when setup is incomplete or no source package selected
@@ -3597,7 +3597,7 @@ impl LauncherApp {
                                     .clicked()
                                 {
                                     open_url_in_browser(
-                                        "https://github.com/vinhelysia/dayr-mod-loader/tree/main/mods",
+                                        "https://github.com/vinhelysia/geiger-mod-loader/tree/main/mods",
                                     );
                                 }
                                 let refresh_lbl = if self.remote_mods_loading {
@@ -5579,7 +5579,7 @@ impl LauncherApp {
                             }
                             if lic_resp.clicked() {
                                 open_url_in_browser(
-                                    "https://github.com/vinhelysia/dayr-mod-loader/blob/main/LICENSE",
+                                    "https://github.com/vinhelysia/geiger-mod-loader/blob/main/LICENSE",
                                 );
                             }
                         });

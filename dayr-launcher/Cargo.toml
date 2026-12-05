@@ -1,9 +1,9 @@
 [package]
 name = "dayr-launcher"
-version = "1.6.0"
+version = "1.6.1"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
-repository = "https://github.com/vinhelysia/dayr-mod-loader"
+repository = "https://github.com/vinhelysia/geiger-mod-loader"
 description = "Geiger Mod Loader — Cross-platform PC launcher, CAR patcher, and ModLoader v4.0 (Windows, Linux, macOS)"
 
 [lib]

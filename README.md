@@ -6,7 +6,7 @@
 
 > Use mods and imported saves strictly with local offline profiles (`Geiger Offline` on Android / `pc-runtime` on Windows). Keep your online account and Google Play Games strictly in the official Play Store app.
 
-> **100% Free & Open for the Community (Geiger Modding · Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
+> **100% Free & Open for the Community (Geiger Modding · Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/geiger-mod-loader](https://github.com/vinhelysia/geiger-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
 
 ### Where to get the base free game package (`com.gm_shaber.dayr`, `1.920.1.2+`)
 - **Uptodown (Recommended — direct `.xapk`, no VPN, includes version archive):** [day-r.en.uptodown.com/android](https://day-r.en.uptodown.com/android) ([version history](https://day-r.en.uptodown.com/android/versions))
@@ -15,7 +15,7 @@
 
 ## Install on Windows (Geiger Launcher)
 
-1. Download [`DayR-Launcher.exe` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases). Put it in a folder you can write to.
+1. Download [`DayR-Launcher.exe` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Put it in a folder you can write to.
 2. Open **Geiger Launcher**. On **PLAY**, click **Choose .xapk / .apk** or drag your game package into the launcher window.
 3. Click **INSTALL & PLAY**. The launcher downloads Solar2D if needed, prepares `pc-runtime`, and starts the game. For later sessions, open **Geiger Launcher** and click **PLAY**.
 
@@ -25,7 +25,7 @@ Click **EN | VI** in the top bar to switch languages. The one-click setup is for
 
 The Android companion app requires Android 8.0 or later. Keep your official Play Store app installed if you already have it — **Geiger Offline** installs alongside it as a separate app.
 
-1. Download and install [`DayRModManager.apk` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases), then open **Geiger Mod Loader**.
+1. Download and install [`DayRModManager.apk` from Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), then open **Geiger Mod Loader**.
 2. Open **Setup** (or **PLAY -> Setup**). If the game is already installed from Google Play, tap **Create from Installed Game**. If you have the package file, tap **Or pick .xapk / .apk file...** and select it.
 3. When the build finishes, tap **INSTALL / UPDATE GEIGER OFFLINE**. If Android prompts for permission, enable **Allow from this source** for Geiger Mod Loader, return to it, then tap the install button again.
 4. Open **MY MODS** (or **PLAY**) and tap **PLAY GEIGER OFFLINE**. Repeat whenever you toggle mods.
@@ -91,7 +91,7 @@ The APK is written to `android-mod-manager/app/build/outputs/apk/debug/app-debug
 Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`) — see also [NOTICE](NOTICE).
 
 ```text
-Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/dayr-mod-loader).
+Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/geiger-mod-loader).
 Licensed under the PolyForm Noncommercial License 1.0.0 — 100% FREE for personal and community noncommercial use;
 commercial sale, paid VIP/Discord/Telegram/Zalo/Patreon access, paywalls, and monetized download links are strictly prohibited.
 ```

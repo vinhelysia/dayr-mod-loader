@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 REPO_OWNER = "vinhelysia"
-REPO_NAME = "dayr-mod-loader"
+REPO_NAME = "geiger-mod-loader"
 REPO_BRANCH = "main"
 
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "__MACOSX", ".git", "__pycache__"}

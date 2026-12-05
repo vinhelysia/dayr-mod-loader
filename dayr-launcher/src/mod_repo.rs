@@ -16,14 +16,14 @@ use crate::bootstrap::{
 use crate::updater::{is_version_newer, APP_VERSION};
 
 pub const GITHUB_REPO_OWNER: &str = "vinhelysia";
-pub const GITHUB_REPO_NAME: &str = "dayr-mod-loader";
+pub const GITHUB_REPO_NAME: &str = "geiger-mod-loader";
 pub const GITHUB_REPO_BRANCH: &str = "main";
 pub const GITHUB_TREE_API: &str =
-    "https://api.github.com/repos/vinhelysia/dayr-mod-loader/git/trees/main?recursive=1";
+    "https://api.github.com/repos/vinhelysia/geiger-mod-loader/git/trees/main?recursive=1";
 pub const GITHUB_RAW_BASE: &str =
-    "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/";
+    "https://raw.githubusercontent.com/vinhelysia/geiger-mod-loader/main/";
 pub const GITHUB_CATALOG_RAW_URL: &str =
-    "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/mods/catalog.json";
+    "https://raw.githubusercontent.com/vinhelysia/geiger-mod-loader/main/mods/catalog.json";
 
 pub const MAX_MOD_FILES: usize = 512;
 pub const MAX_MOD_TOTAL_BYTES: u64 = 64 * 1024 * 1024;

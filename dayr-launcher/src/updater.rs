@@ -870,10 +870,10 @@ where
     })
 }
 
-pub const APP_VERSION: &str = "1.6.0";
+pub const APP_VERSION: &str = "1.6.1";
 pub const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/vinhelysia/dayr-mod-loader/releases/latest";
-pub const GITHUB_RELEASES_URL: &str = "https://github.com/vinhelysia/dayr-mod-loader/releases";
+    "https://api.github.com/repos/vinhelysia/geiger-mod-loader/releases/latest";
+pub const GITHUB_RELEASES_URL: &str = "https://github.com/vinhelysia/geiger-mod-loader/releases";
 pub const WINDOWS_RELEASE_ASSET: &str = "DayR-Launcher.exe";
 const MIN_LAUNCHER_DOWNLOAD_BYTES: u64 = 65_536;
 const MAX_LAUNCHER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
@@ -1428,7 +1428,7 @@ mod tests {
         assert!(is_version_newer(APP_VERSION, "1.5.7.1"));
         assert!(!is_version_newer(APP_VERSION, APP_VERSION));
         assert!(!is_version_newer("1.5.7.1", APP_VERSION));
-        assert!(is_version_newer("1.6.1", APP_VERSION));
+        assert!(is_version_newer("1.6.2", APP_VERSION));
     }
 
     #[test]
@@ -1436,19 +1436,19 @@ mod tests {
         let json = r#"{
             "tag_name": "v1.3.1",
             "name": "v1.3.1: Self-Updater Hotfix",
-            "html_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/tag/v1.3.1",
+            "html_url": "https://github.com/vinhelysia/geiger-mod-loader/releases/tag/v1.3.1",
             "body": "Fixes and improvements.",
             "assets": [
                 {
                     "name": "DayRModManager.apk",
                     "size": 123456,
-                    "browser_download_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/download/v1.3.1/DayRModManager.apk"
+                    "browser_download_url": "https://github.com/vinhelysia/geiger-mod-loader/releases/download/v1.3.1/DayRModManager.apk"
                 },
                 {
                     "name": "DayR-Launcher.exe",
                     "size": 9876543,
                     "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                    "browser_download_url": "https://github.com/vinhelysia/dayr-mod-loader/releases/download/v1.3.1/DayR-Launcher.exe"
+                    "browser_download_url": "https://github.com/vinhelysia/geiger-mod-loader/releases/download/v1.3.1/DayR-Launcher.exe"
                 }
             ]
         }"#;

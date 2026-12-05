@@ -19,9 +19,9 @@ import java.util.Locale;
 
 public final class AppUpdater {
     public static final String GITHUB_LATEST_RELEASE_API =
-            "https://api.github.com/repos/vinhelysia/dayr-mod-loader/releases/latest";
+            "https://api.github.com/repos/vinhelysia/geiger-mod-loader/releases/latest";
     public static final String GITHUB_RELEASES_URL =
-            "https://github.com/vinhelysia/dayr-mod-loader/releases";
+            "https://github.com/vinhelysia/geiger-mod-loader/releases";
     public static final String ANDROID_ASSET_NAME = "DayRModManager.apk";
 
     private static final long MIN_APK_BYTES = 64L * 1024L;

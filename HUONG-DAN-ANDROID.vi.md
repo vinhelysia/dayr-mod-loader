@@ -16,7 +16,7 @@ Chỉ dùng mod/save với hồ sơ offline. Không đăng nhập Google Play Ga
 Bản Geiger Offline chạy song song với app Play Store chính thức.
 
 **Tải về (chỉ tải từ GitHub chính thức):**
-https://github.com/vinhelysia/dayr-mod-loader/releases
+https://github.com/vinhelysia/geiger-mod-loader/releases
 - `DayRModManager.apk` -> Geiger Mod Loader (Android)
 - `DayR-Launcher.exe` -> Geiger Launcher (Windows)
 
@@ -144,5 +144,5 @@ ZIP hợp lệ có `mod.json` + `init.lua` ở gốc, hoặc nằm trong một t
 - [ ] Không đăng nhập GPGS / tài khoản online
 
 **Link**
-- Releases: https://github.com/vinhelysia/dayr-mod-loader/releases
-- Repo: https://github.com/vinhelysia/dayr-mod-loader
+- Releases: https://github.com/vinhelysia/geiger-mod-loader/releases
+- Repo: https://github.com/vinhelysia/geiger-mod-loader

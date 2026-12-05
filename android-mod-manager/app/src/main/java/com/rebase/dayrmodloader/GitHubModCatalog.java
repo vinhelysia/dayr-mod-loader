@@ -42,14 +42,14 @@ import java.util.zip.ZipInputStream;
 
 public final class GitHubModCatalog {
     public static final String GITHUB_REPO_OWNER = "vinhelysia";
-    public static final String GITHUB_REPO_NAME = "dayr-mod-loader";
+    public static final String GITHUB_REPO_NAME = "geiger-mod-loader";
     public static final String GITHUB_REPO_BRANCH = "main";
     public static final String GITHUB_TREE_API =
-            "https://api.github.com/repos/vinhelysia/dayr-mod-loader/git/trees/main?recursive=1";
+            "https://api.github.com/repos/vinhelysia/geiger-mod-loader/git/trees/main?recursive=1";
     public static final String GITHUB_RAW_BASE =
-            "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/";
+            "https://raw.githubusercontent.com/vinhelysia/geiger-mod-loader/main/";
     public static final String GITHUB_CATALOG_URL =
-            "https://raw.githubusercontent.com/vinhelysia/dayr-mod-loader/main/mods/catalog.json";
+            "https://raw.githubusercontent.com/vinhelysia/geiger-mod-loader/main/mods/catalog.json";
 
     public static final int MAX_MOD_FILES = 512;
     public static final long MAX_MOD_TOTAL_BYTES = 64L * 1024L * 1024L;

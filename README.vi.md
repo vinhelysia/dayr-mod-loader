@@ -8,7 +8,7 @@ Dự án hỗ trợ gói cài đặt game gốc phiên bản `1.920.1.2+` do b�
 
 > Chỉ dùng mod và bản lưu đã nhập với hồ sơ chơi ngoại tuyến (`Geiger Offline` trên Android / `pc-runtime` trên Windows). Giữ nguyên tài khoản trực tuyến và Google Play Games trong ứng dụng chính thức.
 
-> **Miễn phí 100% & Mở cho Cộng đồng (Geiger Modding · Phi thương mại):** Sản phẩm này cùng toàn bộ mod chính thức của VinhElysia được phát hành **hoàn toàn miễn phí** tại [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) và **nghiêm cấm mua bán**. **Nếu bạn phải trả tiền để mua, bạn đã bị lừa đảo.**
+> **Miễn phí 100% & Mở cho Cộng đồng (Geiger Modding · Phi thương mại):** Sản phẩm này cùng toàn bộ mod chính thức của VinhElysia được phát hành **hoàn toàn miễn phí** tại [github.com/vinhelysia/geiger-mod-loader](https://github.com/vinhelysia/geiger-mod-loader) và **nghiêm cấm mua bán**. **Nếu bạn phải trả tiền để mua, bạn đã bị lừa đảo.**
 
 ### Nguồn tải gói game gốc miễn phí (`com.gm_shaber.dayr`, `1.920.1.2+`)
 - **Uptodown (Khuyên dùng — tải trực tiếp `.xapk`, không cần VPN, có kho bản cũ):** [day-r.en.uptodown.com/android](https://day-r.en.uptodown.com/android) ([kho phiên bản](https://day-r.en.uptodown.com/android/versions))
@@ -19,7 +19,7 @@ Dự án hỗ trợ gói cài đặt game gốc phiên bản `1.920.1.2+` do b�
 
 ## Cài đặt trên Windows (Geiger Launcher)
 
-1. Tải [`DayR-Launcher.exe` từ trang Releases](https://github.com/vinhelysia/dayr-mod-loader/releases). Đặt tệp vào thư mục mà bạn có quyền ghi.
+1. Tải [`DayR-Launcher.exe` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases). Đặt tệp vào thư mục mà bạn có quyền ghi.
 2. Mở **Geiger Launcher**. Trong tab **CHƠI NGAY**, bấm **Chọn file .xapk / .apk** hoặc kéo thả gói game vào cửa sổ launcher.
 3. Bấm **CÀI & CHƠI**. Launcher tự tải Solar2D nếu cần, chuẩn bị `pc-runtime` và mở game. Những lần sau chỉ cần mở **Geiger Launcher** và bấm **CHƠI NGAY**.
 
@@ -29,7 +29,7 @@ Bấm **EN | VI** trên thanh tiêu đề để đổi ngôn ngữ. Trên macOS 
 
 Yêu cầu Android 8.0 trở lên. Giữ nguyên ứng dụng Play Store nếu đã cài — **Geiger Offline** chạy song song như một ứng dụng độc lập.
 
-1. Tải và cài [`DayRModManager.apk` từ trang Releases](https://github.com/vinhelysia/dayr-mod-loader/releases), rồi mở **Geiger Mod Loader**.
+1. Tải và cài [`DayRModManager.apk` từ trang Releases](https://github.com/vinhelysia/geiger-mod-loader/releases), rồi mở **Geiger Mod Loader**.
 2. Mở phần thiết lập cài đặt trên tab **CHƠI NGAY**. Nếu đã cài game từ Google Play, bấm **Tạo nhanh từ game đang cài**; hoặc bấm **Chọn file .xapk / .apk...** từ máy.
 3. Khi build xong, bấm **CÀI ĐẶT / CẬP NHẬT GEIGER OFFLINE** (nếu Android hỏi quyền, bật **Cho phép từ nguồn này** cho **Geiger Mod Loader**).
 4. Bấm **CHƠI GEIGER OFFLINE**. Lặp lại mỗi khi bạn bật/tắt hoặc cập nhật mod.
@@ -90,7 +90,7 @@ Tính từ thư mục gốc của kho mã nguồn, tệp APK nằm ở `android-
 Phân phối theo giấy phép **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`) — xem thêm [NOTICE](NOTICE).
 
 ```text
-Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/dayr-mod-loader).
+Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/geiger-mod-loader).
 Licensed under the PolyForm Noncommercial License 1.0.0 — 100% FREE for personal and community noncommercial use;
 commercial sale, paid VIP/Discord/Telegram/Zalo/Patreon access, paywalls, and monetized download links are strictly prohibited.
 ```

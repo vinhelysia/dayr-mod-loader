@@ -620,7 +620,7 @@ function ModAPI.log(msg)
     writeModLog(msg)
 end
 
-writeModLog("Required Notice: Day R Mod Loader by VinhElysia (https://github.com/vinhelysia/dayr-mod-loader) — Licensed under PolyForm Noncommercial 1.0.0. 100% FREE for community use; commercial sale is prohibited. If you paid for this product, you got scammed.")
+writeModLog("Required Notice: Geiger Mod Loader by VinhElysia (https://github.com/vinhelysia/geiger-mod-loader) — Licensed under PolyForm Noncommercial 1.0.0. 100% FREE for community use; commercial sale is prohibited. If you paid for this product, you got scammed.")
 
 local function trimTrailingSlash(p)
     if type(p) ~= "string" then
@@ -4945,7 +4945,7 @@ do
                     local mmShk = (type(_G.SHK) == "number" and _G.SHK) or 1080
                     def.obj[#def.obj + 1] = {
                         id = "modloaderFreeNotice",
-                        text = "100% FREE by VinhElysia (Non-Commercial · github.com/vinhelysia/dayr-mod-loader) — If you paid for this, you got scammed!",
+                        text = "100% FREE by VinhElysia (Non-Commercial · github.com/vinhelysia/geiger-mod-loader) — If you paid for this, you got scammed!",
                         widthMax = mmSw * 0.92,
                         x = 0,
                         y = -mmSh * 0.5 + math.max(18, mmShk * 0.026),
