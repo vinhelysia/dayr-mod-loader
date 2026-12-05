@@ -6,16 +6,16 @@
     {
       "id": "ak50_m21",
       "name": "AK-50 and .50 BMG M21",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "author": "VinhElysia",
       "description": "Adds a rebalanced AK-50 .50 BMG anti-materiel rifle with a deployable folding bipod, shared .50 BMG M21 ammunition and reloadable brass casings (100% unified with NATO & US Firearms Arsenal's Barrett M82A1), tactical in-battle Bipod stance toggle (-35% offhand accuracy penalty when folded; full accuracy with locked movement when deployed), Workbench recipes, Caps Shop & Settlement Trader stock, world drops, and custom firing audio.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 142441,
+      "total_bytes": 144689,
       "zip_path": "mod_packages/ak50_m21.zip",
-      "zip_size": 106878,
-      "zip_sha256": "52716c934609d91d64a99b8253d6f0f694033211230b7b2bc3c87f983b6b0314",
+      "zip_size": 107348,
+      "zip_sha256": "0a6f44edd084d4de0d60c4e0a5a5108f009bcbbf966336d53815d0b1f9713167",
       "files": [
         {
           "path": "assets/ak50_m21_battle.png",
@@ -40,7 +40,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/ak50_m21/init.lua",
-          "size": 46370
+          "size": 48618
         },
         {
           "path": "mod.json",
@@ -811,6 +811,69 @@
       "icon": "assets/dune_1x1_1.png"
     },
     {
+      "id": "battle_fx_overhaul",
+      "name": "Tactical Battle VFX Overhaul",
+      "version": "1.0.0",
+      "author": "VinhElysia",
+      "description": "Overhauls Day R combat firing & projectile VFX across vanilla and modded arsenals: eliminates orange muzzle fireballs & shooter glow on suppressed weapons in favor of directional grey-charcoal baffle smoke + subsonic non-tracer slugs, upgrades 3-prong/birdcage flash-hider firearms, and replaces NATO/vanilla 40x46mm grenade launcher rockets with a top-down Escape from Tarkov 3D M406 warhead lobbed with directional thumper propellant smoke.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 805674,
+      "zip_path": "mod_packages/battle_fx_overhaul.zip",
+      "zip_size": 785228,
+      "zip_sha256": "07e789f469aeb7470d251967569b9c8c36f948eee6e4d393e556b65a6b27c583",
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/battle_fx_overhaul/README.md",
+          "size": 2567
+        },
+        {
+          "path": "assets/icon.png",
+          "repo_path": "mods/battle_fx_overhaul/assets/icon.png",
+          "size": 21122
+        },
+        {
+          "path": "fx/flash_hider_ar.png",
+          "repo_path": "mods/battle_fx_overhaul/fx/flash_hider_ar.png",
+          "size": 244570
+        },
+        {
+          "path": "fx/gl_thumper_smoke.png",
+          "repo_path": "mods/battle_fx_overhaul/fx/gl_thumper_smoke.png",
+          "size": 268105
+        },
+        {
+          "path": "fx/subsonic_shot.png",
+          "repo_path": "mods/battle_fx_overhaul/fx/subsonic_shot.png",
+          "size": 439
+        },
+        {
+          "path": "fx/suppressor_smoke.png",
+          "repo_path": "mods/battle_fx_overhaul/fx/suppressor_smoke.png",
+          "size": 235675
+        },
+        {
+          "path": "fx/tarkov_40mm_warhead.png",
+          "repo_path": "mods/battle_fx_overhaul/fx/tarkov_40mm_warhead.png",
+          "size": 5874
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/battle_fx_overhaul/init.lua",
+          "size": 26652
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/battle_fx_overhaul/mod.json",
+          "size": 670
+        }
+      ],
+      "game_version": "1.920.1.2+",
+      "icon": "assets/icon.png"
+    },
+    {
       "id": "battle_ground",
       "name": "Battle Ground",
       "version": "1.0.0",
@@ -1221,16 +1284,16 @@
     {
       "id": "dayr_loot_ui_framework",
       "name": "Day R Loot UI Framework",
-      "version": "1.2.4",
+      "version": "1.2.5",
       "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 61386,
+      "total_bytes": 62684,
       "zip_path": "mod_packages/dayr_loot_ui_framework.zip",
-      "zip_size": 18309,
-      "zip_sha256": "8e423659428dff54d7ab40ddba8ba1e3eb9506fa33e65fc2c35d34e968e8ccbb",
+      "zip_size": 18622,
+      "zip_sha256": "083511b095a5fd3c16f27a7a689f90606d811e12918a1d96531af4f7bb28287c",
       "files": [
         {
           "path": "README.md",
@@ -1245,7 +1308,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/dayr_loot_ui_framework/init.lua",
-          "size": 53301
+          "size": 54599
         },
         {
           "path": "mod.json",
@@ -1259,16 +1322,16 @@
     {
       "id": "item_spawner_android",
       "name": "Offline Item Spawner (Android)",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "author": "VinhElysia",
       "description": "Touch-first in-game item spawner mod menu built for Android phones and tablets (offline saves only). Features a draggable floating MOD button inside safe-area bounds, tap/swipe pagination, live search, category chips, large quantity pills, and instant offline inventory injection for all vanilla and modded items.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 43948,
+      "total_bytes": 80171,
       "zip_path": "mod_packages/item_spawner_android.zip",
-      "zip_size": 13181,
-      "zip_sha256": "9d90bc1689424839a160acd2bfead425733d8af77520eb3ddaf362888a574320",
+      "zip_size": 20220,
+      "zip_sha256": "a2291ea486abb4359b324d66faf74491cb2c85028ae8059950dabd05b17302ab",
       "files": [
         {
           "path": "icon.png",
@@ -1278,7 +1341,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_android/init.lua",
-          "size": 40407
+          "size": 76630
         },
         {
           "path": "mod.json",
@@ -1292,16 +1355,16 @@
     {
       "id": "item_spawner_pc",
       "name": "Offline Item Spawner (PC)",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "author": "VinhElysia",
       "description": "In-game item spawner mod menu built for Windows/Desktop PC (offline saves only). Press F8 or click the HUD button while playing to search, filter by category, scroll with mouse wheel, preview vanilla and modded icons, and inject any item, weapon, vehicle, or caps directly into your inventory.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 46726,
+      "total_bytes": 83809,
       "zip_path": "mod_packages/item_spawner_pc.zip",
-      "zip_size": 13389,
-      "zip_sha256": "61e28d6ac29583a1cb23fe7c406b7a6458c3b9be10edd005eb9df3713561e1e5",
+      "zip_size": 20239,
+      "zip_sha256": "d275d23cec51e57c6a092d0a6303dbf832f131d15343271d1ee3d89aeae5beeb",
       "files": [
         {
           "path": "icon.png",
@@ -1311,7 +1374,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/item_spawner_pc/init.lua",
-          "size": 43909
+          "size": 80992
         },
         {
           "path": "mod.json",
@@ -1325,16 +1388,16 @@
     {
       "id": "nato_us_arsenal",
       "name": "NATO & US Firearms Arsenal",
-      "version": "3.2.0",
+      "version": "3.2.1",
       "author": "VinhElysia",
       "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers (with unified .50 BMG M21 ammo & tactical Bipod stance shared with AK-50), authentic Tarkov audio, and dual-ammo shotguns.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2197643,
+      "total_bytes": 2200020,
       "zip_path": "mod_packages/nato_us_arsenal.zip",
-      "zip_size": 2114244,
-      "zip_sha256": "660ec03900a7d167e72b5dfd9af15e9869ad2b64e1906cae58bf02a5791234d8",
+      "zip_size": 2114698,
+      "zip_sha256": "9549c546809e48ca48e553b12afc53413b9d7351fcf11a4db64361e5b48818cf",
       "files": [
         {
           "path": "README.md",
@@ -1654,7 +1717,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/nato_us_arsenal/init.lua",
-          "size": 117349
+          "size": 119726
         },
         {
           "path": "mod.json",
@@ -1783,16 +1846,16 @@
     {
       "id": "pc_qol",
       "name": "PC Quality-of-Life Pack",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
       "description": "Desktop QoL enhancements for Windows PC: modern RPG hotkeys (I/Tab/E/C/Q/J/G/B/P), Arrow-key panning, Right-Click modal close, F11 fullscreen, F9 keybind overlay, Mouse Wheel UI scrolling (Shift+Wheel fast scroll), wider/smoother map zoom (+/- and Ctrl+Wheel), and Home/idle-Space player recenter. Zero save impact; auto-skips on mobile.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 31905,
+      "total_bytes": 36513,
       "zip_path": "mod_packages/pc_qol.zip",
-      "zip_size": 12035,
-      "zip_sha256": "403fbff682f2d6d4e3c7381dc1ae8e082a80b6d52363701f35783a8a74b136f8",
+      "zip_size": 13147,
+      "zip_sha256": "5452fcc8a2d0871643fb432b77c3a208e48bb31b1e75a007d6445efc06bf79b2",
       "files": [
         {
           "path": "README.md",
@@ -1807,7 +1870,7 @@
         {
           "path": "init.lua",
           "repo_path": "mods/pc_qol/init.lua",
-          "size": 25081
+          "size": 29689
         },
         {
           "path": "mod.json",
@@ -2231,6 +2294,108 @@
       ],
       "game_version": "1.920.1.2+",
       "icon": "icon.png"
+    },
+    {
+      "id": "vietnamese_translation",
+      "name": "Vietnamese Translation (Tiếng Việt 100%)",
+      "version": "2.0.0",
+      "author": "VinhElysia",
+      "description": "100% complete clean-room Vietnamese translation for Day R Survival (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
+      "kind": "folder",
+      "entry": "init.lua",
+      "dependencies": [],
+      "total_bytes": 2891853,
+      "zip_path": "mod_packages/vietnamese_translation.zip",
+      "zip_size": 805970,
+      "zip_sha256": "c830b2401b708f8ea6531c4ab6e24213e96b078d4b765b0404bb301065aabded",
+      "files": [
+        {
+          "path": "README.md",
+          "repo_path": "mods/vietnamese_translation/README.md",
+          "size": 2285
+        },
+        {
+          "path": "init.lua",
+          "repo_path": "mods/vietnamese_translation/init.lua",
+          "size": 12605
+        },
+        {
+          "path": "mod.json",
+          "repo_path": "mods/vietnamese_translation/mod.json",
+          "size": 660
+        },
+        {
+          "path": "translations/01_menus_ui_core.json",
+          "repo_path": "mods/vietnamese_translation/translations/01_menus_ui_core.json",
+          "size": 38488
+        },
+        {
+          "path": "translations/02_survival_world.json",
+          "repo_path": "mods/vietnamese_translation/translations/02_survival_world.json",
+          "size": 48456
+        },
+        {
+          "path": "translations/03_items_core.json",
+          "repo_path": "mods/vietnamese_translation/translations/03_items_core.json",
+          "size": 21569
+        },
+        {
+          "path": "translations/04_other_mods.json",
+          "repo_path": "mods/vietnamese_translation/translations/04_other_mods.json",
+          "size": 25440
+        },
+        {
+          "path": "translations/05_survival_perks_extra.json",
+          "repo_path": "mods/vietnamese_translation/translations/05_survival_perks_extra.json",
+          "size": 5156
+        },
+        {
+          "path": "translations/06_items_full.json",
+          "repo_path": "mods/vietnamese_translation/translations/06_items_full.json",
+          "size": 221932
+        },
+        {
+          "path": "translations/07_misc_ui_full.json",
+          "repo_path": "mods/vietnamese_translation/translations/07_misc_ui_full.json",
+          "size": 306092
+        },
+        {
+          "path": "translations/08_cities_locations.json",
+          "repo_path": "mods/vietnamese_translation/translations/08_cities_locations.json",
+          "size": 83883
+        },
+        {
+          "path": "translations/09_quests_npcs.json",
+          "repo_path": "mods/vietnamese_translation/translations/09_quests_npcs.json",
+          "size": 361725
+        },
+        {
+          "path": "translations/10_story.json",
+          "repo_path": "mods/vietnamese_translation/translations/10_story.json",
+          "size": 374853
+        },
+        {
+          "path": "translations/11_random_events_a.json",
+          "repo_path": "mods/vietnamese_translation/translations/11_random_events_a.json",
+          "size": 405197
+        },
+        {
+          "path": "translations/12_random_events_b.json",
+          "repo_path": "mods/vietnamese_translation/translations/12_random_events_b.json",
+          "size": 493655
+        },
+        {
+          "path": "translations/13_random_events_c.json",
+          "repo_path": "mods/vietnamese_translation/translations/13_random_events_c.json",
+          "size": 489491
+        },
+        {
+          "path": "translations/manifest.json",
+          "repo_path": "mods/vietnamese_translation/translations/manifest.json",
+          "size": 366
+        }
+      ],
+      "game_version": "1.920.1.2+"
     },
     {
       "id": "wasteland_caps",

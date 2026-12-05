@@ -1,7 +1,7 @@
 {
   "id": "ak50_m21",
   "name": "AK-50 and .50 BMG M21",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "Adds a rebalanced AK-50 .50 BMG anti-materiel rifle with a deployable folding bipod, shared .50 BMG M21 ammunition and reloadable brass casings (100% unified with NATO & US Firearms Arsenal's Barrett M82A1), tactical in-battle Bipod stance toggle (-35% offhand accuracy penalty when folded; full accuracy with locked movement when deployed), Workbench recipes, Caps Shop & Settlement Trader stock, world drops, and custom firing audio.",

@@ -1,7 +1,7 @@
 {
   "id": "item_spawner_pc",
   "name": "Offline Item Spawner (PC)",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
   "description": "In-game item spawner mod menu built for Windows/Desktop PC (offline saves only). Press F8 or click the HUD button while playing to search, filter by category, scroll with mouse wheel, preview vanilla and modded icons, and inject any item, weapon, vehicle, or caps directly into your inventory.",

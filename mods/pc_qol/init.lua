@@ -1,4 +1,4 @@
--- PC Quality-of-Life Pack (pc_qol v1.0.0)
+-- PC Quality-of-Life Pack (pc_qol v1.0.1)
 -- Target: Day R Survival 1.920.1.2+ on Windows PC (ModLoader v2, Lua 5.1)
 -- Zero save impact. Auto-skips on mobile platforms.
 
@@ -229,6 +229,38 @@ end)
 -- ============================================================================
 local helpOverlayGroup = nil
 
+local function newQolVanillaImage(parent, relPath, cx, cy, iw, ih)
+    if type(display) ~= "table" or type(display.newImageRect) ~= "function" then
+        return nil
+    end
+    local im = nil
+    if type(system) == "table" and system.ResourceDirectory ~= nil then
+        local ok, obj = pcall(display.newImageRect, parent, relPath, system.ResourceDirectory, iw, ih)
+        if ok and obj then im = obj end
+    end
+    if not im and type(system) == "table" and system.DocumentsDirectory ~= nil then
+        local okD, objD = pcall(display.newImageRect, parent, relPath, system.DocumentsDirectory, iw, ih)
+        if okD and objD then im = objD end
+    end
+    if not im then
+        local ok2, obj2 = pcall(display.newImageRect, parent, relPath, iw, ih)
+        if ok2 and obj2 then im = obj2 end
+    end
+    if im then im.x, im.y = cx, cy end
+    return im
+end
+
+local function loadQolFont(ttfName, boldFallback)
+    if type(native) == "table" then
+        if type(native.newFont) == "function" then
+            local ok, f = pcall(native.newFont, ttfName)
+            if ok and f then return f end
+        end
+        return (boldFallback and native.systemFontBold) or native.systemFont or "Arial"
+    end
+    return "Arial"
+end
+
 local function closeHelpOverlay()
     if helpOverlayGroup then
         pcall(function()
@@ -250,19 +282,23 @@ local function toggleHelpOverlay()
         return
     end
 
-    local cx = tonumber(display.contentCenterX) or 540
+    local cx = tonumber(display.contentCenterX) or 640
     local cy = tonumber(display.contentCenterY) or 360
     local cw = tonumber(display.actualContentWidth) or tonumber(display.contentWidth) or 1280
     local ch = tonumber(display.actualContentHeight) or tonumber(display.contentHeight) or 720
-    local cardW = math.min(760, math.max(520, cw * 0.68))
-    local cardH = math.min(620, math.max(460, ch * 0.78))
+    local U = math.max(0.55, math.min(1.25, math.min(cw, ch) / 1080.0))
+    local cardW = math.min(840, math.max(540, cw * 0.72))
+    local cardH = math.min(680, math.max(470, ch * 0.84))
 
     local group = display.newGroup()
     helpOverlayGroup = group
 
-    local backdrop = display.newRect(group, cx, cy, cw * 2, ch * 2)
-    if backdrop and backdrop.setFillColor then
-        backdrop:setFillColor(0, 0, 0, 0.65)
+    local backdrop = newQolVanillaImage(group, "image/texture/bg_net.jpg", cx, cy, cw * 1.5, ch * 1.5)
+    if backdrop then
+        backdrop:setFillColor(0.8, 0.8, 0.8, 0.90)
+    else
+        backdrop = display.newRect(group, cx, cy, cw * 2, ch * 2)
+        if backdrop and backdrop.setFillColor then backdrop:setFillColor(0, 0, 0, 0.68) end
     end
     if backdrop and backdrop.addEventListener then
         backdrop:addEventListener("tap", function()
@@ -274,37 +310,74 @@ local function toggleHelpOverlay()
         end)
     end
 
-    local panel
-    if type(display.newRoundedRect) == "function" then
-        panel = display.newRoundedRect(group, cx, cy, cardW, cardH, 12)
+    local panel = newQolVanillaImage(group, "image/texture/bg_paper.jpg", cx, cy, cardW, cardH)
+    if panel then
+        panel:setFillColor(1.0, 0.90, 0.80, 1)
     else
         panel = display.newRect(group, cx, cy, cardW, cardH)
+        if panel and panel.setFillColor then panel:setFillColor(0.76, 0.64, 0.48, 0.98) end
     end
-    if panel then
-        if panel.setFillColor then panel:setFillColor(0.11, 0.13, 0.16, 0.96) end
-        if panel.setStrokeColor then panel:setStrokeColor(0.86, 0.68, 0.30, 0.9) end
-        panel.strokeWidth = 2
-        if panel.addEventListener then
-            panel:addEventListener("tap", function() return true end)
-            panel:addEventListener("touch", function() return true end)
-        end
+    if panel and panel.addEventListener then
+        panel:addEventListener("tap", function() return true end)
+        panel:addEventListener("touch", function() return true end)
     end
 
-    local font = (native and native.systemFontBold) or "Arial"
-    local bodyFont = (native and native.systemFont) or "Arial"
-    local titleY = cy - cardH * 0.5 + 34
+    local edgeT = math.max(8, math.min(14, 12 * U))
+    local topE = newQolVanillaImage(group, "image/texture/edge_leather.png", cx, cy - cardH * 0.5 + edgeT * 0.5, cardW, edgeT)
+    if topE then topE.yScale = -1 end
+    newQolVanillaImage(group, "image/texture/edge_leather.png", cx, cy + cardH * 0.5 - edgeT * 0.5, cardW, edgeT)
+    local leftE = newQolVanillaImage(group, "image/texture/edge_leather.png", cx - cardW * 0.5 + edgeT * 0.5, cy, cardH, edgeT)
+    if leftE then leftE.rotation = 90 end
+    local rightE = newQolVanillaImage(group, "image/texture/edge_leather.png", cx + cardW * 0.5 - edgeT * 0.5, cy, cardH, edgeT)
+    if rightE then rightE.rotation = -90 end
+
+    local cSz = math.max(24, math.min(44, 38 * U))
+    local corners = { { -1, -1, 0 }, { 1, -1, 90 }, { 1, 1, 180 }, { -1, 1, -90 } }
+    for _, c in ipairs(corners) do
+        local ci = newQolVanillaImage(group, "image/interface/leather_corner.png",
+            cx + c[1] * (cardW * 0.5 - cSz * 0.42), cy + c[2] * (cardH * 0.5 - cSz * 0.42), cSz, cSz)
+        if ci then ci.rotation = c[3] end
+    end
+
+    local titleFont = loadQolFont("russo_one.ttf", true)
+    local monoFont  = loadQolFont("freemono_bold.ttf", true)
+    local bodyFont  = loadQolFont("freemono.ttf", false)
+
+    local hdrH = math.max(40, cardH * 0.088)
+    local titleY = cy - cardH * 0.5 + edgeT + hdrH * 0.5 + 6
+    local hdrW = cardW - edgeT * 2 - 20
+    local hdrBg = newQolVanillaImage(group, "image/interface/bg/name_bg.png", cx, titleY, hdrW, hdrH)
+    if hdrBg then hdrBg:setFillColor(0.22, 0.14, 0.07, 0.92) end
+
+    local helpSz = math.floor(hdrH * 0.56)
+    local helpIc = newQolVanillaImage(group, "image/interface/icon/icon_help.png", cx - hdrW * 0.5 + helpSz * 0.85, titleY, helpSz, helpSz)
+    if helpIc then helpIc:setFillColor(0.98, 0.88, 0.58, 0.96) end
 
     local title = display.newText({
         parent = group,
-        text = "PC QoL Controls  (F9 / Esc / Right-Click to close)",
-        x = cx,
+        text = "SURVIVOR FIELD CONTROLS  [F9]",
+        x = cx - hdrW * 0.5 + helpSz * 1.55,
         y = titleY,
-        font = font,
-        fontSize = 22,
+        font = titleFont,
+        fontSize = math.max(15, math.floor(hdrH * 0.42)),
     })
-    if title and title.setFillColor then
-        title:setFillColor(0.94, 0.78, 0.38)
+    if title then
+        pcall(function() title.anchorX = 0 end)
+        if title.setFillColor then title:setFillColor(1.0, 0.92, 0.74) end
     end
+
+    local closeSz = math.floor(hdrH * 0.78)
+    local closeX = cx + hdrW * 0.5 - closeSz * 0.62
+    local closeBtn = newQolVanillaImage(group, "image/interface/buttons/button2.png", closeX, titleY, closeSz, closeSz)
+    if closeBtn then
+        closeBtn:setFillColor(0.82, 0.36, 0.30, 1)
+        closeBtn:addEventListener("tap", function() closeHelpOverlay(); return true end)
+        closeBtn:addEventListener("touch", function(e)
+            if e.phase == "ended" then closeHelpOverlay() end
+            return true
+        end)
+    end
+    newQolVanillaImage(group, "image/interface/buttons/shop_button2.png", closeX, titleY, closeSz * 0.58, closeSz * 0.58)
 
     local rows = {
         { "I  /  Tab", "Inventory" },
@@ -314,35 +387,48 @@ local function toggleHelpOverlay()
         { "G", "Ground / Drop List" },
         { "B", "Caps Shop" },
         { "P", "Character / Perks" },
-        { "WASD  /  Arrows", "Pan map" },
-        { "Home  /  Space (idle)", "Recenter camera on player" },
-        { "Wheel  /  Ctrl+Wheel  /  + -", "Smooth / fast map zoom" },
-        { "Wheel  /  Shift+Wheel (in UI)", "Scroll UI lists (fast with Shift)" },
-        { "Right-Click", "Close active modal or dialog" },
+        { "WASD  /  Arrows", "Pan overworld map" },
+        { "Home  /  Space", "Recenter camera on survivor" },
+        { "Wheel  /  Ctrl+Wheel", "Smooth / fast map zoom" },
+        { "Wheel / Shift+Wheel", "Scroll UI lists (fast with Shift)" },
+        { "Right-Click / Esc", "Close active modal or dialog" },
         { "F11", "Toggle Fullscreen / Windowed" },
-        { "F9", "Toggle this Help overlay" },
+        { "F9", "Toggle this Field Manual" },
     }
 
-    local startY = titleY + 42
-    local rowStep = math.min(34, (cardH - 96) / #rows)
-    local leftX = cx - cardW * 0.42
-    local rightX = cx - cardW * 0.02
+    local listTop = titleY + hdrH * 0.5 + 18
+    local listBottom = cy + cardH * 0.5 - edgeT - 16
+    local rowStep = (listBottom - listTop) / #rows
+    local keyBadgeW = cardW * 0.34
+    local keyCenterX = cx - cardW * 0.43 + keyBadgeW * 0.5
+    local rightX = cx - cardW * 0.04
 
     for i, pair in ipairs(rows) do
-        local y = startY + (i - 1) * rowStep
+        local y = listTop + (i - 0.5) * rowStep
+        if i > 1 then
+            local div = newQolVanillaImage(group, "image/texture/dotted_line.png", cx, y - rowStep * 0.5, hdrW * 0.96, 2)
+            if div then div:setFillColor(0, 0, 0, 0.32) end
+        end
+
+        local badgeH = math.min(26, rowStep * 0.78)
+        local keyBg = newQolVanillaImage(group, "image/interface/bg/currency_bg3.png", keyCenterX, y, keyBadgeW, badgeH)
+        if not keyBg then
+            keyBg = display.newRect(group, keyCenterX, y, keyBadgeW, badgeH)
+            if keyBg and keyBg.setFillColor then keyBg:setFillColor(0.14, 0.10, 0.05, 0.90) end
+        end
+
         local kTxt = display.newText({
             parent = group,
             text = pair[1],
-            x = leftX,
+            x = keyCenterX,
             y = y,
-            width = cardW * 0.36,
-            font = font,
-            fontSize = 16,
-            align = "left",
+            width = keyBadgeW - 12,
+            font = monoFont,
+            fontSize = math.max(12, math.min(15, math.floor(badgeH * 0.56))),
+            align = "center",
         })
-        if kTxt then
-            kTxt.anchorX = 0
-            if kTxt.setFillColor then kTxt:setFillColor(0.88, 0.86, 0.78) end
+        if kTxt and kTxt.setFillColor then
+            kTxt:setFillColor(0.98, 0.91, 0.72)
         end
 
         local vTxt = display.newText({
@@ -350,14 +436,14 @@ local function toggleHelpOverlay()
             text = pair[2],
             x = rightX,
             y = y,
-            width = cardW * 0.44,
+            width = cardW * 0.46,
             font = bodyFont,
-            fontSize = 16,
+            fontSize = math.max(13, math.min(16, math.floor(rowStep * 0.52))),
             align = "left",
         })
         if vTxt then
-            vTxt.anchorX = 0
-            if vTxt.setFillColor then vTxt:setFillColor(0.76, 0.80, 0.85) end
+            pcall(function() vTxt.anchorX = 0 end)
+            if vTxt.setFillColor then vTxt:setFillColor(0.16, 0.11, 0.05) end
         end
     end
 end

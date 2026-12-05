@@ -1,0 +1,10 @@
+{
+  "id": "battle_fx_overhaul",
+  "name": "Tactical Battle VFX Overhaul",
+  "version": "1.0.0",
+  "author": "VinhElysia",
+  "description": "Overhauls Day R combat firing & projectile VFX across vanilla and modded arsenals: eliminates orange muzzle fireballs & shooter glow on suppressed weapons in favor of directional grey-charcoal baffle smoke + subsonic non-tracer slugs, upgrades 3-prong/birdcage flash-hider firearms, and replaces NATO/vanilla 40x46mm grenade launcher rockets with a top-down Escape from Tarkov 3D M406 warhead lobbed with directional thumper propellant smoke.",
+  "game_version": "1.920.1.2+",
+  "entry": "init.lua",
+  "icon": "assets/icon.png"
+}

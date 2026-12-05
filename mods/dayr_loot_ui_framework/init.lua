@@ -1,5 +1,5 @@
 local ModAPI = ...
-local ID, VERSION = "dayr_loot_ui_framework", "1.2.4"
+local ID, VERSION = "dayr_loot_ui_framework", "1.2.5"
 if not ModAPI or not ModAPI.provide then
     if ModAPI and ModAPI.log then ModAPI.log(ID .. ": requires ModLoader 3.2+") end
     return
@@ -237,6 +237,27 @@ local function deactivateScreen(screen, reset)
     end
 end
 
+local function newLootVanillaImage(parent, relPath, cx, cy, iw, ih)
+    if type(display) ~= "table" or type(display.newImageRect) ~= "function" then
+        return nil
+    end
+    local im = nil
+    if type(system) == "table" and system.ResourceDirectory ~= nil then
+        local ok, obj = pcall(display.newImageRect, parent, relPath, system.ResourceDirectory, iw, ih)
+        if ok and obj then im = obj end
+    end
+    if not im and type(system) == "table" and system.DocumentsDirectory ~= nil then
+        local okD, objD = pcall(display.newImageRect, parent, relPath, system.DocumentsDirectory, iw, ih)
+        if okD and objD then im = objD end
+    end
+    if not im then
+        local ok2, obj2 = pcall(display.newImageRect, parent, relPath, iw, ih)
+        if ok2 and obj2 then im = obj2 end
+    end
+    if im then im.x, im.y = cx, cy end
+    return im
+end
+
 local function createChrome(screen, owner, hostGroup, mode, width, height, shk)
     local s = { screen = screen, mode = mode, hostGroup = hostGroup,
         peekResult = (mode == "peek") and owner or nil, scrollY = 0, originalScales = setmetatable({}, { __mode = "k" }) }
@@ -255,20 +276,21 @@ local function createChrome(screen, owner, hostGroup, mode, width, height, shk)
         }
     end)
     if not okGrad and s.cueFade.setFillColor then s.cueFade:setFillColor(0.22, 0.16, 0.10, 0.16) end
-    s.cuePill = display.newRoundedRect(s.cueGroup, -shk * 0.016, 0, shk * 0.044, shk * 0.016, shk * 0.008)
-    s.cuePill:setFillColor(0.24, 0.19, 0.12, 0.72)
-    s.cuePill.strokeWidth = shk * 0.001
-    s.cuePill:setStrokeColor(0.62, 0.48, 0.28, 0.85)
-    if type(display.newPolygon) == "function" then
-        s.cueChevron = display.newPolygon(s.cueGroup, -shk * 0.016, 0, {
-            -shk * 0.010, -shk * 0.003,
-            shk * 0.010, -shk * 0.003,
-            0, shk * 0.004,
-        })
+    s.cuePill = newLootVanillaImage(s.cueGroup, "image/interface/buttons/button_gray2_short.png", -shk * 0.016, 0, shk * 0.050, shk * 0.019)
+    if s.cuePill then
+        s.cuePill:setFillColor(0.32, 0.23, 0.13, 0.88)
     else
-        s.cueChevron = display.newRoundedRect(s.cueGroup, -shk * 0.016, 0, shk * 0.018, shk * 0.004, shk * 0.002)
+        s.cuePill = display.newRect(s.cueGroup, -shk * 0.016, 0, shk * 0.044, shk * 0.016)
+        s.cuePill:setFillColor(0.24, 0.19, 0.12, 0.78)
     end
-    s.cueChevron:setFillColor(0.86, 0.74, 0.52, 0.95)
+    s.cueChevron = newLootVanillaImage(s.cueGroup, "image/interface/arrow/back.png", -shk * 0.016, 0, shk * 0.015, shk * 0.015)
+    if s.cueChevron then
+        s.cueChevron.rotation = 90
+        s.cueChevron:setFillColor(0.98, 0.88, 0.56, 0.96)
+    else
+        s.cueChevron = display.newRect(s.cueGroup, -shk * 0.016, 0, shk * 0.018, shk * 0.004)
+        s.cueChevron:setFillColor(0.86, 0.74, 0.52, 0.95)
+    end
     s.cueGroup.isVisible = false
 
     s.touchSurface = display.newRect(hostGroup, 0, 0, width - shk * 0.032, height)
@@ -276,12 +298,20 @@ local function createChrome(screen, owner, hostGroup, mode, width, height, shk)
     s.touchSurface:addEventListener("touch", function(e) return touch(s, false, e) end)
     s.railGroup = display.newGroup()
     hostGroup:insert(s.railGroup)
-    s.track = display.newRoundedRect(s.railGroup, 0, 0, shk * 0.008, height, shk * 0.004)
-    s.track:setFillColor(0.28, 0.22, 0.14, 0.45)
-    s.thumb = display.newRoundedRect(s.railGroup, 0, 0, shk * 0.012, height, shk * 0.006)
-    s.thumb:setFillColor(0.62, 0.48, 0.28, 0.92)
-    s.thumb.strokeWidth = shk * 0.001
-    s.thumb:setStrokeColor(0.28, 0.22, 0.14, 0.8)
+    s.track = newLootVanillaImage(s.railGroup, "image/interface/npc_base/bg_refresh_base.png", 0, 0, shk * 0.009, height)
+    if s.track then
+        s.track:setFillColor(0.24, 0.16, 0.08, 0.58)
+    else
+        s.track = display.newRect(s.railGroup, 0, 0, shk * 0.008, height)
+        s.track:setFillColor(0.28, 0.22, 0.14, 0.45)
+    end
+    s.thumb = newLootVanillaImage(s.railGroup, "image/interface/npc_base/icon_refresh_base.png", 0, 0, shk * 0.013, height)
+    if s.thumb then
+        s.thumb:setFillColor(0.76, 0.58, 0.28, 0.95)
+    else
+        s.thumb = display.newRect(s.railGroup, 0, 0, shk * 0.012, height)
+        s.thumb:setFillColor(0.62, 0.48, 0.28, 0.92)
+    end
     s.railHit = display.newRect(s.railGroup, 0, 0, shk * 0.044, height)
     s.railHit.alpha = 0
     s.railHit:addEventListener("touch", function(e) return touch(s, true, e) end)

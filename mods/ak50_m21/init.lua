@@ -1,4 +1,4 @@
--- AK-50 & Shared .50 BMG M21 v1.5.0 (Rebalanced Anti-Materiel Rifle + Tactical Folding Bipod + Unified .50 BMG)
+-- AK-50 & Shared .50 BMG M21 v1.5.1 (Rebalanced Anti-Materiel Rifle + Tactical Folding Bipod + Unified .50 BMG)
 -- Compatible with Day R Survival 1.920.1.2+ on Windows PC & Android (ModLoader v2/v3/v4)
 -- Shares ammo_50_bmg_m21, shell_50_bmg_m21, ammo_50_bmg_m21_reload, and _G.__dayr50CalBipod seamlessly with nato_us_arsenal.
 local ModAPI = ...
@@ -215,7 +215,7 @@ local function installShared50CalBipodSystem(api, weaponIds)
     local sys = _G.__dayr50CalBipod
     if type(sys) ~= "table" then
         sys = {
-            version = 1,
+            version = 2,
             weapons = {},
             offhandMissPenalty = 0.35,
             hooksInstalled = false,
@@ -226,10 +226,11 @@ local function installShared50CalBipodSystem(api, weaponIds)
     for _, wId in ipairs(weaponIds) do
         sys.weapons[wId] = true
     end
-    if sys.hooksInstalled then
+    if sys.hooksInstalled and (tonumber(sys.version) or 0) >= 2 then
         return sys
     end
     sys.hooksInstalled = true
+    sys.version = 2
 
     local function isRuLang()
         if type(_G.main) == "table" and type(_G.main.language) == "table" then
@@ -299,6 +300,25 @@ local function installShared50CalBipodSystem(api, weaponIds)
         return fallbackBold and native.systemFontBold or native.systemFont
     end
 
+    local function newVanillaSprite(parent, relPath, cx, cy, iw, ih)
+        if type(display) ~= "table" or type(display.newImageRect) ~= "function" then
+            return nil
+        end
+        local im = nil
+        if type(system) == "table" and system.ResourceDirectory ~= nil then
+            local ok, obj = pcall(display.newImageRect, parent, relPath, system.ResourceDirectory, iw, ih)
+            if ok and obj then im = obj end
+        end
+        if not im then
+            local ok2, obj2 = pcall(display.newImageRect, parent, relPath, iw, ih)
+            if ok2 and obj2 then im = obj2 end
+        end
+        if im then
+            im.x, im.y = cx, cy
+        end
+        return im
+    end
+
     local refreshBipodHud
     local toggleBipodForActiveUnit
 
@@ -323,73 +343,65 @@ local function installShared50CalBipodSystem(api, weaponIds)
             end
         end
 
-        local btnW = math.max(176, math.min(math.floor(shk * 0.34), math.floor(sw * 0.30)))
-        local btnH = math.max(44, math.floor(shk * 0.080))
+        -- Match vanilla Day R battle_ui bt_skip ("End Turn") button1 / button1_green (4:1 weathered brass-iron plate)
+        local btnH = math.max(48, math.floor(shk * 0.084))
+        local btnW = math.max(196, math.min(math.floor(btnH * 4.05), math.floor(sw * 0.32)))
         grp.x = 0
-        grp.y = sh * 0.5 - btnH * 0.62 - safeBottom
+        grp.y = sh * 0.5 - btnH * 0.60 - safeBottom
 
-        local borderRect = display.newRoundedRect(grp, 0, 0, btnW + 4, btnH + 4, 8)
-        borderRect:setFillColor(0.86, 0.56, 0.18, 0.95)
-
-        local bodyRect = display.newRoundedRect(grp, 0, 0, btnW, btnH, 6)
-        bodyRect:setFillColor(0.13, 0.14, 0.16, 0.94)
-
-        local texPlate = nil
-        if type(display.newImageRect) == "function" and system and system.ResourceDirectory ~= nil then
-            local okTex, img = pcall(display.newImageRect, grp, "image/battle/bg_chance.png", system.ResourceDirectory, btnW - 4, btnH - 4)
-            if okTex and img then
-                texPlate = img
-                texPlate.alpha = 0.28
-            end
+        local shadowPlate = newVanillaSprite(grp, "image/battle/bg_chance.png", 0, 2, btnW + 14, btnH + 12)
+        if shadowPlate then shadowPlate.alpha = 0.62 end
+        local plateGrey  = newVanillaSprite(grp, "image/interface/buttons/button1_grey.png", 0, 0, btnW, btnH)
+        local plateTan   = newVanillaSprite(grp, "image/interface/buttons/button1.png", 0, 0, btnW, btnH)
+        local plateGreen = newVanillaSprite(grp, "image/interface/buttons/button1_green.png", 0, 0, btnW, btnH)
+        local plateOver  = newVanillaSprite(grp, "image/interface/buttons/button1_green_over.png", 0, 0, btnW, btnH)
+        local fallbackBg = nil
+        if not (plateTan or plateGreen) then
+            fallbackBg = display.newRect(grp, 0, 0, btnW, btnH)
+            fallbackBg:setFillColor(0.72, 0.60, 0.42, 0.96)
         end
+        if plateOver then plateOver.isVisible = false end
 
-        -- Left Bipod Stance Glyph (Folded vs Deployed A-Frame)
-        local iconCx = -btnW * 0.5 + btnH * 0.46
-        local badgeBg = display.newRoundedRect(grp, iconCx, 0, btnH * 0.68, btnH * 0.68, 5)
-        badgeBg:setFillColor(0.08, 0.09, 0.10, 0.88)
-
-        local barrelBar = display.newRect(grp, iconCx, -btnH * 0.14, btnH * 0.44, math.max(3, math.floor(btnH * 0.06)))
-        barrelBar:setFillColor(0.92, 0.88, 0.78, 0.96)
-
-        local foldedLeg = display.newRect(grp, iconCx + btnH * 0.04, btnH * 0.02, btnH * 0.34, math.max(3, math.floor(btnH * 0.055)))
-        foldedLeg:setFillColor(0.92, 0.62, 0.22, 0.96)
-
-        local legLeft = display.newRect(grp, iconCx - btnH * 0.08, btnH * 0.06, math.max(3, math.floor(btnH * 0.055)), btnH * 0.34)
-        legLeft.rotation = 20
-        legLeft:setFillColor(0.62, 0.90, 0.38, 0.98)
-
-        local legRight = display.newRect(grp, iconCx + btnH * 0.08, btnH * 0.06, math.max(3, math.floor(btnH * 0.055)), btnH * 0.34)
-        legRight.rotation = -20
-        legRight:setFillColor(0.62, 0.90, 0.38, 0.98)
-
-        local groundBar = display.newRect(grp, iconCx, btnH * 0.23, btnH * 0.42, math.max(2, math.floor(btnH * 0.045)))
-        groundBar:setFillColor(0.62, 0.90, 0.38, 0.90)
+        -- Left nested vanilla brass-framed square badge (button2.png + icon_target.png / icon_lock2.png)
+        local sqSz = math.floor(btnH * 0.80)
+        local iconCx = -btnW * 0.5 + sqSz * 0.62
+        local badgeSq = newVanillaSprite(grp, "image/interface/buttons/button2.png", iconCx, 0, sqSz, sqSz)
+        local targetIcon = newVanillaSprite(grp, "image/interface/icon/icon_target.png", iconCx, 0, math.floor(sqSz * 0.62), math.floor(sqSz * 0.62))
+        local lockIcon   = newVanillaSprite(grp, "image/interface/icon/icon_lock2.png", iconCx, 0, math.floor(sqSz * 0.56), math.floor(sqSz * 0.56))
+        if lockIcon then lockIcon.isVisible = false end
 
         local titleFont = loadHudFont("russo_one.ttf", true)
-        local subFont = loadHudFont("freemono_bold.ttf", true)
-        local textX = iconCx + btnH * 0.40 + (btnW - (btnH * 0.86)) * 0.5 - 2
-        local titleSz = math.max(11, math.floor(btnH * 0.285))
-        local subSz = math.max(9, math.floor(btnH * 0.205))
+        local subFont   = loadHudFont("freemono_bold.ttf", true)
+        local textLeft  = iconCx + sqSz * 0.54
+        local textRight = btnW * 0.5 - btnH * 0.22
+        local textW     = math.max(80, textRight - textLeft)
+        local textX     = (textLeft + textRight) * 0.5
+        local titleSz   = math.max(11, math.floor(btnH * 0.275))
+        local subSz     = math.max(9, math.floor(btnH * 0.195))
 
         local titleTxt = display.newText({
             parent = grp,
             text = "BIPOD: FOLDED",
             x = textX,
-            y = -btnH * 0.16,
+            y = -btnH * 0.14,
+            width = textW,
+            align = "center",
             font = titleFont,
             fontSize = titleSz,
         })
-        titleTxt:setFillColor(0.98, 0.92, 0.78, 1)
+        titleTxt:setFillColor(0.15, 0.10, 0.04, 1)
 
         local subTxt = display.newText({
             parent = grp,
-            text = "-35% AIM • TAP TO BRACE",
+            text = "-35% AIM • BRACE [B]",
             x = textX,
-            y = btnH * 0.19,
+            y = btnH * 0.17,
+            width = textW,
+            align = "center",
             font = subFont,
             fontSize = subSz,
         })
-        subTxt:setFillColor(0.94, 0.68, 0.30, 0.98)
+        subTxt:setFillColor(0.46, 0.12, 0.05, 0.98)
 
         local hitRect = display.newRect(grp, 0, 0, btnW + 8, btnH + 8)
         hitRect.isVisible = false
@@ -401,7 +413,16 @@ local function installShared50CalBipodSystem(api, weaponIds)
                 return true
             end)
             hitRect:addEventListener("touch", function(ev)
-                if type(ev) == "table" and (ev.phase == "began" or ev.phase == "moved" or ev.phase == "ended") then
+                if type(ev) ~= "table" then return false end
+                if ev.phase == "began" then
+                    if plateOver then plateOver.isVisible = true; plateOver.alpha = 0.55 end
+                    grp.xScale, grp.yScale = 0.97, 0.97
+                    return true
+                elseif ev.phase == "ended" or ev.phase == "cancelled" then
+                    if plateOver then plateOver.isVisible = false end
+                    grp.xScale, grp.yScale = 1.0, 1.0
+                    return true
+                elseif ev.phase == "moved" then
                     return true
                 end
                 return false
@@ -409,13 +430,16 @@ local function installShared50CalBipodSystem(api, weaponIds)
         end
 
         local hud = {
+            version = 2,
             group = grp,
-            borderRect = borderRect,
-            bodyRect = bodyRect,
-            foldedLeg = foldedLeg,
-            legLeft = legLeft,
-            legRight = legRight,
-            groundBar = groundBar,
+            plateGrey = plateGrey,
+            plateTan = plateTan,
+            plateGreen = plateGreen,
+            plateOver = plateOver,
+            fallbackBg = fallbackBg,
+            badgeSq = badgeSq,
+            targetIcon = targetIcon,
+            lockIcon = lockIcon,
             titleTxt = titleTxt,
             subTxt = subTxt,
         }
@@ -438,6 +462,12 @@ local function installShared50CalBipodSystem(api, weaponIds)
         local shouldShow = isPlayerUnit and (bipodWpn ~= nil or (type(unit) == "table" and unit._bipod50Deployed == true))
 
         local hud = targetUi._bipod50Hud
+        if type(hud) == "table" and (tonumber(hud.version) or 0) < 2 then
+            pcall(function() if hud.group and hud.group.removeSelf then hud.group:removeSelf() end end)
+            targetUi._bipod50Hud = nil
+            hud = nil
+        end
+
         if not shouldShow then
             if type(hud) == "table" and hud.group then
                 hud.group.isVisible = false
@@ -460,40 +490,44 @@ local function installShared50CalBipodSystem(api, weaponIds)
         local lockedTurn = deployed and (unit._bipod50FiredThisRound == true)
         local isHeroTurn = (curUnit == nil) or (curUnit == unit)
 
-        hud.foldedLeg.isVisible = not deployed
-        hud.legLeft.isVisible = deployed
-        hud.legRight.isVisible = deployed
-        hud.groundBar.isVisible = deployed
+        if hud.plateGreen then hud.plateGreen.isVisible = (deployed and not lockedTurn) end
+        if hud.plateTan   then hud.plateTan.isVisible   = (not deployed) end
+        if hud.plateGrey  then hud.plateGrey.isVisible  = lockedTurn end
+        if hud.targetIcon then hud.targetIcon.isVisible = not lockedTurn end
+        if hud.lockIcon   then hud.lockIcon.isVisible   = lockedTurn end
 
         if deployed then
             if lockedTurn then
-                hud.borderRect:setFillColor(0.86, 0.68, 0.24, 0.96)
-                hud.bodyRect:setFillColor(0.16, 0.19, 0.12, 0.95)
-                hud.titleTxt.text = ru and "СОШКИ: УПОР [БЛОК]" or "BIPOD: BRACED [LOCK]"
-                hud.titleTxt:setFillColor(0.96, 0.92, 0.72, 1)
-                hud.subTxt.text = ru and "НОРМ. ТОЧН. • ДО СЛЕД. ХОДА" or "100% AIM • NEXT TURN FOLD"
-                hud.subTxt:setFillColor(0.92, 0.80, 0.42, 0.98)
+                if hud.badgeSq then hud.badgeSq:setFillColor(0.84, 0.82, 0.78, 1) end
+                if hud.lockIcon then hud.lockIcon:setFillColor(0.16, 0.14, 0.12, 0.96) end
+                if hud.fallbackBg then hud.fallbackBg:setFillColor(0.56, 0.56, 0.56, 0.96) end
+                hud.titleTxt.text = ru and "СОШКИ: УПОР" or "BIPOD: LOCKED"
+                hud.titleTxt:setFillColor(0.12, 0.12, 0.11, 1)
+                hud.subTxt.text = ru and "100% ТОЧН. • СЛЕД. ХОД" or "100% AIM • NEXT TURN"
+                hud.subTxt:setFillColor(0.22, 0.20, 0.17, 0.96)
             else
-                hud.borderRect:setFillColor(0.56, 0.86, 0.34, 0.98)
-                hud.bodyRect:setFillColor(0.12, 0.20, 0.12, 0.95)
+                if hud.badgeSq then hud.badgeSq:setFillColor(0.86, 0.94, 0.68, 1) end
+                if hud.targetIcon then hud.targetIcon:setFillColor(0.12, 0.20, 0.05, 0.98) end
+                if hud.fallbackBg then hud.fallbackBg:setFillColor(0.55, 0.60, 0.34, 0.96) end
                 hud.titleTxt.text = ru and "СОШКИ: РАЗЛОЖЕНЫ" or "BIPOD: DEPLOYED"
-                hud.titleTxt:setFillColor(0.88, 1.0, 0.78, 1)
-                hud.subTxt.text = ru and "НОРМ. ТОЧН. • БЕЗ ХОДЬБЫ" or "NORMAL AIM • NO MOVE [B]"
-                hud.subTxt:setFillColor(0.68, 0.94, 0.48, 0.98)
+                hud.titleTxt:setFillColor(0.09, 0.11, 0.04, 1)
+                hud.subTxt.text = ru and "100% ТОЧН. • СТОП [B]" or "100% AIM • NO MOVE [B]"
+                hud.subTxt:setFillColor(0.14, 0.19, 0.06, 0.96)
             end
-            hud.group.alpha = isHeroTurn and 1.0 or 0.72
+            hud.group.alpha = isHeroTurn and 1.0 or 0.74
         else
-            hud.borderRect:setFillColor(0.88, 0.54, 0.18, 0.95)
-            hud.bodyRect:setFillColor(0.14, 0.15, 0.17, 0.93)
+            if hud.badgeSq then hud.badgeSq:setFillColor(1.0, 0.90, 0.72, 1) end
+            if hud.targetIcon then hud.targetIcon:setFillColor(0.48, 0.14, 0.06, 0.98) end
+            if hud.fallbackBg then hud.fallbackBg:setFillColor(0.76, 0.60, 0.42, 0.96) end
             hud.titleTxt.text = ru and "СОШКИ: СЛОЖЕНЫ" or "BIPOD: FOLDED"
-            hud.titleTxt:setFillColor(0.98, 0.92, 0.80, 1)
+            hud.titleTxt:setFillColor(0.15, 0.10, 0.04, 1)
             if isSelected then
-                hud.subTxt.text = ru and "-35% ТОЧН. • РАЗЛОЖИТЬ" or "-35% AIM • TAP TO BRACE [B]"
+                hud.subTxt.text = ru and "-35% ТОЧН. • В УПОР [B]" or "-35% AIM • BRACE [B]"
             else
-                hud.subTxt.text = ru and "ВЗЯТЬ .50 И РАЗЛОЖИТЬ" or "EQUIP .50 & BRACE [B]"
+                hud.subTxt.text = ru and "ВЗЯТЬ .50 • В УПОР [B]" or "EQUIP .50 • BRACE [B]"
             end
-            hud.subTxt:setFillColor(0.96, 0.66, 0.28, 0.98)
-            hud.group.alpha = (isHeroTurn and (isSelected and 1.0 or 0.86)) or 0.68
+            hud.subTxt:setFillColor(0.46, 0.12, 0.05, 0.98)
+            hud.group.alpha = (isHeroTurn and (isSelected and 1.0 or 0.88)) or 0.72
         end
     end
 
@@ -728,7 +762,7 @@ local function installShared50CalBipodSystem(api, weaponIds)
                 if type(origCreate) == "function" then
                     res = origCreate(uiObj, ...)
                 end
-                pcall(refreshBipodHud, uiObj)
+                pcall(sys.refreshHud or refreshBipodHud, uiObj)
                 return res
             end
 
@@ -738,7 +772,7 @@ local function installShared50CalBipodSystem(api, weaponIds)
                 if type(origUpdate) == "function" then
                     res = origUpdate(uiObj, ...)
                 end
-                pcall(refreshBipodHud, uiObj)
+                pcall(sys.refreshHud or refreshBipodHud, uiObj)
                 return res
             end
 
@@ -765,7 +799,8 @@ local function installShared50CalBipodSystem(api, weaponIds)
                     if type(ev) == "table" and ev.phase == "down" and ev.keyName == "b" then
                         local liveUi = _G.main and _G.main.interface and _G.main.interface.obj and _G.main.interface.obj["battle_ui"]
                         if type(liveUi) == "table" and liveUi.isOpen ~= false then
-                            toggleBipodForActiveUnit()
+                            local fn = sys.toggleBipod or toggleBipodForActiveUnit
+                            fn()
                         end
                     end
                     return false
