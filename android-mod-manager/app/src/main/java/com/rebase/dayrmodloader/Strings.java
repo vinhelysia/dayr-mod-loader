@@ -738,4 +738,10 @@ public final class Strings {
     public static String modsDepsLine(String l, String deps) {
         return isVi(l) ? "Phụ thuộc: " + deps : "Requires: " + deps;
     }
+
+    public static String freeAntiScamNotice(String l) {
+        return isVi(l)
+                ? "MIỄN PHÍ 100% CHO CỘNG ĐỒNG bởi VinhElysia (Phi thương mại — Cấm mua bán) · Nếu bạn phải trả tiền, bạn đã bị lừa đảo! (GitHub: vinhelysia/dayr-mod-loader)"
+                : "100% FREE FOR THE COMMUNITY by VinhElysia (Non-Commercial — No Sale) · If you paid for this software or its mods, you got scammed! (GitHub: vinhelysia/dayr-mod-loader)";
+    }
 }

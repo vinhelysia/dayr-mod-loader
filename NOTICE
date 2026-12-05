@@ -1,0 +1,38 @@
+Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/dayr-mod-loader). Licensed under the PolyForm Noncommercial License 1.0.0 — 100% FREE for personal and community noncommercial use; commercial sale, paid VIP/Discord/Telegram/Zalo/Patreon access, paywalls, and monetized download links are strictly prohibited. If you paid for this software or its official mods, you were scammed.
+
+Day R Mod Loader — Noncommercial Community License Notice
+=========================================================
+
+Covered Works:
+- `DayR-Launcher` (`dayr-launcher/`, desktop GUI + CLI)
+- `DayRModManager` (`android-mod-manager/`, Android companion APK)
+- `ModLoader` runtime (`modloader.lua` / `dayr_modloader.lu`)
+- `plugin-dayr-native` (`plugin-dayr-native/`)
+- Official VinhElysia mods under `mods/` and `mod_packages/`
+
+Permitted Community Uses:
+- Playing, studying the source code, learning, modifying, building custom mods or translations, and sharing unmodified or modified copies free of charge for noncommercial community purposes, as long as `LICENSE` (or `https://polyformproject.org/licenses/noncommercial/1.0.0`) and the `Required Notice:` line above are preserved.
+
+Strictly Prohibited Commercial Uses:
+- Selling copies or installers, charging fees for setup/unlocks, gating access behind paid Patreon/Ko-fi/Boosty/VIP Discord/Telegram/Zalo groups, bundling into paid mod or cheat packs, or monetizing download links via ad-shorteners.
+
+Third-Party Notice:
+- Day R Survival game packages and assets remain the property of their respective copyright holders and are not distributed in this repository.
+- Solar2D runtime components remain under their own MIT license.
+
+---
+
+Thông báo bản quyền & cộng đồng phi thương mại (Tiếng Việt)
+===========================================================
+
+Phạm vi áp dụng:
+- Toàn bộ mã nguồn và sản phẩm của VinhElysia trong kho này (`DayR-Launcher`, `DayRModManager.apk`, `ModLoader`, `plugin-dayr-native`, và các mod chính thức trong `mods/` và `mod_packages/`).
+
+Được phép (Miễn phí cho cộng đồng):
+- Sử dụng để chơi, xem và học mã nguồn, chỉnh sửa, tự làm mod hoặc bản dịch riêng, và chia sẻ lại hoàn toàn miễn phí cho cộng đồng (giữ nguyên tệp `LICENSE` và dòng `Required Notice:` ở trên).
+
+Nghiêm cấm (Thương mại hóa & Trục lợi):
+- Bán phần mềm/mod/bộ cài, thu phí cài đặt hoặc mở khóa, khóa sau nhóm VIP trả phí (Patreon/Discord/Telegram/Zalo trả phí), gộp vào gói mod thu tiền, hoặc gắn link rút gọn kiếm tiền.
+
+Lưu ý bên thứ ba:
+- Gói cài đặt và tài nguyên gốc của game Day R Survival thuộc quyền sở hữu của nhà phát hành tương ứng và không được phân phối trong kho này; các thành phần Solar2D tuân theo giấy phép MIT riêng.

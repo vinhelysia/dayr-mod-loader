@@ -2399,6 +2399,33 @@ impl LauncherApp {
                     .color(SAND_HOVER),
                 );
 
+                ui.add_space(8.0);
+                let scam_resp = egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(38, 28, 14, 224))
+                    .stroke(Stroke::new(1.0, SAND_HOVER))
+                    .corner_radius(CornerRadius::same(3))
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.set_max_width(440.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(t.free_anti_scam_notice)
+                                    .size(11.0)
+                                    .strong()
+                                    .color(SAND_BRIGHT),
+                            )
+                            .wrap(),
+                        );
+                    })
+                    .response
+                    .interact(Sense::click());
+                if scam_resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if scam_resp.clicked() {
+                    open_url_in_browser("https://github.com/vinhelysia/dayr-mod-loader");
+                }
+
                 // First-time 2-step onboarding card when setup is incomplete or no source package selected
                 if !self.game_ready || !has_source {
                     ui.add_space(12.0);
@@ -5125,12 +5152,30 @@ impl LauncherApp {
                                     .color(TEXT_BONE),
                             );
                             ui.add_space(12.0);
-                            ui.label(
-                                RichText::new(t.app_update_license_label)
-                                    .size(11.5)
-                                    .color(TEXT_MUTED),
-                            );
+                            let lic_resp = ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new(t.app_update_license_label)
+                                            .size(11.5)
+                                            .color(TEXT_MUTED),
+                                    )
+                                    .sense(Sense::click()),
+                                );
+                            if lic_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if lic_resp.clicked() {
+                                open_url_in_browser(
+                                    "https://github.com/vinhelysia/dayr-mod-loader/blob/main/LICENSE",
+                                );
+                            }
                         });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(t.free_anti_scam_notice)
+                                .size(11.0)
+                                .color(SAND_BRIGHT),
+                        );
                         ui.add_space(6.0);
 
                         match self.app_update.clone() {

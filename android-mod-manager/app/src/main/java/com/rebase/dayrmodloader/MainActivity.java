@@ -305,6 +305,24 @@ public final class MainActivity extends Activity {
         contentWrap.setOrientation(LinearLayout.VERTICAL);
         contentWrap.setPadding(dp(12), dp(10), dp(12), dp(6));
 
+        LinearLayout freeNoticeBar = makeBox(Color.parseColor("#231D12"), Color.parseColor("#7A6132"));
+        freeNoticeBar.setPadding(dp(10), dp(6), dp(10), dp(6));
+        TextView freeNoticeTxt = new TextView(this);
+        freeNoticeTxt.setText(Strings.freeAntiScamNotice(lang));
+        freeNoticeTxt.setTextColor(COL_SAND);
+        freeNoticeTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        freeNoticeTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        freeNoticeTxt.setMaxLines(2);
+        freeNoticeTxt.setEllipsize(TextUtils.TruncateAt.END);
+        freeNoticeBar.addView(freeNoticeTxt);
+        freeNoticeBar.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/vinhelysia/dayr-mod-loader")));
+            } catch (Throwable ignored) {
+            }
+        });
+        contentWrap.addView(freeNoticeBar, lpWithBottomMargin(6));
+
         // Collapsible In-App Update Banner (GitHub Releases)
         appUpdateBanner = makeBox(Color.parseColor("#282114"), COL_SAND);
         LinearLayout updBannerRow = new LinearLayout(this);

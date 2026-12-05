@@ -8,6 +8,10 @@ Dùng bản Day R đã cài hoặc gói cài đặt bạn có sẵn. Dự án h�
 
 > Chỉ dùng mod và bản lưu đã nhập với hồ sơ chơi ngoại tuyến. Hãy tiếp tục dùng tài khoản Day R trực tuyến và Google Play Games trong ứng dụng chính thức.
 
+> **Miễn phí 100% & Mở cho Cộng đồng (Phi thương mại):** Sản phẩm này cùng toàn bộ mod chính thức của VinhElysia được phát hành **hoàn toàn miễn phí** tại [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) và **nghiêm cấm mua bán**. **Nếu bạn phải trả tiền để mua, bạn đã bị lừa đảo.**
+
+> Cần bản hướng dẫn chia sẵn cho Discord? Xem [Windows](HUONG-DAN-WINDOWS.vi.md) và [Android](HUONG-DAN-ANDROID.vi.md).
+
 ## Cài đặt trên Windows
 
 1. Tải [`DayR-Launcher.exe` từ trang Releases](https://github.com/vinhelysia/dayr-mod-loader/releases). Đặt tệp vào thư mục mà bạn có quyền ghi.
@@ -84,4 +88,13 @@ Tính từ thư mục gốc của kho mã nguồn, tệp APK nằm ở `android-
 
 ## Giấy phép
 
-Phân phối theo giấy phép [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+Phân phối theo giấy phép **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`) — xem thêm [NOTICE](NOTICE).
+
+```text
+Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/dayr-mod-loader).
+Licensed under the PolyForm Noncommercial License 1.0.0 — 100% FREE for personal and community noncommercial use;
+commercial sale, paid VIP/Discord/Telegram/Zalo/Patreon access, paywalls, and monetized download links are strictly prohibited.
+```
+
+- **Được phép (Cộng đồng & Phi thương mại):** Sử dụng miễn phí để chơi, xem và học mã nguồn, chỉnh sửa, tự tạo mod hoặc bản dịch riêng và chia sẻ lại hoàn toàn miễn phí cho cộng đồng (giữ nguyên tệp `LICENSE` và dòng `Required Notice:`).
+- **Nghiêm cấm (Thương mại hóa & Trục lợi):** Bán phần mềm/mod/bộ cài, thu phí cài đặt hoặc mở khóa, khóa sau nhóm VIP trả phí (Patreon/Discord/Telegram/Zalo trả phí), gộp vào gói mod thu tiền hoặc gắn link rút gọn kiếm tiền.

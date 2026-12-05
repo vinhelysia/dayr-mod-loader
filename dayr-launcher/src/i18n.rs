@@ -143,6 +143,7 @@ pub struct UiText {
     pub status_disabled: &'static str,
     pub btn_restore_save: &'static str,
     pub btn_enable_save_mods: &'static str,
+    pub free_anti_scam_notice: &'static str,
 }
 
 static EN_TEXT: UiText = UiText {
@@ -241,7 +242,7 @@ static EN_TEXT: UiText = UiText {
     btn_check_launcher_update: "Check Launcher Update",
     btn_checking_launcher_update: "Checking...",
     app_update_up_to_date: "Launcher is up to date",
-    app_update_license_label: "License: GNU GPL v3.0",
+    app_update_license_label: "License: PolyForm Noncommercial 1.0.0 (Free Community Use — No Commercial Sale)",
     mods_sub_installed: "Installed",
     mods_sub_github: "Browse Catalog",
     mods_sub_dev: "Dev Mods",
@@ -281,6 +282,7 @@ static EN_TEXT: UiText = UiText {
     status_disabled: "Disabled",
     btn_restore_save: "Restore",
     btn_enable_save_mods: "Enable Mods",
+    free_anti_scam_notice: "100% FREE FOR THE COMMUNITY BY VINHELYSIA (NON-COMMERCIAL) — Selling is prohibited. If you paid for this software or its mods, you got scammed! GitHub: github.com/vinhelysia/dayr-mod-loader",
 };
 
 static VI_TEXT: UiText = UiText {
@@ -379,7 +381,7 @@ static VI_TEXT: UiText = UiText {
     btn_check_launcher_update: "Kiểm tra bản mới",
     btn_checking_launcher_update: "Đang kiểm tra...",
     app_update_up_to_date: "Launcher đang ở bản mới nhất",
-    app_update_license_label: "Giấy phép: GNU GPL v3.0",
+    app_update_license_label: "Giấy phép: PolyForm Noncommercial 1.0.0 (Miễn phí cho cộng đồng — Cấm mua bán)",
     mods_sub_installed: "Đã cài",
     mods_sub_github: "Tải Mod Online",
     mods_sub_dev: "Mod đang làm",
@@ -419,6 +421,7 @@ static VI_TEXT: UiText = UiText {
     status_disabled: "Đang tắt",
     btn_restore_save: "Khôi phục",
     btn_enable_save_mods: "Bật Mod cần thiết",
+    free_anti_scam_notice: "MIỄN PHÍ 100% CHO CỘNG ĐỒNG BỞI VINHELYSIA (CẤM MUA BÁN) — Nghiêm cấm thương mại hóa. Nếu bạn phải trả tiền mua phần mềm/mod này, bạn đã bị lừa đảo! GitHub: github.com/vinhelysia/dayr-mod-loader",
 };
 
 pub fn ui_text(lang: Lang) -> &'static UiText {

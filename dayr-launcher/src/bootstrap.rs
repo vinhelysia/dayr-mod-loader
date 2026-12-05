@@ -590,6 +590,8 @@ function ModAPI.log(msg)
     writeModLog(msg)
 end
 
+writeModLog("Required Notice: Day R Mod Loader by VinhElysia (https://github.com/vinhelysia/dayr-mod-loader) — Licensed under PolyForm Noncommercial 1.0.0. 100% FREE for community use; commercial sale is prohibited. If you paid for this product, you got scammed.")
+
 local function trimTrailingSlash(p)
     if type(p) ~= "string" then
         return ""
@@ -4753,6 +4755,20 @@ do
                     def.__modapi_v31_menu_injected = true
                     def.obj = type(def.obj) == "table" and def.obj or {}
 
+                    local mmSw = (type(_G.SW) == "number" and _G.SW) or 1920
+                    local mmSh = (type(_G.SH) == "number" and _G.SH) or 1080
+                    local mmShk = (type(_G.SHK) == "number" and _G.SHK) or 1080
+                    def.obj[#def.obj + 1] = {
+                        id = "modloaderFreeNotice",
+                        text = "100% FREE by VinhElysia (Non-Commercial · github.com/vinhelysia/dayr-mod-loader) — If you paid for this, you got scammed!",
+                        widthMax = mmSw * 0.92,
+                        x = 0,
+                        y = -mmSh * 0.5 + math.max(18, mmShk * 0.026),
+                        fontSize = math.max(11, math.floor(mmShk * 0.0185)),
+                        color = "beige",
+                    }
+
+                    local injectedIds = {}
                     if type(ModAPI._mainMenuButtons) == "table" and #ModAPI._mainMenuButtons > 0
                        and type(main) == "table" and type(main.button) == "table" and type(main.button.init) == "function" then
                         local sortedBtns = {}
@@ -4768,7 +4784,6 @@ do
                         local count = #sortedBtns
                         local stepX = swk * 0.27
                         local startX = -stepX * (count - 1) * 0.5
-                        local injectedIds = {}
 
                         for idx, b in ipairs(sortedBtns) do
                             main.button:init({
@@ -4788,20 +4803,23 @@ do
                             }
                             injectedIds[#injectedIds + 1] = b.id
                         end
+                    end
 
-                        if type(def.update) == "function" then
-                            local origUpdate = def.update
-                            def.update = function(selfUi, param, ...)
-                                local r = packArgs(origUpdate(selfUi, param, ...))
-                                local hide = (type(param) == "table" and param.isHideButton)
-                                for _, btnId in ipairs(injectedIds) do
-                                    local okB, bObj = pcall(main.button.getObj, main.button, btnId)
-                                    if okB and type(bObj) == "table" then
-                                        bObj.isVisible = not hide
-                                    end
-                                end
-                                return unpack(r, 1, r.n)
+                    if type(def.update) == "function" then
+                        local origUpdate = def.update
+                        def.update = function(selfUi, param, ...)
+                            local r = packArgs(origUpdate(selfUi, param, ...))
+                            local hide = (type(param) == "table" and param.isHideButton)
+                            if type(selfUi) == "table" and type(selfUi.modloaderFreeNotice) == "table" then
+                                selfUi.modloaderFreeNotice.isVisible = not hide
                             end
+                            for _, btnId in ipairs(injectedIds) do
+                                local okB, bObj = pcall(main.button.getObj, main.button, btnId)
+                                if okB and type(bObj) == "table" then
+                                    bObj.isVisible = not hide
+                                end
+                            end
+                            return unpack(r, 1, r.n)
                         end
                     end
 
@@ -6367,6 +6385,8 @@ mod tests {
         assert!(MODLOADER_LUA.contains("sandbox_map_select"));
         assert!(MODLOADER_LUA.contains("sandbox_relics_city"));
         assert!(MODLOADER_LUA.contains("mm_sandbox_map"));
+        assert!(MODLOADER_LUA.contains("If you paid for this, you got scammed!"));
+        assert!(MODLOADER_LUA.contains("PolyForm Noncommercial 1.0.0"));
 
         // ModLoader v4.0 ("Forge Core") APIs
         assert!(MODLOADER_LUA.contains("function ModAPI.registerModule("));

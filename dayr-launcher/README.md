@@ -32,3 +32,7 @@ dayr-cli launch --dir "../pc-runtime"
 ## Custom JSON Mods
 
 Place `.json` mod files inside `<pc-runtime>/mods/` (or toggle them in the **MODS** tab of `DayR-Launcher`) to append custom inventory items (`items`), battle weapons (`battle_weapons`), recipes (`recipes`), and English localization strings (`strings_en`) on startup without editing Lua bytecode.
+
+## License
+
+Licensed under the **[PolyForm Noncommercial License 1.0.0](../LICENSE)** (`PolyForm-Noncommercial-1.0.0`) — see also [NOTICE](../NOTICE). Commercial sale, paywalling, and monetized redistribution are strictly prohibited.

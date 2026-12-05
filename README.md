@@ -8,6 +8,8 @@ Use your own Day R installation or game package. The project targets game versio
 
 > Use mods and imported saves with local offline profiles. Keep your online Day R and Google Play Games accounts in the official app.
 
+> **100% Free & Open for the Community (Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
+
 ## Install on Windows
 
 1. Download [`DayR-Launcher.exe` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases). Put it in a folder you can write to.
@@ -84,4 +86,13 @@ The APK is written to `android-mod-manager/app/build/outputs/apk/debug/app-debug
 
 ## License
 
-Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`) — see also [NOTICE](NOTICE).
+
+```text
+Required Notice: Copyright (c) 2026 VinhElysia (https://github.com/vinhelysia/dayr-mod-loader).
+Licensed under the PolyForm Noncommercial License 1.0.0 — 100% FREE for personal and community noncommercial use;
+commercial sale, paid VIP/Discord/Telegram/Zalo/Patreon access, paywalls, and monetized download links are strictly prohibited.
+```
+
+- **Allowed (Free Community Use):** Playing, studying the source code, modifying, making custom mods or translations, and sharing copies completely free of charge for noncommercial community use while keeping `LICENSE` and `Required Notice:` intact.
+- **Strictly Prohibited (Commercial Monetization):** Selling the software or mods, charging installation/unlock fees, paywalling behind paid Patreon/Discord/Telegram/Zalo/VIP groups, bundling into paid packs, or monetizing download links with ad-shorteners.
