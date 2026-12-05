@@ -1,9 +1,9 @@
 {
   "id": "ru_civilian_arsenal",
   "name": "Russian Civilian & Custom Arsenal",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "VinhElysia",
-  "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 Tarkov-rendered calibers with real Escape from Tarkov gunshot audio and 1-tap dual-ammo switching.",
+  "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 realistic mil-sim calibers with authentic recorded gunshot audio and 1-tap dual-ammo switching.",
   "game_version": "1.920.1.2+",
   "entry": "init.lua",
   "icon": "assets/cgnl_nl545_gp.png"

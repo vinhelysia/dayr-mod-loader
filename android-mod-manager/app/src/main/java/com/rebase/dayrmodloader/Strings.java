@@ -113,71 +113,71 @@ public final class Strings {
     }
 
     public static String headerTitle(String l) {
-        return isVi(l) ? "DAY R MOD & SAVE LOADER // ANDROID" : "DAY R MOD & SAVE LOADER // ANDROID";
+        return isVi(l) ? "GEIGER MOD & SAVE LOADER // ANDROID" : "GEIGER MOD & SAVE LOADER // ANDROID";
     }
 
     public static String headerSubtitle(String l) {
         return isVi(l)
-                ? "ModLoader v4.0 · Tạo bản Offline & Quản lý Mod, Lưu game"
-                : "ModLoader v4.0 · Offline Setup, Mods & Save Backups";
+                ? "Forge Core v4.0 · Tạo bản Offline & Quản lý Mod, Lưu game"
+                : "Forge Core v4.0 · Offline Setup, Mods & Save Backups";
     }
 
     public static String targetOfflineReady(String l, String ver) {
         return isVi(l)
-                ? "DAY R OFFLINE ĐÃ SẴN SÀNG (v" + ver + ")"
-                : "DAY R OFFLINE READY (v" + ver + ")";
+                ? "GEIGER OFFLINE ĐÃ SẴN SÀNG (v" + ver + ")"
+                : "GEIGER OFFLINE READY (v" + ver + ")";
     }
 
     public static String targetOfflineDetail(String l) {
         return isVi(l)
                 ? "Chạy tách biệt hoàn toàn với bản Play Store. Bấm CHƠI NGAY bên dưới để vào game cùng các mod đã bật."
-                : "Runs separately from Play Store Day R (account-safe offline mode). Tap PLAY below to launch with your active mods.";
+                : "Runs separately from the official Play Store app (account-safe offline mode). Tap PLAY below to launch with your active mods.";
     }
 
     public static String targetOfficialRisk(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R TRÊN MÁY (v" + ver + ") — CHỈ CẦN TẠO BẢN OFFLINE"
-                : "DAY R DETECTED (v" + ver + ") — CREATE OFFLINE APP TO PLAY WITH MODS";
+                ? "ĐÃ THẤY GAME GỐC TRÊN MÁY (v" + ver + ") — CHỈ CẦN TẠO BẢN OFFLINE"
+                : "BASE GAME DETECTED (v" + ver + ") — CREATE GEIGER OFFLINE APP TO PLAY WITH MODS";
     }
 
     public static String targetOfficialDetail(String l, String ver) {
         return isVi(l)
-                ? "Không cần gỡ bản gốc! Làm theo 2 bước bên dưới để tạo app Day R Offline chạy song song."
-                : "No uninstall needed! Follow the 2 easy steps below to create a separate Day R Offline app.";
+                ? "Không cần gỡ bản gốc! Làm theo 2 bước bên dưới để tạo app Geiger Offline chạy song song."
+                : "No uninstall needed! Follow the 2 easy steps below to create a separate Geiger Offline app.";
     }
 
     public static String targetNotInstalled(String l) {
-        return isVi(l) ? "BẮT ĐẦU CÀI ĐẶT DAY R OFFLINE (2 BƯỚC)" : "SET UP DAY R OFFLINE (2 EASY STEPS)";
+        return isVi(l) ? "BẮT ĐẦU CÀI ĐẶT GEIGER OFFLINE (2 BƯỚC)" : "SET UP GEIGER OFFLINE (2 EASY STEPS)";
     }
 
     public static String targetNotInstalledDetail(String l) {
         return isVi(l)
-                ? "Nếu máy đã cài Day R từ Play Store, bấm Bước 1 bên dưới — hoặc chọn file .xapk / .apk trên máy."
-                : "If Day R is installed from Play Store, tap Step 1 below — or pick a .xapk / .apk file from your phone.";
+                ? "Nếu máy đã cài game gốc từ Play Store, bấm Bước 1 bên dưới — hoặc chọn file .xapk / .apk trên máy."
+                : "If the official game is installed from Play Store, tap Step 1 below — or pick a .xapk / .apk file from your phone.";
     }
 
     public static String targetPremiumOnlyTitle(String l, String ver) {
         return isVi(l)
-                ? "ĐÃ THẤY DAY R PREMIUM (v" + ver + ") — CHỌN FILE BẢN MIỄN PHÍ"
-                : "DAY R PREMIUM DETECTED (v" + ver + ") — PICK FREE .XAPK / .APK";
+                ? "ĐÃ THẤY BẢN PREMIUM (v" + ver + ") — CHỌN FILE BẢN MIỄN PHÍ"
+                : "PREMIUM EDITION DETECTED (v" + ver + ") — PICK FREE .XAPK / .APK";
     }
 
     public static String targetPremiumOnlyDetail(String l) {
         return isVi(l)
-                ? "Bản Premium có khóa bảo vệ của Google Play nên không sao chép trực tiếp được. Hãy giữ bản Premium, bật 'Mở khóa Premium' bên dưới rồi chọn file .xapk/.apk Day R bản miễn phí."
-                : "Paid Day R Premium is Play-locked and cannot be cloned directly. Keep it installed, turn on 'Unlock Premium' below, and pick a free Day R Survival .xapk/.apk file.";
+                ? "Bản Premium có khóa bảo vệ của Google Play nên không sao chép trực tiếp được. Hãy giữ bản Premium, bật 'Mở khóa Premium' bên dưới rồi chọn file .xapk/.apk bản miễn phí."
+                : "The paid Premium edition is Play-locked and cannot be cloned directly. Keep it installed, turn on 'Unlock Premium' below, and pick a free .xapk/.apk package.";
     }
 
     public static String targetClonePairipTitle(String l) {
         return isVi(l)
-                ? "BẢN OFFLINE CẦN TẠO LẠI TỪ BẢN MIỄN PHÍ"
-                : "DAY R OFFLINE NEEDS REBUILD FROM FREE PACKAGE";
+                ? "BẢN GEIGER OFFLINE CẦN TẠO LẠI TỪ BẢN MIỄN PHÍ"
+                : "GEIGER OFFLINE NEEDS REBUILD FROM FREE PACKAGE";
     }
 
     public static String targetClonePairipDetail(String l) {
         return isVi(l)
-                ? "Bản hiện tại được tạo từ gói Premium có khóa Play nên sẽ chuyển ra cửa hàng khi mở. Hãy bật 'Mở khóa Premium' và tạo lại từ Day R bản miễn phí."
-                : "This copy came from paid Day R Premium and redirects to Google Play. Turn on 'Unlock Premium' below and rebuild from free Day R Survival.";
+                ? "Bản hiện tại được tạo từ gói Premium có khóa Play nên sẽ chuyển ra cửa hàng khi mở. Hãy bật 'Mở khóa Premium' và tạo lại từ gói game miễn phí."
+                : "This copy came from the paid Premium package and redirects to Google Play. Turn on 'Unlock Premium' below and rebuild from a free survival package.";
     }
 
     public static String installOptionsTitle(String l) {
@@ -221,7 +221,7 @@ public final class Strings {
     }
 
     public static String step2Title(String l) {
-        return isVi(l) ? "BƯỚC 1 · TẠO FILE CÀI ĐẶT OFFLINE" : "STEP 1 · CREATE DAY R OFFLINE";
+        return isVi(l) ? "BƯỚC 1 · TẠO BẢN GEIGER OFFLINE" : "STEP 1 · CREATE GEIGER OFFLINE";
     }
 
     public static String step3Title(String l) {
@@ -248,14 +248,14 @@ public final class Strings {
 
     public static String installPremiumOnlyError(String l) {
         return isVi(l)
-                ? "Máy đang chỉ có bản Day R Premium trả phí (có khóa Google Play Pairip), không thể vá 1 chạm từ bản này.\n\nHãy bật 'Mở khóa Premium (Basic + Extra)', bấm TẠO TỪ FILE .XAPK / .APK... và chọn file .xapk/.apk Day R bản miễn phí (com.gm_shaber.dayr) để tạo bản Day R Offline."
-                : "Only paid Day R Premium (protected by Google Play Pairip) is installed, so 1-Tap cloning cannot run from it.\n\nEnable 'Unlock Premium (Basic + Extra)', tap BUILD FROM .XAPK / .APK..., and pick a free Day R Survival (com.gm_shaber.dayr) .xapk/.apk file instead.";
+                ? "Máy đang chỉ có bản Premium trả phí (có khóa Google Play Pairip), không thể vá 1 chạm từ bản này.\n\nHãy bật 'Mở khóa Premium (Basic + Extra)', bấm TẠO TỪ FILE .XAPK / .APK... và chọn file .xapk/.apk bản miễn phí để tạo Geiger Offline."
+                : "Only the paid Premium edition (protected by Google Play Pairip) is installed, so 1-Tap cloning cannot run from it.\n\nEnable 'Unlock Premium (Basic + Extra)', tap BUILD FROM .XAPK / .APK..., and pick a free game .xapk/.apk file instead.";
     }
 
     public static String installPairipBlockedError(String l) {
         return isVi(l)
-                ? "File APK/XAPK này chứa khóa bản quyền Google Play Pairip (từ Day R Premium trả phí), khiến bản Offline bị tự động chuyển sang Google Play khi mở.\n\nCách khắc phục:\n1. Dùng bản Day R Survival miễn phí (com.gm_shaber.dayr) từ Play Store hoặc file .xapk/.apk.\n2. Bật công tắc 'Mở khóa Premium (Basic + Extra)' trong TÙY CHỌN KHI TẠO BẢN OFFLINE.\n3. Tạo và cài lại Day R Offline (vẫn giữ bản Premium gốc chạy song song)."
-                : "This APK/XAPK contains Google Play Pairip protection (from paid Day R Premium), which redirects cloned offline APKs straight to Google Play on launch.\n\nFix:\n1. Use free Day R Survival (com.gm_shaber.dayr) from Play Store or .xapk/.apk.\n2. Turn ON 'Unlock Premium (Basic + Extra)' in OFFLINE BUILD OPTIONS.\n3. Rebuild and install Day R Offline (keeps official Day R Premium untouched side-by-side).";
+                ? "File APK/XAPK này chứa khóa bản quyền Google Play Pairip (từ gói Premium trả phí), khiến bản Offline bị tự động chuyển sang Google Play khi mở.\n\nCách khắc phục:\n1. Dùng gói game miễn phí từ Play Store hoặc file .xapk/.apk.\n2. Bật công tắc 'Mở khóa Premium (Basic + Extra)' trong TÙY CHỌN KHI TẠO BẢN OFFLINE.\n3. Tạo và cài lại Geiger Offline (vẫn giữ bản Premium gốc chạy song song)."
+                : "This APK/XAPK contains Google Play Pairip protection (from the paid Premium package), which redirects cloned offline APKs straight to Google Play on launch.\n\nFix:\n1. Use the free game package from Play Store or .xapk/.apk.\n2. Turn ON 'Unlock Premium (Basic + Extra)' in OFFLINE BUILD OPTIONS.\n3. Rebuild and install Geiger Offline (keeps the official Premium app untouched side-by-side).";
     }
 
     public static String btnRefresh(String l) {
@@ -279,7 +279,7 @@ public final class Strings {
     }
 
     public static String btnPlayDayR(String l) {
-        return isVi(l) ? "CHƠI DAY R OFFLINE" : "PLAY DAY R";
+        return isVi(l) ? "CHƠI GEIGER OFFLINE" : "PLAY GEIGER OFFLINE";
     }
 
     public static String btnSetupOptionsToggle(String l, boolean expanded) {
@@ -311,8 +311,8 @@ public final class Strings {
 
     public static String modDiagNone(String l) {
         return isVi(l)
-                ? "Sẵn sàng nạp mod khi bạn bấm CHƠI DAY R OFFLINE."
-                : "Ready — tap PLAY DAY R to load your enabled mods.";
+                ? "Sẵn sàng nạp mod khi bạn bấm CHƠI GEIGER OFFLINE."
+                : "Ready — tap PLAY GEIGER OFFLINE to load your enabled mods.";
     }
 
     public static String modDiagLast(String l, String firstLine) {
@@ -381,26 +381,53 @@ public final class Strings {
 
     public static String installIntroTitle(String l) {
         return isVi(l)
-                ? "TẠO BẢN DAY R OFFLINE RIÊNG BIỆT (GIỮ NGUYÊN BẢN GỐC)"
-                : "CREATE SEPARATE DAY R OFFLINE APP (SAFE FOR MAIN ACCOUNT)";
+                ? "TẠO BẢN GEIGER OFFLINE RIÊNG BIỆT (GIỮ NGUYÊN BẢN GỐC)"
+                : "CREATE SEPARATE GEIGER OFFLINE APP (SAFE FOR MAIN ACCOUNT)";
     }
 
     public static String installIntroBody(String l) {
         return isVi(l)
-                ? "Ứng dụng sẽ tạo một bản Day R Offline chạy song song với bản Play Store (tự tích hợp ModLoader v4.0, không chạm vào tài khoản chính)."
-                : "Creates a standalone Day R Offline app with ModLoader v4.0 that installs alongside Play Store Day R without touching your main account.";
+                ? "Ứng dụng sẽ tạo một bản Geiger Offline chạy song song với bản Play Store (tự tích hợp ModLoader v4.0, không chạm vào tài khoản chính)."
+                : "Creates a standalone Geiger Offline app with ModLoader v4.0 that installs alongside the Play Store app without touching your main account.";
     }
 
     public static String btnPatchInstalled(String l) {
-        return isVi(l) ? "Tạo nhanh từ Day R đang cài" : "Create from Installed Day R";
+        return isVi(l) ? "Tạo nhanh từ game đang cài" : "Create from Installed Game";
     }
 
     public static String btnBuildFromFile(String l) {
         return isVi(l) ? "Hoặc chọn file .xapk / .apk..." : "Or pick .xapk / .apk file...";
     }
 
+    public static String btnGetFreePackage(String l) {
+        return isVi(l)
+                ? "Tải gói game miễn phí (Uptodown / APKPure / Play)"
+                : "Get Free Game Package (Uptodown / APKPure / Play)";
+    }
+
+    public static String dlgGetPackageTitle(String l) {
+        return isVi(l)
+                ? "Tải gói game miễn phí chính thức"
+                : "Download Official Free Game Package";
+    }
+
+    public static String[] dlgGetPackageOptions(String l) {
+        if (isVi(l)) {
+            return new String[]{
+                    "Uptodown — Tải trực tiếp .xapk & bản cũ (Không cần VPN)",
+                    "APKPure — Tải gói .xapk miễn phí",
+                    "Google Play Store — Trang chính thức (Vùng US / Quốc tế)"
+            };
+        }
+        return new String[]{
+                "Uptodown — Direct .xapk & Version Archive (No VPN needed)",
+                "APKPure — Official Free .xapk Mirror",
+                "Google Play Store — Official Listing (Global/US region)"
+        };
+    }
+
     public static String btnInstallOffline(String l) {
-        return isVi(l) ? "CÀI ĐẶT / CẬP NHẬT DAY R OFFLINE" : "INSTALL / UPDATE DAY R OFFLINE";
+        return isVi(l) ? "CÀI ĐẶT / CẬP NHẬT GEIGER OFFLINE" : "INSTALL / UPDATE GEIGER OFFLINE";
     }
 
     public static String btnGoInstallTab(String l) {
@@ -420,7 +447,7 @@ public final class Strings {
     }
 
     public static String installStartingInstalled(String l) {
-        return isVi(l) ? "Đang đọc các gói APK Day R đang cài..." : "Reading installed Day R APK splits...";
+        return isVi(l) ? "Đang đọc các gói APK game đang cài..." : "Reading installed game APK splits...";
     }
 
     public static String installCopyingFile(String l) {
@@ -429,14 +456,14 @@ public final class Strings {
 
     public static String installDone(String l, String ver, int patched, double mb) {
         return isVi(l)
-                ? String.format(Locale.US, "Xong! Đã tạo Day R Offline v%s độc lập (%d module, %.1f MB). Bấm CÀI / CẬP NHẬT bên dưới để cài song song với bản gốc!", ver, patched, mb)
-                : String.format(Locale.US, "Done! Standalone Day R Offline v%s built (%d modules, %.1f MB). Tap INSTALL / UPDATE below — installs right alongside official Day R!", ver, patched, mb);
+                ? String.format(Locale.US, "Xong! Đã tạo Geiger Offline v%s độc lập (%d module, %.1f MB). Bấm CÀI / CẬP NHẬT bên dưới để cài song song với bản gốc!", ver, patched, mb)
+                : String.format(Locale.US, "Done! Standalone Geiger Offline v%s built (%d modules, %.1f MB). Tap INSTALL / UPDATE below — installs alongside the official app!", ver, patched, mb);
     }
 
     public static String installNeedSourceError(String l) {
         return isVi(l)
-                ? "Chưa cài Day R từ Play Store trên máy (hoặc máy chặn đọc gói). Hãy dùng nút TẠO TỪ FILE .XAPK / .APK..."
-                : "Official Day R is not installed on this phone (or split APKs are unreadable). Use BUILD FROM .XAPK / .APK... instead.";
+                ? "Chưa cài game gốc từ Play Store trên máy (hoặc máy chặn đọc gói). Hãy dùng nút TẠO TỪ FILE .XAPK / .APK..."
+                : "Official base game is not installed on this phone (or split APKs are unreadable). Use BUILD FROM .XAPK / .APK... instead.";
     }
 
     public static String installNeedUninstallFirst(String l) {
@@ -445,8 +472,8 @@ public final class Strings {
 
     public static String installUnknownSourcesPrompt(String l) {
         return isVi(l)
-                ? "Hãy bật \"Cho phép từ nguồn này\" cho Day R Mod Loader rồi bấm lại nút Cài."
-                : "Enable \"Allow from this source\" for Day R Mod Loader, then tap Install again.";
+                ? "Hãy bật \"Cho phép từ nguồn này\" cho Geiger Mod Loader rồi bấm lại nút Cài."
+                : "Enable \"Allow from this source\" for Geiger Mod Loader, then tap Install again.";
     }
 
     public static String dlgOk(String l) { return "OK"; }
@@ -455,13 +482,13 @@ public final class Strings {
     public static String dlgDelete(String l) { return isVi(l) ? "Xóa" : "Delete"; }
 
     public static String dlgNotInstalledTitle(String l) {
-        return isVi(l) ? "Chưa cài bản Offline Day R" : "Offline Base APK Not Installed";
+        return isVi(l) ? "Chưa cài bản Geiger Offline" : "Geiger Offline APK Not Installed";
     }
 
     public static String dlgNotInstalledMsg(String l) {
         return isVi(l)
-                ? "Hãy mở tab CÀI BẢN OFFLINE để vá bản Play Store đang cài (hoặc từ file .xapk/.apk) trước."
-                : "Open the INSTALL BASE tab first to patch your installed Play Store Day R (or pick a .xapk/.apk) into an Offline No-GPGS APK.";
+                ? "Hãy mở tab CHƠI NGAY / Thiết lập để vá bản Play Store đang cài (hoặc từ file .xapk/.apk) trước."
+                : "Open Setup first to patch your installed Play Store package (or pick a .xapk/.apk) into an Offline No-GPGS APK.";
     }
 
     public static String dlgBanRiskTitle(String l) {
@@ -470,8 +497,8 @@ public final class Strings {
 
     public static String dlgBanRiskMsg(String l, String ver) {
         return isVi(l)
-                ? "Bản Day R (v" + ver + ") đang cài dùng chữ ký Play Store gốc.\n\nChèn mod hoặc sửa save khi Google Play Games / đồng bộ online còn hoạt động SẼ bị khóa tài khoản!\n\nHãy mở tab CÀI BẢN OFFLINE để tạo bản Offline No-GPGS."
-                : "The installed Day R app (v" + ver + ") uses the official Play Store signature.\n\nInjecting mods or modified saves while Google Play Games / online authentication is active WILL get your account banned!\n\nOpen the INSTALL BASE tab to build & install the Offline No-GPGS APK.";
+                ? "Bản game (v" + ver + ") đang cài dùng chữ ký Play Store gốc.\n\nChèn mod hoặc sửa save khi Google Play Games / đồng bộ online còn hoạt động SẼ bị khóa tài khoản!\n\nHãy tạo và cài bản Geiger Offline."
+                : "The installed game app (v" + ver + ") uses the official Play Store signature.\n\nInjecting mods or modified saves while Google Play Games / online authentication is active WILL get your account banned!\n\nBuild and install the Geiger Offline No-GPGS APK first.";
     }
 
     public static String dlgStaySafe(String l) {
@@ -480,8 +507,8 @@ public final class Strings {
 
     public static String dlgLaunchModsMsg(String l, int activeMods) {
         return isVi(l)
-                ? "Bạn sắp chèn " + activeMods + " mod vào Day R Offline.\n\nCẢNH BÁO: Không bao giờ khôi phục hay liên kết tài khoản Google Play Games vào bản đã mod, nếu không tài khoản SẼ bị khóa.\n\nTiếp tục mở Day R Offline với " + activeMods + " mod?"
-                : "You are about to inject " + activeMods + " mod(s) into Offline Day R.\n\nWARNING: Never restore or link an online / Google Play Games account with modded builds, or your account WILL be banned.\n\nContinue offline with " + activeMods + " enabled mod(s)?";
+                ? "Bạn sắp chèn " + activeMods + " mod vào Geiger Offline.\n\nCẢNH BÁO: Không bao giờ khôi phục hay liên kết tài khoản Google Play Games vào bản đã mod, nếu không tài khoản SẼ bị khóa.\n\nTiếp tục mở Geiger Offline với " + activeMods + " mod?"
+                : "You are about to inject " + activeMods + " mod(s) into Geiger Offline.\n\nWARNING: Never restore or link an online / Google Play Games account with modded builds, or your account WILL be banned.\n\nContinue offline with " + activeMods + " enabled mod(s)?";
     }
 
     public static String dlgConfirmLaunch(String l) {
@@ -494,8 +521,8 @@ public final class Strings {
 
     public static String dlgExtractMsg(String l) {
         return isVi(l)
-                ? "Day R sẽ mở nhanh để gửi file save trên máy (data_*.txt, profile.txt, setting.lua, config.cfg) vào Kho Mod Loader.\n\nTiếp tục?"
-                : "Day R will launch briefly to send its local save files (data_*.txt, profile.txt, setting.lua, config.cfg) to the Mod Loader Vault.\n\nProceed?";
+                ? "Geiger Offline sẽ mở nhanh để gửi file save trên máy (data_*.txt, profile.txt, setting.lua, config.cfg) vào Kho Mod Loader.\n\nTiếp tục?"
+                : "Geiger Offline will launch briefly to send its local save files (data_*.txt, profile.txt, setting.lua, config.cfg) to the Mod Loader Vault.\n\nProceed?";
     }
 
     public static String dlgExtractConfirm(String l) {
@@ -503,13 +530,13 @@ public final class Strings {
     }
 
     public static String dlgRestoreTitle(String l) {
-        return isVi(l) ? "Nạp Save Offline vào Day R" : "Load Offline Save into Day R";
+        return isVi(l) ? "Nạp Save Offline vào Geiger Offline" : "Load Offline Save into Geiger Offline";
     }
 
     public static String dlgRestoreMsg(String l, String fileName, int fileCount) {
         return isVi(l)
-                ? "Thao tác này sẽ ghi đè save offline hiện tại của Day R bằng:\n" + fileName + " (" + fileCount + " file)\n\nSave hiện tại trên máy sẽ được tự động sao lưu trước khi thay thế.\n\nCẢNH BÁO BAN: Không bao giờ nạp save offline/mod lên tài khoản Play Games online.\n\nTiếp tục?"
-                : "This will overwrite Day R's active offline save with:\n" + fileName + " (" + fileCount + " file(s))\n\nYour current Day R save will be automatically backed up to the vault first before replacement.\n\nACCOUNT BAN WARNING: Never restore offline/modded saves onto a Play Games online account.\n\nContinue?";
+                ? "Thao tác này sẽ ghi đè save offline hiện tại của Geiger Offline bằng:\n" + fileName + " (" + fileCount + " file)\n\nSave hiện tại trên máy sẽ được tự động sao lưu trước khi thay thế.\n\nCẢNH BÁO BAN: Không bao giờ nạp save offline/mod lên tài khoản Play Games online.\n\nTiếp tục?"
+                : "This will overwrite your active Geiger Offline save with:\n" + fileName + " (" + fileCount + " file(s))\n\nYour current save will be automatically backed up to the vault first before replacement.\n\nACCOUNT BAN WARNING: Never restore offline/modded saves onto a Play Games online account.\n\nContinue?";
     }
 
     public static String dlgRestoreConfirm(String l) {
@@ -570,8 +597,8 @@ public final class Strings {
 
     public static String dlgLogEmpty(String l) {
         return isVi(l)
-                ? "Chưa nhận được báo cáo từ Day R.\n\nHãy vuốt tắt hoàn toàn Day R khỏi Đa nhiệm rồi bấm ĐỒNG BỘ & CHƠI."
-                : "No diagnostic report received from Day R yet.\n\nMake sure Day R is fully closed (swipe away from Recents), then tap SYNC & LAUNCH DAY R.";
+                ? "Chưa nhận được báo cáo từ Geiger Offline.\n\nHãy vuốt tắt hoàn toàn Geiger Offline khỏi Đa nhiệm rồi bấm CHƠI NGAY."
+                : "No diagnostic report received from Geiger Offline yet.\n\nMake sure Geiger Offline is fully closed (swipe away from Recents), then tap PLAY.";
     }
 
     public static String dlgDeleteModTitle(String l) {
@@ -632,8 +659,8 @@ public final class Strings {
 
     public static String dlgAppUpdateTitle(String l, String latestVer) {
         return isVi(l)
-                ? "Cập nhật Day R Mod Manager v" + latestVer
-                : "Update Day R Mod Manager v" + latestVer;
+                ? "Cập nhật Geiger Mod Loader v" + latestVer
+                : "Update Geiger Mod Loader v" + latestVer;
     }
 
     public static String dlgAppUpdateBody(String l, String currentVer, String releaseName, String notes, boolean hasApk) {
@@ -663,8 +690,8 @@ public final class Strings {
 
     public static String dlgDownloadingUpdate(String l, String version) {
         return isVi(l)
-                ? "Đang tải DayRModManager v" + version + "..."
-                : "Downloading DayRModManager v" + version + "...";
+                ? "Đang tải Geiger Mod Loader v" + version + "..."
+                : "Downloading Geiger Mod Loader v" + version + "...";
     }
 
     public static String dlgDownloadFailedTitle(String l) {
@@ -681,20 +708,20 @@ public final class Strings {
 
     public static String modsGitHubLoading(String l) {
         return isVi(l)
-                ? "Đang tải danh sách mod từ GitHub (vinhelysia/dayr-mod-loader)..."
-                : "Fetching mods from GitHub (vinhelysia/dayr-mod-loader)...";
+                ? "Đang tải danh sách mod từ kho Geiger..."
+                : "Fetching mods from Geiger Catalog...";
     }
 
     public static String modsGitHubOffline(String l, String reason) {
         return isVi(l)
-                ? "Không kết nối được GitHub (" + reason + "). Các mod đã cài trên máy vẫn hoạt động bình thường."
-                : "GitHub unreachable (" + reason + "). Local installed mods still work offline.";
+                ? "Không kết nối được kho trực tuyến (" + reason + "). Các mod đã cài trên máy vẫn hoạt động bình thường."
+                : "Online catalog unreachable (" + reason + "). Local installed mods still work offline.";
     }
 
     public static String modsGitHubEmpty(String l) {
         return isVi(l)
-                ? "Chưa tìm thấy mod nào trong thư mục mods/ trên GitHub."
-                : "No published mods found under mods/ on GitHub yet.";
+                ? "Chưa tìm thấy mod nào trong kho trực tuyến."
+                : "No published mods found in the catalog yet.";
     }
 
     public static String btnRetry(String l) {
@@ -770,7 +797,7 @@ public final class Strings {
 
     public static String freeAntiScamNotice(String l) {
         return isVi(l)
-                ? "MIỄN PHÍ 100% CHO CỘNG ĐỒNG bởi VinhElysia (Phi thương mại — Cấm mua bán) · Nếu bạn phải trả tiền, bạn đã bị lừa đảo! (GitHub: vinhelysia/dayr-mod-loader)"
-                : "100% FREE FOR THE COMMUNITY by VinhElysia (Non-Commercial — No Sale) · If you paid for this software or its mods, you got scammed! (GitHub: vinhelysia/dayr-mod-loader)";
+                ? "MIỄN PHÍ 100% CHO CỘNG ĐỒNG bởi VinhElysia (Geiger Modding · Cấm mua bán) · Nếu bạn phải trả tiền, bạn đã bị lừa đảo!"
+                : "100% FREE FOR THE COMMUNITY by VinhElysia (Geiger Modding · No Commercial Sale) · If you paid for this software or its mods, you got scammed!";
     }
 }

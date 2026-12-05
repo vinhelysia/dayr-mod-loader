@@ -31,7 +31,7 @@ public final class OnDeviceApkBuilder {
     public static final String OFFICIAL_PACKAGE = "com.gm_shaber.dayr";
     public static final String OFFICIAL_PREMIUM_PACKAGE = "com.gm_shaber.dayrpremium";
     public static final String CLONE_PACKAGE = "com.gm_shaber.dayr.offline";
-    public static final String CLONE_APP_LABEL = "Day R Offline";
+    public static final String CLONE_APP_LABEL = "Geiger Offline";
 
     public interface ProgressCallback {
         void onProgress(int pct, String message);
@@ -42,7 +42,7 @@ public final class OnDeviceApkBuilder {
 
         public PairipProtectedException(String reason) {
             super("Google Play Pairip protection detected (" + reason
-                    + "). Use free Day R Survival (com.gm_shaber.dayr) and enable Unlock Premium (Basic + Extra).");
+                    + "). Use the free survival package (com.gm_shaber.dayr) and enable Unlock Premium (Basic + Extra).");
             this.reason = reason;
         }
     }
@@ -129,10 +129,10 @@ public final class OnDeviceApkBuilder {
         cb.onProgress(8, "Reading resource.car...");
         byte[] rawCar = findResourceCar(baseApk, splitApks);
         if (rawCar == null) {
-            throw new IOException("assets/resource.car not found in selected Day R package");
+            throw new IOException("assets/resource.car not found in selected game package");
         }
 
-        StringBuilder patchLabel = new StringBuilder("Preparing Day R Offline (ModLoader v4.0");
+        StringBuilder patchLabel = new StringBuilder("Preparing Geiger Offline (ModLoader v4.0");
         if (infiniteCaps) patchLabel.append(" + Unlimited Caps");
         if (unlockPremium) patchLabel.append(" + Premium");
         patchLabel.append(")...");

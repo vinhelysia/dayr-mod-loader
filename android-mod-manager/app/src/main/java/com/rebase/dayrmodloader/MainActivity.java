@@ -258,7 +258,7 @@ public final class MainActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("DAY R MOD LOADER");
+        title.setText("GEIGER MOD LOADER");
         title.setTextColor(COL_SAND);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -267,7 +267,7 @@ public final class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Android  ·  v" + getAppVersionName() + "  ·  ModLoader v4.0");
+        subtitle.setText("Android  ·  v" + getAppVersionName() + "  ·  Forge Core v4.0");
         subtitle.setTextColor(COL_MUTED);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         subtitle.setSingleLine(true);
@@ -759,7 +759,12 @@ public final class MainActivity extends Activity {
         buildFromFileBtn = makeActionButton(Strings.btnBuildFromFile(lang), Color.parseColor("#2A2822"), COL_BONE);
         setButtonIcon(buildFromFileBtn, R.drawable.ic_folder, 14, COL_BONE);
         buildFromFileBtn.setOnClickListener(v -> openSourceApkPicker());
-        step2Box.addView(buildFromFileBtn, makeButtonLp(44, 0));
+        step2Box.addView(buildFromFileBtn, makeButtonLp(44, 8));
+
+        Button getFreePkgBtn = makeActionButton(Strings.btnGetFreePackage(lang), Color.parseColor("#21201B"), COL_SAND);
+        setButtonIcon(getFreePkgBtn, R.drawable.ic_globe, 14, COL_SAND);
+        getFreePkgBtn.setOnClickListener(v -> showGetFreePackageDialog());
+        step2Box.addView(getFreePkgBtn, makeButtonLp(42, 0));
         setupWizardContainer.addView(step2Box, lpWithBottomMargin(8));
 
         // Step 2: Install App
@@ -1526,7 +1531,7 @@ public final class MainActivity extends Activity {
                 catalogStatusView.setText(remoteCatalogStatus);
                 catalogStatusView.setTextColor(COL_MUTED);
             } else {
-                catalogStatusView.setText(GitHubModCatalog.GITHUB_REPO_OWNER + "/" + GitHubModCatalog.GITHUB_REPO_NAME);
+                catalogStatusView.setText("Geiger Mod Catalog");
                 catalogStatusView.setTextColor(COL_MUTED);
             }
         }
@@ -2273,8 +2278,8 @@ public final class MainActivity extends Activity {
             if (m.enabled) enabledCount++;
         }
         String msg = Strings.isVi(lang)
-                ? "Đang mở Day R Offline (" + enabledCount + " mod)..."
-                : "Launching Day R Offline (" + enabledCount + " mods)...";
+                ? "Đang mở Geiger Offline (" + enabledCount + " mod)..."
+                : "Launching Geiger Offline (" + enabledCount + " mods)...";
         startSyncAndLaunch(ModSyncService.SAVE_MODE_NONE, null, msg);
     }
 
@@ -2287,7 +2292,7 @@ public final class MainActivity extends Activity {
                 .setMessage(Strings.dlgExtractMsg(lang))
                 .setPositiveButton(Strings.dlgExtractConfirm(lang), (d, w) ->
                         startSyncAndLaunch(ModSyncService.SAVE_MODE_EXTRACT, null,
-                                "Extracting save on Day R startup..."))
+                                "Extracting save on Geiger Offline startup..."))
                 .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
@@ -2350,7 +2355,7 @@ public final class MainActivity extends Activity {
                 .setMessage(Strings.dlgRestoreMsg(lang, snap.fileName, snap.fileCount))
                 .setPositiveButton(Strings.dlgRestoreConfirm(lang), (d, w) ->
                         startSyncAndLaunch(ModSyncService.SAVE_MODE_RESTORE, snap.fileName,
-                                "Auto-backing up & loading `" + snap.fileName + "` into Day R..."))
+                                "Auto-backing up & loading `" + snap.fileName + "` into Geiger Offline..."))
                 .setNegativeButton(Strings.dlgCancel(lang), null)
                 .show();
     }
@@ -2394,6 +2399,22 @@ public final class MainActivity extends Activity {
             return OnDeviceApkBuilder.buildFromApkList(
                     baseApk, splits, modBytes, mainBytes, infiniteCaps, unlockPremium, nativeLibs, workDir, outApk, mat, this::setInstallProgress);
         });
+    }
+
+    private void showGetFreePackageDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(Strings.dlgGetPackageTitle(lang))
+                .setItems(Strings.dlgGetPackageOptions(lang), (d, which) -> {
+                    if (which == 0) {
+                        openUrl("https://day-r.en.uptodown.com/android");
+                    } else if (which == 1) {
+                        openUrl("https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr");
+                    } else if (which == 2) {
+                        openUrl("https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US");
+                    }
+                })
+                .setNegativeButton(Strings.dlgCancel(lang), null)
+                .show();
     }
 
     private void openSourceApkPicker() {
@@ -2456,13 +2477,13 @@ public final class MainActivity extends Activity {
                     lastInstallProgressMsg = doneMsg;
                     Strings.recordBuiltOptions(this, builtCaps, builtPrem);
                     refreshAll();
-                    Toast.makeText(this, "Offline Day R v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Geiger Offline v" + report.gameVersion + " ready", Toast.LENGTH_LONG).show();
                 });
             } catch (OnDeviceApkBuilder.PairipProtectedException e) {
                 final String friendly = Strings.installPairipBlockedError(lang);
                 runOnUiThread(() -> {
                     isBuildingApk = false;
-                    lastInstallProgressMsg = "Blocked: Google Play Pairip detected (use free Day R + Unlock Premium toggle)";
+                    lastInstallProgressMsg = "Blocked: Google Play Pairip detected (use free base package + Unlock Premium toggle)";
                     refreshAll();
                     showErrorDialog("Google Play Pairip Detected", friendly);
                 });

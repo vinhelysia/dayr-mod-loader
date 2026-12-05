@@ -18,7 +18,7 @@ use dayr_launcher::{android, installer, runtime};
 #[command(
     name = "dayr-cli",
     version,
-    about = "Cross-platform PC & Android launcher CLI, save-safe updater, CAR patcher, and ModLoader v2 for Day R Survival"
+    about = "Geiger CLI — Cross-platform PC & Android launcher CLI, save-safe updater, CAR patcher, and ModLoader v4.0"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -27,14 +27,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Inspect an .xapk or .apk and verify Day R resource.car patch compatibility
+    /// Inspect an .xapk or .apk and verify resource.car patch compatibility
     Inspect {
-        /// Path to Day R .xapk or .apk
+        /// Path to game .xapk or .apk
         source: PathBuf,
     },
-    /// Extract game assets, patch resource.car, install ModLoader v2, and assemble DayR.exe
+    /// Extract game assets, patch resource.car, install ModLoader v4.0, and assemble runtime
     Prepare {
-        /// Path to Day R .xapk or .apk
+        /// Path to game .xapk or .apk
         #[arg(long)]
         source: PathBuf,
         /// Target PC runtime directory
@@ -71,7 +71,7 @@ enum Commands {
         #[arg(long)]
         solar2d_dir: Option<PathBuf>,
     },
-    /// Check installed Day R version against local packages and Google Play
+    /// Check installed game version against local packages and Google Play
     CheckUpdate {
         /// Prepared PC runtime directory
         #[arg(long, default_value = "pc-runtime")]
@@ -80,9 +80,9 @@ enum Commands {
         #[arg(long)]
         packages_dir: Option<PathBuf>,
     },
-    /// Update PC game runtime from a newer official .xapk/.apk without resetting saves or mods
+    /// Update PC game runtime from a newer .xapk/.apk without resetting saves or mods
     Update {
-        /// Path to new official Day R .xapk or .apk
+        /// Path to new game .xapk or .apk
         #[arg(long)]
         source: PathBuf,
         /// Target PC runtime directory
@@ -92,9 +92,9 @@ enum Commands {
         #[arg(long)]
         solar2d_dir: Option<PathBuf>,
     },
-    /// Build a standalone save-preserving signed Android APK with ModLoader v2 + enabled mods
+    /// Build a standalone save-preserving signed Android APK with ModLoader v4.0 + enabled mods
     BuildAndroid {
-        /// Path to official Day R .xapk or .apk
+        /// Path to game .xapk or .apk
         #[arg(long)]
         source: PathBuf,
         /// Output signed Android APK path

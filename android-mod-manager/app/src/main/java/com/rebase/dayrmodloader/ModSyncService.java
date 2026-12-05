@@ -101,13 +101,13 @@ public final class ModSyncService extends Service {
         String snap = intent != null ? intent.getStringExtra(EXTRA_SNAPSHOT_FILE) : null;
         if (SAVE_MODE_EXTRACT.equals(mode)) {
             pendingSaveMode = SAVE_MODE_EXTRACT;
-            saveStore.setLastResult("Extracting offline save from Day R...");
+            saveStore.setLastResult("Extracting offline save from Geiger Offline...");
         } else if (SAVE_MODE_RESTORE.equals(mode) && snap != null && !snap.isEmpty()) {
             try {
                 restoreFiles.putAll(saveStore.readSnapshotFiles(snap));
                 if (!restoreFiles.isEmpty()) {
                     pendingSaveMode = SAVE_MODE_RESTORE;
-                    saveStore.setLastResult("Loading `" + snap + "` into Day R (with auto-backup)...");
+                    saveStore.setLastResult("Loading `" + snap + "` into Geiger Offline (with auto-backup)...");
                 } else {
                     pendingSaveMode = SAVE_MODE_NONE;
                     saveStore.setLastResult("Restore skipped: snapshot contained 0 save files.");
@@ -120,7 +120,7 @@ public final class ModSyncService extends Service {
             pendingSaveMode = SAVE_MODE_NONE;
         }
 
-        updateNotification("Day R Mod & Save Sync Active", "Serving 127.0.0.1:" + SYNC_PORT + " (mode=" + pendingSaveMode + ")");
+        updateNotification("Geiger Mod & Save Sync Active", "Serving 127.0.0.1:" + SYNC_PORT + " (mode=" + pendingSaveMode + ")");
         startServerIfNeeded();
         rescheduleStop(IDLE_TIMEOUT_MS);
         return START_NOT_STICKY;
@@ -150,7 +150,7 @@ public final class ModSyncService extends Service {
         if (nm != null) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    "Day R Mod & Save Sync",
+                    "Geiger Mod & Save Sync",
                     NotificationManager.IMPORTANCE_LOW
             );
             nm.createNotificationChannel(ch);
@@ -342,9 +342,9 @@ public final class ModSyncService extends Service {
                 }
                 String zipName = saveStore.createSnapshotFromMap("extracted", copy, listEnabledMods());
                 saveStore.setLastResult("Extracted " + copy.size() + " save file(s) -> " + zipName);
-                updateNotification("Day R Save Extracted", copy.size() + " file(s) saved to " + zipName);
+                updateNotification("Geiger Save Extracted", copy.size() + " file(s) saved to " + zipName);
             } else {
-                saveStore.setLastResult("No offline save files found inside Day R yet (create/save a game first).");
+                saveStore.setLastResult("No offline save files found inside Geiger Offline yet (create/save a game first).");
             }
             extractUploads.clear();
             writeResponse(out, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
@@ -371,8 +371,8 @@ public final class ModSyncService extends Service {
                 backupMsg = " (auto-backup: " + bkName + ")";
             }
             preRestoreUploads.clear();
-            saveStore.setLastResult("Loaded " + loadedCount + " save file(s) into Day R" + backupMsg);
-            updateNotification("Day R Save Loaded", "Loaded " + loadedCount + " save file(s)");
+            saveStore.setLastResult("Loaded " + loadedCount + " save file(s) into Geiger Offline" + backupMsg);
+            updateNotification("Geiger Save Loaded", "Loaded " + loadedCount + " save file(s)");
             writeResponse(out, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
         } else if ("/save/restore_failed".equals(path)) {
             pendingSaveMode = SAVE_MODE_NONE;

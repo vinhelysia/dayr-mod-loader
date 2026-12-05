@@ -59,16 +59,16 @@
     {
       "id": "arsenal_9x39",
       "name": "9x39mm Spec-Ops Arsenal",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "author": "VinhElysia",
-      "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, Tarkov-sourced AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
+      "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, authentic suppressed AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 361743,
+      "total_bytes": 361749,
       "zip_path": "mod_packages/arsenal_9x39.zip",
-      "zip_size": 329760,
-      "zip_sha256": "23e45f52376079641e5e6df93cb2a8a96dd26e7332bf12e119f3019db55d231d",
+      "zip_size": 329762,
+      "zip_sha256": "6cc1e3f67ac4f5fe2842db2a06649deffec1ce192a116e11bdefdf36d828300b",
       "files": [
         {
           "path": "README.md",
@@ -143,7 +143,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/arsenal_9x39/mod.json",
-          "size": 499
+          "size": 505
         },
         {
           "path": "sounds/9a91_9x39_shot.ogg",
@@ -245,16 +245,16 @@
     {
       "id": "battle_decor",
       "name": "Battle Decor",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Custom",
-      "description": "Painted forest, swamp, dune, wasteland, wood and paving decorations for Day R battle maps.",
+      "description": "Painted forest, swamp, dune, wasteland, wood and paving decorations for wasteland tactical battle maps.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 20683478,
+      "total_bytes": 20683491,
       "zip_path": "mod_packages/battle_decor.zip",
-      "zip_size": 20699197,
-      "zip_sha256": "328fefb2ed3738e7f4112036a85a76b918819061aa79e4ac80c310b37f58fbd9",
+      "zip_size": 20699199,
+      "zip_sha256": "783b1e6110d4a5c0f91383675b377a9e0daea205cdcca8933acd3402065ec718",
       "files": [
         {
           "path": "assets/dune_1x1_1.png",
@@ -804,7 +804,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/battle_decor/mod.json",
-          "size": 240
+          "size": 253
         }
       ],
       "game_version": "1.920.1.2",
@@ -813,16 +813,16 @@
     {
       "id": "battle_fx_overhaul",
       "name": "Tactical Battle VFX Overhaul",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "VinhElysia",
-      "description": "Overhauls Day R combat firing & projectile VFX across vanilla and modded arsenals: eliminates orange muzzle fireballs & shooter glow on suppressed weapons in favor of directional grey-charcoal baffle smoke + subsonic non-tracer slugs, upgrades 3-prong/birdcage flash-hider firearms, and replaces NATO/vanilla 40x46mm grenade launcher rockets with a top-down Escape from Tarkov 3D M406 warhead lobbed with directional thumper propellant smoke.",
+      "description": "Overhauls tactical combat firing & projectile VFX across vanilla and modded arsenals: eliminates orange muzzle fireballs & shooter glow on suppressed weapons in favor of directional grey-charcoal baffle smoke + subsonic non-tracer slugs, upgrades 3-prong/birdcage flash-hider firearms, and replaces NATO/vanilla 40x46mm grenade launcher rockets with a top-down high-detail 3D M406 warhead lobbed with directional thumper propellant smoke.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 805848,
+      "total_bytes": 805844,
       "zip_path": "mod_packages/battle_fx_overhaul.zip",
-      "zip_size": 785265,
-      "zip_sha256": "53a5c02c8e2437296481dd227d678cdca8cd94ba2e048e13350083304cd45b57",
+      "zip_size": 785257,
+      "zip_sha256": "58183155c57feabc576d0429f361fd2f6ab0effcbbb74180c2253fe465e1d85f",
       "files": [
         {
           "path": "README.md",
@@ -867,7 +867,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/battle_fx_overhaul/mod.json",
-          "size": 670
+          "size": 666
         }
       ],
       "game_version": "1.920.1.2+",
@@ -1199,16 +1199,16 @@
     {
       "id": "belaz_infinite_durability",
       "name": "BelAZ Infinite Durability",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "VinhElysia",
-      "description": "Makes the BelAZ unbreakable with zero travel wear, matching Day R's unbreakable nuclear vehicle template (PC + Android).",
+      "description": "Makes the BelAZ unbreakable with zero travel wear, matching the unbreakable nuclear vehicle template (PC + Android).",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 6762,
+      "total_bytes": 6758,
       "zip_path": "mod_packages/belaz_infinite_durability.zip",
-      "zip_size": 6054,
-      "zip_sha256": "5eaef91927bd84f901be3f996235a94d66ea88e9eb2781066691132273e8130a",
+      "zip_size": 6050,
+      "zip_sha256": "c53c962722b0c3050df5fd9609dc5746609d270cdfa95bfff144b23115302e16",
       "files": [
         {
           "path": "icon.png",
@@ -1223,7 +1223,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/belaz_infinite_durability/mod.json",
-          "size": 312
+          "size": 308
         }
       ],
       "icon": "icon.png"
@@ -1283,17 +1283,17 @@
     },
     {
       "id": "dayr_loot_ui_framework",
-      "name": "Day R Loot UI Framework",
-      "version": "1.2.5",
+      "name": "Geiger Loot UI Framework",
+      "version": "1.2.6",
       "author": "VinhElysia",
       "description": "Clipped, scrollable location and locked-building peek loot previews with bottom scroll cue, reusable site-specific loot registration, Caps Shop multi-stat card auto-reflow, and shared item/disease localization helpers for ModLoader 3.2+.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 62684,
+      "total_bytes": 62685,
       "zip_path": "mod_packages/dayr_loot_ui_framework.zip",
       "zip_size": 18622,
-      "zip_sha256": "083511b095a5fd3c16f27a7a689f90606d811e12918a1d96531af4f7bb28287c",
+      "zip_sha256": "ccd168cf069fe38a5d54be8e234f30a0720a6c0795a30d5c21c63aff076ca1bc",
       "files": [
         {
           "path": "README.md",
@@ -1313,7 +1313,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/dayr_loot_ui_framework/mod.json",
-          "size": 456
+          "size": 457
         }
       ],
       "game_version": "1.920.1.2+",
@@ -1388,16 +1388,16 @@
     {
       "id": "nato_us_arsenal",
       "name": "NATO & US Firearms Arsenal",
-      "version": "3.2.1",
+      "version": "3.2.2",
       "author": "VinhElysia",
-      "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 Escape-from-Tarkov-referenced calibers (with unified .50 BMG M21 ammo & tactical Bipod stance shared with AK-50), authentic Tarkov audio, and dual-ammo shotguns.",
+      "description": "Adds 22 NATO and US firearms and launchers (Beretta M9, Colt M1911A1, FN Five-seveN, Colt Python, H&K MP5A3, H&K UMP-45, KRISS Vector, FN P90, Mossberg 590A1, Benelli M4 M1014, Colt M4A1, Colt M16A4, H&K HK416D, Steyr AUG A3, FN SCAR-H, Mk 14 EBR, Remington M24 SWS, FN M249 SAW, FN M240B, Barrett M82A1, M79 Thumper, and Milkor M32 MGL) across 9 realistic mil-sim calibers (with unified .50 BMG M21 ammo & tactical Bipod stance shared with AK-50), authentic custom firing audio, and dual-ammo shotguns.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2200020,
+      "total_bytes": 2200015,
       "zip_path": "mod_packages/nato_us_arsenal.zip",
-      "zip_size": 2114698,
-      "zip_sha256": "9549c546809e48ca48e553b12afc53413b9d7351fcf11a4db64361e5b48818cf",
+      "zip_size": 2114695,
+      "zip_sha256": "7ef040715fd40be1b2549a748de76b207b5227b009599a797af109583cd282f2",
       "files": [
         {
           "path": "README.md",
@@ -1722,7 +1722,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/nato_us_arsenal/mod.json",
-          "size": 739
+          "size": 734
         },
         {
           "path": "sounds/barrett_m82a1_shot.ogg",
@@ -1942,16 +1942,16 @@
     {
       "id": "ru_civilian_arsenal",
       "name": "Russian Civilian & Custom Arsenal",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "VinhElysia",
-      "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 Tarkov-rendered calibers with real Escape from Tarkov gunshot audio and 1-tap dual-ammo switching.",
+      "description": "Adds 14 Russian civilian, IPSC competition, hunting, and custom boutique AR/AK firearms (CGNL NL545 DI & GP, CMMG Mk47 Mutant, CGNL NL47, SAG AK-545, RD-704 Custom, ADAR 2-15, STM-9 Gen.2, Saiga-9, Molot VPO-209 & VPO-215, Baikal MP-155, ORSIS T-5000M, Lobaev DVL-10) across 7 realistic mil-sim calibers with authentic recorded gunshot audio and 1-tap dual-ammo switching.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 1452702,
+      "total_bytes": 1452699,
       "zip_path": "mod_packages/ru_civilian_arsenal.zip",
-      "zip_size": 1387896,
-      "zip_sha256": "dd42f27a103d6225064897ecce00cb47e04f7e86c28cd3c00aaffd2b8f1383a4",
+      "zip_size": 1387893,
+      "zip_sha256": "a3883c8f80c286fd94e5f444efbc8ad4bc5fb7b3598fe5d70e3ff7b87e2bea67",
       "files": [
         {
           "path": "README.md",
@@ -2176,7 +2176,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/ru_civilian_arsenal/mod.json",
-          "size": 618
+          "size": 615
         },
         {
           "path": "sounds/adar_2_15_shot.ogg",
@@ -2298,16 +2298,16 @@
     {
       "id": "vietnamese_translation",
       "name": "Vietnamese Translation (Tiếng Việt 100%)",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "author": "VinhElysia",
-      "description": "100% complete clean-room Vietnamese translation for Day R Survival (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
+      "description": "100% complete clean-room Vietnamese translation for the base survival game (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
       "kind": "folder",
       "entry": "init.lua",
       "dependencies": [],
-      "total_bytes": 2896215,
+      "total_bytes": 2896223,
       "zip_path": "mod_packages/vietnamese_translation.zip",
-      "zip_size": 806872,
-      "zip_sha256": "b787d9d8d470b2bb9538aff6bd79c122ac75fa3b46e1405d7e18d23f0e27b8eb",
+      "zip_size": 806874,
+      "zip_sha256": "d77ab3abb4256bc4a7aea2089102b48486b17b9c49cc7f8e7e8c5fd0f740c030",
       "files": [
         {
           "path": "README.md",
@@ -2322,7 +2322,7 @@
         {
           "path": "mod.json",
           "repo_path": "mods/vietnamese_translation/mod.json",
-          "size": 660
+          "size": 668
         },
         {
           "path": "translations/01_menus_ui_core.json",

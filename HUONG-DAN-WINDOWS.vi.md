@@ -1,29 +1,29 @@
-# Hướng dẫn cài đặt Day R Mod Loader + Launcher trên Windows
+# Hướng dẫn cài đặt Geiger Mod Loader + Geiger Launcher trên Windows
 
-> File này chia thành 5 tin nhắn Discord, mỗi phần dưới 2000 ký tự.
+> File này chia thành 5 tin nhắn Discord cho cộng đồng **Geiger Modding**, mỗi phần dưới 2000 ký tự.
 > Cách dùng: copy từ tiêu đề của phần cần gửi đến trước dòng `---` tiếp theo.
 
 ---
 
 ## 1/5 - Giới thiệu và tải về
 
-# DAY R SURVIVAL - MOD LOADER + LAUNCHER (WINDOWS)
-**Hướng dẫn cài đặt | game 1.920.1.2**
+# GEIGER MOD LOADER - WINDOWS LAUNCHER (FORGE CORE V4.0)
+**Hướng dẫn cài đặt | gói game hỗ trợ 1.920.1.2+**
 
 **LƯU Ý QUAN TRỌNG**
-Sản phẩm này **MIỄN PHÍ 100% CHO CỘNG ĐỒNG** (tác giả VinhElysia, giấy phép phi thương mại — nghiêm cấm mua bán). Nếu ai thu tiền bán cho bạn thì bạn đã bị lừa đảo!
+Sản phẩm này **MIỄN PHÍ 100% CHO CỘNG ĐỒNG** (VinhElysia / Geiger Modding, giấy phép phi thương mại — nghiêm cấm mua bán). Nếu ai thu tiền bán cho bạn thì bạn đã bị lừa đảo!
 Chỉ dùng mod/save với hồ sơ offline. Không đăng nhập Google Play Games hoặc dùng save online trong bản mod - có thể bị khóa tài khoản.
-Bản mod chạy song song với Day R chính thức, không ghi đè app Play Store.
+Bản offline chạy song song và không ảnh hưởng tới app Play Store chính thức.
 
 **Tải về (chỉ tải từ GitHub chính thức):**
 https://github.com/vinhelysia/dayr-mod-loader/releases
-- `DayR-Launcher.exe` -> Windows
-- `DayRModManager.apk` -> Android (nếu cần)
+- `DayR-Launcher.exe` -> Geiger Launcher (Windows)
+- `DayRModManager.apk` -> Geiger Mod Loader (Android)
 
 **Bộ này có gì?**
-- ModLoader v3.2: mod `.zip`/`.json`, phụ thuộc phiên bản, GitHub Mod Browser, Sandbox Map.
-- Launcher Windows: tự tải Solar2D, vá game, quản lý mod + save.
-- Mod Manager Android: tạo Day R Offline riêng, sync mod, kho save.
+- Forge Core v4.0: mod `.zip`/`.json`, phụ thuộc phiên bản, Kho Mod trực tuyến, Cập nhật tất cả 1 chạm.
+- Geiger Launcher (Windows): tự tải Solar2D, vá runtime, quản lý mod + save.
+- Geiger Mod Loader (Android): tạo app Geiger Offline riêng, đồng bộ mod, kho save.
 
 **TÓM TẮT NHANH**
 - Tải EXE -> chọn `.xapk/.apk` -> bấm CÀI & CHƠI.
@@ -43,7 +43,7 @@ https://github.com/vinhelysia/dayr-mod-loader/releases
 **2. Chọn game**
 - Mở `DayR-Launcher.exe`.
 - Tab TRÒ CHƠI -> Chọn .xapk / .apk, hoặc kéo-thả file game vào cửa sổ.
-- Chưa có file? Bấm Tải từ APKPure.
+- Chưa có file? Bấm **Tải .xapk (Uptodown)** (https://day-r.en.uptodown.com/android) hoặc **APKPure** (https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr) để tải gói game miễn phí chính thức.
 
 **3. Cài và chơi**
 - Bấm CÀI & CHƠI.
@@ -134,7 +134,7 @@ Launcher tự backup save hiện có vào `save-backups/` trước khi nhập.
 
 **FAQ**
 - Có cần root không? Không.
-- Có phải gỡ Day R Play Store không? Không. Bản mod không ghi đè app chính thức.
+- Có phải gỡ app Play Store không? Không. Bản offline không ghi đè app chính thức.
 - Có chơi online / GPGS được không? Không nên. Chỉ dùng hồ sơ offline.
 - Dùng save cũ được không? Được, qua ZIP, nhưng phải là save offline và bật đúng mod.
 - UI ghi "ModLoader V2" nhưng giới thiệu v3.2? Nhãn UI cũ; engine thực tế là v3.2 (theo README/code).

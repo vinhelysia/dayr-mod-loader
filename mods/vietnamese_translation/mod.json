@@ -1,10 +1,10 @@
 {
   "id": "vietnamese_translation",
   "name": "Vietnamese Translation (Tiếng Việt 100%)",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
-  "description": "100% complete clean-room Vietnamese translation for Day R Survival (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
+  "description": "100% complete clean-room Vietnamese translation for the base survival game (all 19,830 vanilla keys: menus, UI, tips, items, perks, effects, diseases, weather, cities, quests, NPCs, story, and random events) plus 100% Vietnamese translations for all 7 published content mods (ak50_m21, arsenal_9x39, ash12_127x55, combat_stims, nato_us_arsenal, relics_of_the_road, ru_civilian_arsenal) with full Vietnamese diacritic font support.",
   "entry": "init.lua",
   "enabled": true
 }

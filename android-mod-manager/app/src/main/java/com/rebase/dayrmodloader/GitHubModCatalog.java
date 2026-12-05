@@ -319,7 +319,7 @@ public final class GitHubModCatalog {
             if (mods.isEmpty()) return null;
             return new CatalogResult(
                     mods,
-                    GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (cached, refreshing...)");
+                    "Geiger Mod Catalog (cached, refreshing...)");
         } catch (Exception e) {
             return null;
         }
@@ -348,13 +348,13 @@ public final class GitHubModCatalog {
             List<RemoteMod> mods = parseAndHydrateTree(new String(treeBytes, StandardCharsets.UTF_8));
             return new CatalogResult(
                     mods,
-                    "github.com/" + GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (" + GITHUB_REPO_BRANCH + ")");
+                    "Geiger Mod Catalog (live)");
         } catch (IOException treeErr) {
             CatalogResult stale = loadCachedCatalog(cacheDir);
             if (stale != null) {
                 return new CatalogResult(
                         stale.mods,
-                        GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (offline cache)");
+                        "Geiger Mod Catalog (offline cache)");
             }
             if (catalogFailure != null) {
                 throw new IOException(catalogFailure.getMessage() + "; tree fallback: " + treeErr.getMessage(), treeErr);
@@ -383,7 +383,7 @@ public final class GitHubModCatalog {
                 byte[] cached = readFileBytes(cacheJsonFile);
                 if (cached != null) {
                     List<RemoteMod> mods = parseCatalogJson(new String(cached, StandardCharsets.UTF_8));
-                    return new CatalogResult(mods, GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (catalog.json)");
+                    return new CatalogResult(mods, "Geiger Mod Catalog (catalog.json)");
                 }
             }
             String newEtag = conn.getHeaderField("ETag");
@@ -420,7 +420,7 @@ public final class GitHubModCatalog {
                     }
                 }
             }
-            return new CatalogResult(mods, GITHUB_REPO_OWNER + "/" + GITHUB_REPO_NAME + " (catalog.json)");
+            return new CatalogResult(mods, "Geiger Mod Catalog (catalog.json)");
         } finally {
             conn.disconnect();
         }

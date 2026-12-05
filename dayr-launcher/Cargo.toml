@@ -1,10 +1,10 @@
 [package]
 name = "dayr-launcher"
-version = "1.5.7+1"
+version = "1.6.0"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/vinhelysia/dayr-mod-loader"
-description = "Cross-platform PC launcher, CAR patcher, and mod loader for Day R Survival (Windows, Linux, macOS)"
+description = "Geiger Mod Loader — Cross-platform PC launcher, CAR patcher, and ModLoader v4.0 (Windows, Linux, macOS)"
 
 [lib]
 name = "dayr_launcher"

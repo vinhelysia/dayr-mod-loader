@@ -1,10 +1,10 @@
 {
   "id": "arsenal_9x39",
   "name": "9x39mm Spec-Ops Arsenal",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "author": "VinhElysia",
   "game_version": "1.920.1.2+",
-  "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, Tarkov-sourced AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
+  "description": "Adds 9x39mm SP-6 ammo and six rifles: AS VAL MOD.4, AS Val, VSS Vintorez, SR-3M Vikhr, KBP 9A-91, and KBP VSK-94. Includes inventory and battle icons, authentic suppressed AS VAL MOD.4 firing audio, workbench recipes, ammo drops, and stock for the Caps Shop and Settlement Traders.",
   "icon": "assets/as_val_mod4.png",
   "entry": "init.lua"
 }

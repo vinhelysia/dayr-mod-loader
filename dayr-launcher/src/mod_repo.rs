@@ -1047,7 +1047,7 @@ pub fn load_cached_catalog(cache_dir: &Path) -> Option<RemoteCatalogResult> {
     }
     Some(RemoteCatalogResult {
         mods,
-        source_note: format!("Cached from {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (refreshing...)"),
+        source_note: "Geiger Mod Catalog (cached, refreshing...)".to_string(),
     })
 }
 
@@ -1085,9 +1085,7 @@ fn fetch_catalog_primary_raw(
             if let Ok(mods) = parse_catalog_json(&text) {
                 return Ok(RemoteCatalogResult {
                     mods,
-                    source_note: format!(
-                        "Up to date with {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (catalog.json)"
-                    ),
+                    source_note: "Up to date with Geiger Mod Catalog (catalog.json)".to_string(),
                 });
             }
         }
@@ -1111,7 +1109,7 @@ fn fetch_catalog_primary_raw(
 
     Ok(RemoteCatalogResult {
         mods,
-        source_note: format!("Loaded from {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} (catalog.json)"),
+        source_note: "Loaded from Geiger Mod Catalog (catalog.json)".to_string(),
     })
 }
 
@@ -1133,9 +1131,7 @@ fn fetch_tree_fallback_parallel(agent: &ureq::Agent) -> Result<RemoteCatalogResu
     if stubs.is_empty() {
         return Ok(RemoteCatalogResult {
             mods: Vec::new(),
-            source_note: format!(
-                "No published mods under mods/ on {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
-            ),
+            source_note: "No published mods under mods/ in Geiger Mod Catalog".to_string(),
         });
     }
 
@@ -1175,9 +1171,7 @@ fn fetch_tree_fallback_parallel(agent: &ureq::Agent) -> Result<RemoteCatalogResu
     mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(RemoteCatalogResult {
         mods,
-        source_note: format!(
-            "Live from github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} ({GITHUB_REPO_BRANCH})"
-        ),
+        source_note: "Live from Geiger Mod Catalog".to_string(),
     })
 }
 

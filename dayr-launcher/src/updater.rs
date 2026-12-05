@@ -870,7 +870,7 @@ where
     })
 }
 
-pub const APP_VERSION: &str = "1.5.7.1";
+pub const APP_VERSION: &str = "1.6.0";
 pub const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/vinhelysia/dayr-mod-loader/releases/latest";
 pub const GITHUB_RELEASES_URL: &str = "https://github.com/vinhelysia/dayr-mod-loader/releases";
@@ -1422,13 +1422,13 @@ mod tests {
 
     #[test]
     fn four_part_patch_version_compares_correctly() {
-        assert_eq!(parse_version_tuple(APP_VERSION), vec![1, 5, 7, 1]);
+        assert_eq!(parse_version_tuple("1.5.7.1"), vec![1, 5, 7, 1]);
         assert!(is_version_newer("1.5.7.1", "1.5.7"));
         assert!(is_version_newer("v1.5.7.1", "1.5.7"));
+        assert!(is_version_newer(APP_VERSION, "1.5.7.1"));
+        assert!(!is_version_newer(APP_VERSION, APP_VERSION));
         assert!(!is_version_newer("1.5.7.1", APP_VERSION));
-        assert!(!is_version_newer("1.5.7", APP_VERSION));
-        assert!(is_version_newer("1.5.7.2", APP_VERSION));
-        assert!(is_version_newer("1.5.8", APP_VERSION));
+        assert!(is_version_newer("1.6.1", APP_VERSION));
     }
 
     #[test]

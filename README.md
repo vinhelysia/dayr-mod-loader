@@ -1,69 +1,71 @@
-# Day R Mod Loader
+# Geiger Mod Loader (Community Edition)
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Install and run **Day R Survival** on Windows, or create a separate **Day R Offline** app on Android. Both use **ModLoader v3.2** (with versioned mod dependencies, built-in GitHub Mod Browser, and Sandbox Map mode) and can exchange local save ZIPs.
+**Geiger Mod Loader** (`Geiger Launcher` on Windows and `Geiger Mod Loader` / `Geiger Offline` on Android) is a community-built offline mod loader (**Forge Core v4.0**) with versioned mod dependencies, a built-in Online Catalog, one-click **Update All**, and portable offline save ZIPs. Use your own game package (`1.920.1.2+` supported).
 
-Use your own Day R installation or game package. The project targets game version `1.920.1.2`, which is the version to start with when using this guide.
+> Use mods and imported saves strictly with local offline profiles (`Geiger Offline` on Android / `pc-runtime` on Windows). Keep your online account and Google Play Games strictly in the official Play Store app.
 
-> Use mods and imported saves with local offline profiles. Keep your online Day R and Google Play Games accounts in the official app.
+> **100% Free & Open for the Community (Geiger Modding · Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
 
-> **100% Free & Open for the Community (Non-Commercial):** This product and all official VinhElysia mods are completely **free** at [github.com/vinhelysia/dayr-mod-loader](https://github.com/vinhelysia/dayr-mod-loader) and may **never** be sold. **If you paid money for it, you got scammed.**
+### Where to get the base free game package (`com.gm_shaber.dayr`, `1.920.1.2+`)
+- **Uptodown (Recommended — direct `.xapk`, no VPN, includes version archive):** [day-r.en.uptodown.com/android](https://day-r.en.uptodown.com/android) ([version history](https://day-r.en.uptodown.com/android/versions))
+- **APKPure (Official free `.xapk` mirror):** [apkpure.com (`com.gm_shaber.dayr`)](https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr)
+- **Google Play Store (Global/US region):** [play.google.com (`com.gm_shaber.dayr`)](https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US)
 
-## Install on Windows
+## Install on Windows (Geiger Launcher)
 
 1. Download [`DayR-Launcher.exe` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases). Put it in a folder you can write to.
-2. Open the launcher. On **GAME**, click **Select .xapk / .apk** or drag your Day R game package into the launcher window.
-3. Click **INSTALL & PLAY**. The launcher downloads Solar2D if needed, prepares `pc-runtime`, and starts the game. For later sessions, open the launcher and click **PLAY**.
+2. Open **Geiger Launcher**. On **PLAY**, click **Choose .xapk / .apk** or drag your game package into the launcher window.
+3. Click **INSTALL & PLAY**. The launcher downloads Solar2D if needed, prepares `pc-runtime`, and starts the game. For later sessions, open **Geiger Launcher** and click **PLAY**.
 
-Click **EN | VI** in the launcher to switch to Vietnamese. The one-click setup is for Windows. On macOS and Linux, the desktop launcher requires a Solar2D installation you set up separately.
+Click **EN | VI** in the top bar to switch languages. The one-click setup is for Windows. On macOS and Linux, the desktop launcher requires a Solar2D installation you set up separately.
 
-## Install on Android
+## Install on Android (Geiger Mod Loader)
 
-The mod manager requires Android 8.0 or later. Keep the Play Store version installed if you already have it. **Day R Offline** installs alongside it as a separate app.
+The Android companion app requires Android 8.0 or later. Keep your official Play Store app installed if you already have it — **Geiger Offline** installs alongside it as a separate app.
 
-1. Download and install [`DayRModManager.apk` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases), then open the mod manager.
-2. Open **INSTALL BASE**. If Day R is already installed from Google Play, tap **1-TAP BUILD STANDALONE DAY R OFFLINE**. If you have the game package as a file, tap **BUILD FROM .XAPK / .APK...** and select it.
-3. When the build finishes, tap **INSTALL / UPDATE DAY R OFFLINE APK**. If Android prompts for permission, enable **Allow from this source** for the mod manager, return to it, then tap the install button again.
-4. In the mod manager, open **MODS** and tap **SYNC & LAUNCH DAY R**. Use this button again after changing which mods are enabled.
+1. Download and install [`DayRModManager.apk` from Releases](https://github.com/vinhelysia/dayr-mod-loader/releases), then open **Geiger Mod Loader**.
+2. Open **Setup** (or **PLAY -> Setup**). If the game is already installed from Google Play, tap **Create from Installed Game**. If you have the package file, tap **Or pick .xapk / .apk file...** and select it.
+3. When the build finishes, tap **INSTALL / UPDATE GEIGER OFFLINE**. If Android prompts for permission, enable **Allow from this source** for Geiger Mod Loader, return to it, then tap the install button again.
+4. Open **MY MODS** (or **PLAY**) and tap **PLAY GEIGER OFFLINE**. Repeat whenever you toggle mods.
 
-Tap **EN | vi** in the mod manager to switch to Vietnamese.
+Tap **EN | VI** in the top bar to switch to Vietnamese.
 
-## Install or disable a mod
+## Install or update mods
 
-Use a compatible ModLoader v2/v3 `.zip` or `.json` mod from the built-in **Browse GitHub** tab or a source you trust. A folder mod ZIP can contain `mod.json` and `init.lua` at the archive root or inside one top-level folder.
+Browse the built-in **GET MODS / Browse Catalog** tab for signed `.zip` mod packages or import any compatible `.zip`/`.json` mod locally. Use **Update All** (`Cập nhật tất cả`) in either **MY MODS / Installed** or the catalog tab to update all installed mods and their dependencies at once.
 
 | Platform | Steps |
 | --- | --- |
-| Windows | Close the game. In **MODS**, click **Import Mod (.zip / .json)** and select the file. Use the checkbox next to each mod to turn it on or off, then click **PLAY**. |
-| Android | Close **Day R Offline** from Recents. In the mod manager's **MODS** tab, tap **IMPORT MOD (.ZIP/.JSON)** and select the file. Set the mod switches, tap **SYNC & LAUNCH DAY R**, and confirm if prompted. |
+| Windows | Close the game. In **MODS**, click **Add Mod (.zip / .json)** or **Browse Catalog**, toggle switches, click **Update All** when updates appear, then click **PLAY**. |
+| Android | Close **Geiger Offline** from Recents. In **MY MODS**, tap **+ Add Mod (.zip)** or **GET MODS**, toggle switches, tap **Update All** when updates appear, then tap **PLAY**. |
 
-On Windows, **Open Mods Folder** opens the active directory, normally `pc-runtime/Resources/mods/`. If you copy files there manually, click **Refresh Index** before launching the game.
+On Windows, **Open Mods Folder** opens `pc-runtime/Resources/mods/`. If you copy files there manually, click **Refresh** before launching.
 
 ## Back up or transfer an offline save
 
-Close the game before importing or restoring a save. A restore replaces matching local save files. Keep a separate copy of the exported ZIP, and enable the mods that the save depends on before loading it.
+Close the game before importing or restoring a save. A restore replaces matching local save files after creating an automatic backup.
 
 ### Windows to Android
 
-1. In the Windows launcher's **GAME** tab, click **Export Save (.zip)**.
-2. Copy the ZIP to your phone. In the Android mod manager, open **OFFLINE SAVES**, tap **IMPORT SAVE (.ZIP)**, and select the file. Importing adds the ZIP to the vault.
-3. On the imported entry, tap **LOAD INTO GAME**, then **Auto-Backup & Load Save**. The mod manager launches **Day R Offline** to apply the save.
+1. In **Geiger Launcher -> SAVES**, click **Export Save (.zip)**.
+2. Copy the ZIP to your phone. In **Geiger Mod Loader -> SAVES**, tap **Import .zip** and select the file.
+3. On the imported entry, tap **Load into Game -> Auto-Backup & Load Save** to launch **Geiger Offline** with the save.
 
 ### Android to Windows
 
-1. In the mod manager, open **OFFLINE SAVES**, tap **EXTRACT FROM DAY R**, then **Extract & Launch**. This opens **Day R Offline** to capture its local save.
-2. Return to the mod manager and tap **EXPORT .ZIP** on the new entry. Copy the ZIP to your PC.
-3. In the Windows launcher's **GAME** tab, click **Import Save (.zip)**, select the archive, then click **PLAY** to check the imported save.
+1. In **Geiger Mod Loader -> SAVES**, tap **Back Up Current Save -> Extract & Launch** to capture your local **Geiger Offline** save.
+2. Return to **SAVES**, tap **Export .zip** on the snapshot, and copy the ZIP to your PC.
+3. In **Geiger Launcher -> SAVES**, click **Import Save (.zip)**, select the archive, then click **PLAY**.
 
-Windows saves are usually under `%APPDATA%\DayR\Documents`. Before importing, the launcher copies existing saves to `save-backups/` beside the configured runtime. On Android, the mod manager backs up the existing save in **OFFLINE SAVES** when you restore a snapshot.
+Windows saves are usually stored under `%APPDATA%\DayR\Documents`.
 
 ## Update or troubleshoot
 
-- **Update on Windows.** Both apps check GitHub Releases for app updates automatically (or use **SETTINGS -> Check Launcher Update** / the Android top-bar download button). For game updates, export a save ZIP, close the game, and click **Check Updates** in **GAME**. If the update prompt appears, choose **Select New .xapk/.apk & Update**. You can also change the source package in **SETTINGS** and run **Update / Verify** in **GAME**.
-- **Update on Android.** Export a save ZIP, rebuild from the newer game package in **INSTALL BASE**, and use **INSTALL / UPDATE DAY R OFFLINE APK**. Keep the mod manager's app data so it can reuse its signing key for in-place updates.
-- **Android can't read the installed game.** Use **BUILD FROM .XAPK / .APK...** with your local game package.
-- **A mod doesn't appear in the game.** Check that the mod is enabled and supports your game version. Restart the game through the launcher or mod manager. On Android, use **VIEW LOG** in the mod manager after a sync. On Windows, check the diagnostics in **GAME**.
+- **Update on Windows.** Both apps check GitHub Releases automatically (or use **SETTINGS -> Check Launcher Update** / the Android top-bar **UPDATE** pill). For game package updates, export a save ZIP first, then click **Check Updates** on **PLAY**.
+- **Update on Android.** Export a save ZIP, rebuild from the newer game package in Setup, and tap **INSTALL / UPDATE GEIGER OFFLINE**. Keep **Geiger Mod Loader** app data so it reuses its signing key cleanly.
+- **Mod doesn't appear in game.** Verify the mod toggle is ON and restart the game cleanly from the launcher/mod loader. Inspect **Logs** (`VIEW LOG`) to confirm loaded hooks.
 
 ## Build from source
 

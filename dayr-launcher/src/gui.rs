@@ -496,53 +496,228 @@ fn paint_shimmer_bar(
     }
 }
 
-fn load_texture_from_candidates(
-    ctx: &egui::Context,
-    tex_name: &str,
-    candidates: &[PathBuf],
-    filter: egui::TextureOptions,
-) -> Option<TextureHandle> {
-    for path in candidates {
-        if !path.is_file() {
-            continue;
-        }
-        let Ok(bytes) = fs::read(path) else {
-            continue;
-        };
-        let Ok(img) = image::load_from_memory(&bytes) else {
-            continue;
-        };
-        let rgba = img.to_rgba8();
-        let size = [rgba.width() as usize, rgba.height() as usize];
-        let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-        return Some(ctx.load_texture(tex_name, color_img, filter));
-    }
-    None
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
-fn load_window_icon(base_dir: &Path) -> Option<egui::IconData> {
-    let rt_dir = base_dir.join("pc-runtime");
-    let res_dir = runtime::resource_dir_for(&rt_dir);
-    let candidates = [
-        res_dir.join("image/interface/logo/logo_premium.png"),
-        res_dir.join("Icon-xxxhdpi.png"),
-        res_dir.join("Icon-xxhdpi.png"),
-        rt_dir.join("Icon-xxxhdpi.png"),
-    ];
-    for path in candidates {
-        if let Ok(bytes) = fs::read(&path) {
-            if let Ok(img) = image::load_from_memory(&bytes) {
-                let rgba = img.to_rgba8();
-                let (width, height) = rgba.dimensions();
-                return Some(egui::IconData {
-                    rgba: rgba.into_raw(),
-                    width,
-                    height,
-                });
+fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    let f = (a as f32) + ((b as f32) - (a as f32)) * t.clamp(0.0, 1.0);
+    f.round().clamp(0.0, 255.0) as u8
+}
+
+fn blend_rgba(dst: &mut [u8], r: u8, g: u8, b: u8, alpha: f32) {
+    let a = alpha.clamp(0.0, 1.0);
+    dst[0] = lerp_u8(dst[0], r, a);
+    dst[1] = lerp_u8(dst[1], g, a);
+    dst[2] = lerp_u8(dst[2], b, a);
+}
+
+fn geiger_trefoil_alpha(nx: f32, ny: f32) -> f32 {
+    let d = (nx * nx + ny * ny).sqrt();
+    let core = 1.0 - smoothstep(0.115, 0.145, d);
+    let radial = smoothstep(0.20, 0.23, d) * (1.0 - smoothstep(0.66, 0.70, d));
+    let mut blade = 0.0f32;
+    if radial > 0.0 {
+        let ang = ny.atan2(nx);
+        let half_span = std::f32::consts::FRAC_PI_6;
+        for base in [
+            -std::f32::consts::FRAC_PI_2,
+            std::f32::consts::FRAC_PI_6,
+            5.0 * std::f32::consts::FRAC_PI_6,
+        ] {
+            let mut diff = (ang - base).abs();
+            if diff > std::f32::consts::PI {
+                diff = std::f32::consts::TAU - diff;
             }
+            let ang_mask = 1.0 - smoothstep(half_span - 0.05, half_span + 0.04, diff);
+            blade = blade.max(ang_mask * radial);
         }
     }
-    None
+    core.max(blade)
+}
+
+fn generate_geiger_emblem_rgba(size: u32) -> Vec<u8> {
+    let s = size.max(16) as usize;
+    let mut out = vec![0u8; s * s * 4];
+    let center = (s as f32) * 0.5;
+    let radius = (s as f32) * 0.47;
+
+    for y in 0..s {
+        for x in 0..s {
+            let nx = ((x as f32) + 0.5 - center) / radius;
+            let ny = ((y as f32) + 0.5 - center) / radius;
+            let d = (nx * nx + ny * ny).sqrt();
+            let circle_mask = 1.0 - smoothstep(0.98, 1.03, d);
+            let idx = (y * s + x) * 4;
+            if circle_mask <= 0.0 {
+                continue;
+            }
+
+            let bg_t = (1.0 - d * 0.55).clamp(0.0, 1.0);
+            let mut px = [
+                lerp_u8(14, 30, bg_t),
+                lerp_u8(16, 33, bg_t),
+                lerp_u8(20, 36, bg_t),
+                (circle_mask * 255.0).round() as u8,
+            ];
+
+            let outer_ring =
+                smoothstep(0.84, 0.875, d) * (1.0 - smoothstep(0.945, 0.985, d));
+            blend_rgba(&mut px, 198, 168, 108, outer_ring * 0.92);
+
+            let inner_ring =
+                smoothstep(0.75, 0.77, d) * (1.0 - smoothstep(0.79, 0.81, d));
+            blend_rgba(&mut px, 134, 152, 92, inner_ring * 0.55);
+
+            let trefoil = geiger_trefoil_alpha(nx, ny);
+            if trefoil > 0.0 {
+                let shade = 1.0 - (d * 0.25).clamp(0.0, 0.25);
+                blend_rgba(
+                    &mut px,
+                    (226.0 * shade) as u8,
+                    (194.0 * shade) as u8,
+                    (126.0 * shade) as u8,
+                    trefoil,
+                );
+            }
+
+            out[idx..idx + 4].copy_from_slice(&px);
+        }
+    }
+    out
+}
+
+fn generate_geiger_hero_backdrop_rgba(w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; w * h * 4];
+    let fw = w.max(1) as f32;
+    let fh = h.max(1) as f32;
+    let aspect = fw / fh;
+    let rcx = 0.72f32;
+    let rcy = 0.45f32;
+    let sweep_ang = -0.62f32;
+
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / fh;
+        let scan = if y % 3 == 0 { 0.94f32 } else { 1.0f32 };
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / fw;
+            let dx = (u - rcx) * aspect;
+            let dy = v - rcy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let rad_glow = (-dist * 2.1).exp();
+            let horiz_fade = smoothstep(0.12, 0.92, u);
+
+            let mut px = [
+                ((10.0 + 26.0 * rad_glow * horiz_fade) * scan) as u8,
+                ((12.0 + 30.0 * rad_glow * horiz_fade) * scan) as u8,
+                ((16.0 + 22.0 * rad_glow * horiz_fade) * scan) as u8,
+                255,
+            ];
+
+            // Topographic contour field
+            let field = (u * 5.2 + v * 2.1).sin()
+                + 0.55 * (v * 6.4 - u * 3.1).cos()
+                + 0.30 * (u * 10.5 + v * 7.2).sin();
+            let frac = (field * 2.4).fract().abs();
+            let contour_d = frac.min(1.0 - frac);
+            let contour = (1.0 - smoothstep(0.012, 0.055, contour_d)) * horiz_fade;
+            if contour > 0.0 {
+                blend_rgba(&mut px, 118, 134, 88, contour * 0.24);
+            }
+
+            // Radar sweep sector + concentric rings
+            if dist < 0.72 {
+                let ang = dy.atan2(dx);
+                let mut diff = sweep_ang - ang;
+                if diff < 0.0 {
+                    diff += std::f32::consts::TAU;
+                }
+                if diff < 1.15 {
+                    let wedge = (1.0 - diff / 1.15).powf(2.2) * (1.0 - smoothstep(0.55, 0.72, dist));
+                    blend_rgba(&mut px, 162, 186, 114, wedge * 0.22);
+                }
+
+                for ring_r in [0.16f32, 0.30, 0.45, 0.60] {
+                    let rd = (dist - ring_r).abs();
+                    let ring = 1.0 - smoothstep(0.0015, 0.0055, rd);
+                    if ring > 0.0 {
+                        blend_rgba(&mut px, 192, 166, 112, ring * 0.28);
+                    }
+                }
+
+                // 45-degree azimuth lines & crosshair
+                let spoke_min = dx
+                    .abs()
+                    .min(dy.abs())
+                    .min(((dx - dy).abs()) * 0.707)
+                    .min(((dx + dy).abs()) * 0.707);
+                let spoke = (1.0 - smoothstep(0.001, 0.004, spoke_min))
+                    * (1.0 - smoothstep(0.52, 0.66, dist));
+                blend_rgba(&mut px, 150, 140, 112, spoke * 0.14);
+
+                // Faint Geiger trefoil watermark in radar center
+                let tref = geiger_trefoil_alpha(dx / 0.24, dy / 0.24);
+                if tref > 0.0 {
+                    blend_rgba(&mut px, 206, 178, 116, tref * 0.13);
+                }
+            }
+
+            let idx = (y * w + x) * 4;
+            out[idx..idx + 4].copy_from_slice(&px);
+        }
+    }
+    out
+}
+
+fn generate_geiger_radar_thumb_rgba(w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; w * h * 4];
+    let fw = w.max(1) as f32;
+    let fh = h.max(1) as f32;
+    let aspect = fw / fh;
+
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / fh;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / fw;
+            let mut px = [16u8, 20, 25, 255];
+
+            // Subtle oscilloscope grid
+            let gx = ((u * 8.0).fract() - 0.5).abs();
+            let gy = ((v * 5.0).fract() - 0.5).abs();
+            let grid = (1.0 - smoothstep(0.0, 0.04, gx.min(gy))) * 0.12;
+            blend_rgba(&mut px, 108, 130, 88, grid);
+
+            // Right-side miniature radiation emblem
+            let edx = (u - 0.76) * aspect / 0.34;
+            let edy = (v - 0.50) / 0.34;
+            let tref = geiger_trefoil_alpha(edx, edy);
+            if tref > 0.0 {
+                blend_rgba(&mut px, 212, 186, 128, tref * 0.86);
+            }
+
+            // Left-side Geiger pulse trace
+            if u < 0.62 {
+                let pulse = (u * 26.0).sin() * (-((u - 0.34) * 7.5).powi(2)).exp();
+                let trace_y = 0.52 - 0.26 * pulse;
+                let line = 1.0 - smoothstep(0.012, 0.032, (v - trace_y).abs());
+                blend_rgba(&mut px, 148, 214, 118, line * 0.90);
+            }
+
+            let idx = (y * w + x) * 4;
+            out[idx..idx + 4].copy_from_slice(&px);
+        }
+    }
+    out
+}
+
+fn load_window_icon(_base_dir: &Path) -> Option<egui::IconData> {
+    let size = 64u32;
+    Some(egui::IconData {
+        rgba: generate_geiger_emblem_rgba(size),
+        width: size,
+        height: size,
+    })
 }
 
 fn install_industrial_fonts(ctx: &egui::Context) {
@@ -876,51 +1051,30 @@ impl LauncherApp {
         }
     }
 
-    fn load_textures(&mut self, ctx: &egui::Context, rt_dir: &Path, res_dir: &Path) {
+    fn load_textures(&mut self, ctx: &egui::Context, _rt_dir: &Path, _res_dir: &Path) {
         if self.textures_loaded {
             return;
         }
-        self.hero_tex = load_texture_from_candidates(
-            ctx,
-            "hero_bg",
-            &[
-                res_dir.join("image/interface/new_game/new_game_bg.jpg"),
-                res_dir.join("image/loading_screen/loading_screen_10.jpg"),
-                rt_dir.join("image/interface/new_game/new_game_bg.jpg"),
-            ],
+        let hero_rgba = generate_geiger_hero_backdrop_rgba(640, 360);
+        self.hero_tex = Some(ctx.load_texture(
+            "geiger_hero_bg",
+            egui::ColorImage::from_rgba_unmultiplied([640, 360], &hero_rgba),
             egui::TextureOptions::LINEAR,
-        );
-        self.map_thumb_tex = load_texture_from_candidates(
-            ctx,
-            "map_thumb",
-            &[
-                res_dir.join("image/loading_screen/loading_screen_10.jpg"),
-                rt_dir.join("image/loading_screen/loading_screen_10.jpg"),
-            ],
+        ));
+        let thumb_rgba = generate_geiger_radar_thumb_rgba(232, 136);
+        self.map_thumb_tex = Some(ctx.load_texture(
+            "geiger_map_thumb",
+            egui::ColorImage::from_rgba_unmultiplied([232, 136], &thumb_rgba),
             egui::TextureOptions::LINEAR,
-        );
-        self.wordmark_tex = load_texture_from_candidates(
-            ctx,
-            "dayr_wordmark",
-            &[
-                res_dir.join("image/interface/logo/dayr_menu.png"),
-                rt_dir.join("image/interface/logo/dayr_menu.png"),
-            ],
+        ));
+        self.wordmark_tex = None;
+        let icon_rgba = generate_geiger_emblem_rgba(64);
+        self.icon_tex = Some(ctx.load_texture(
+            "geiger_icon",
+            egui::ColorImage::from_rgba_unmultiplied([64, 64], &icon_rgba),
             egui::TextureOptions::LINEAR,
-        );
-        self.icon_tex = load_texture_from_candidates(
-            ctx,
-            "dayr_icon",
-            &[
-                res_dir.join("image/interface/logo/logo_premium.png"),
-                res_dir.join("Icon-xxxhdpi.png"),
-                res_dir.join("Icon-xxhdpi.png"),
-                rt_dir.join("Icon-xxxhdpi.png"),
-            ],
-            egui::TextureOptions::LINEAR,
-        );
-        self.textures_loaded =
-            self.hero_tex.is_some() || self.wordmark_tex.is_some() || self.icon_tex.is_some();
+        ));
+        self.textures_loaded = true;
     }
 
     fn refresh_state(&mut self, ctx: &egui::Context) {
@@ -1364,7 +1518,7 @@ impl LauncherApp {
         };
         let source = source_override.unwrap_or_else(|| PathBuf::from(self.cfg.source_path.trim()));
         if !source.is_file() {
-            self.log("Select a valid Day R .xapk or .apk in Settings first.");
+            self.log("Select a valid game .xapk or .apk in Settings first.");
             return;
         }
         self.cfg.source_path = source.display().to_string();
@@ -1439,7 +1593,7 @@ impl LauncherApp {
         };
         let source = PathBuf::from(self.cfg.source_path.trim());
         if !source.is_file() {
-            self.log("Select a valid Day R .xapk or .apk in Settings first.");
+            self.log("Select a valid game .xapk or .apk in Settings first.");
             return;
         }
         let out_apk = PathBuf::from(self.cfg.android_out_apk.trim());
@@ -1542,7 +1696,7 @@ impl LauncherApp {
 
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
-        self.log("Checking local packages and Google Play for Day R updates...");
+        self.log("Checking local packages and store metadata for game updates...");
 
         thread::spawn(move || {
             let local_cands = find_newer_local_packages(&scan_dirs, &installed);
@@ -1642,7 +1796,7 @@ impl LauncherApp {
         };
         let source = PathBuf::from(self.cfg.source_path.trim());
         if !source.is_file() {
-            self.log("Select or drop a valid Day R .xapk or .apk first.");
+            self.log("Select or drop a valid game .xapk or .apk first.");
             return;
         }
         let out_dir = PathBuf::from(self.cfg.runtime_dir.trim());
@@ -1701,14 +1855,14 @@ impl LauncherApp {
 
     fn export_saves_zip_dialog(&mut self) {
         let Some(save_dir) = find_pc_save_dir() else {
-            self.log("No PC saves found in %APPDATA%\\DayR\\Documents yet.");
+            self.log("No PC saves found in the local Documents save folder yet.");
             return;
         };
         let bdir = self.backup_root();
         let _ = fs::create_dir_all(&bdir);
-        let default_name = format!("dayr_pc_save_{}.zip", self.installed_version);
+        let default_name = format!("geiger_pc_save_{}.zip", self.installed_version);
         if let Some(out_zip) = rfd::FileDialog::new()
-            .add_filter("Day R Save Archive", &["zip"])
+            .add_filter("Geiger Save Archive", &["zip"])
             .set_directory(&bdir)
             .set_file_name(&default_name)
             .save_file()
@@ -1739,7 +1893,7 @@ impl LauncherApp {
 
     fn import_saves_zip_dialog(&mut self) {
         let Some(in_zip) = rfd::FileDialog::new()
-            .add_filter("Day R Save Archive", &["zip"])
+            .add_filter("Geiger Save Archive", &["zip"])
             .pick_file()
         else {
             return;
@@ -1791,7 +1945,7 @@ impl LauncherApp {
                 .ok()
                 .map(|a| PathBuf::from(a).join("DayR").join("Documents"))
         }) else {
-            self.log("Unable to locate Day R Documents save folder.");
+            self.log("Unable to locate local Documents save folder.");
             return;
         };
         let backup_root = self.backup_root();
@@ -1814,7 +1968,7 @@ impl LauncherApp {
                 .ok()
                 .map(|a| PathBuf::from(a).join("DayR").join("Documents"))
         }) else {
-            self.log("Unable to locate Day R Documents save folder.");
+            self.log("Unable to locate local Documents save folder.");
             return;
         };
         if !backup_dir.is_dir() {
@@ -1876,7 +2030,7 @@ impl LauncherApp {
 
     fn import_mod_dialog(&mut self) {
         let Some(src) = rfd::FileDialog::new()
-            .add_filter("Day R Mod (.zip, .json)", &["zip", "json"])
+            .add_filter("Geiger Mod (.zip, .json)", &["zip", "json"])
             .pick_file()
         else {
             return;
@@ -1901,7 +2055,7 @@ impl LauncherApp {
                 self.log(format!("Backed up {n} save files to {}", dir.display()));
             }
             Ok(None) => {
-                self.log("No PC saves exist in %APPDATA%\\DayR\\Documents yet.");
+                self.log("No PC saves exist in the local Documents save folder yet.");
             }
             Err(e) => {
                 self.log(format!("ERROR backing up saves: {e:#}"));
@@ -1919,7 +2073,7 @@ impl LauncherApp {
                 Ok(Some(status)) => {
                     let pid = self.running_pid.take().unwrap_or(0);
                     self.running_child = None;
-                    self.log(format!("DayR session ended (PID {pid}, status {status})."));
+                    self.log(format!("Game session ended (PID {pid}, status {status})."));
                     self.save_dir_present = find_pc_save_dir().is_some();
                 }
                 Ok(None) => {
@@ -1950,7 +2104,7 @@ impl LauncherApp {
                         let pid = child.id();
                         self.running_pid = Some(pid);
                         self.running_child = Some(child);
-                        self.log(format!("Running Day R Survival Native PC (PID {pid})."));
+                        self.log(format!("Running Geiger Runtime Native PC (PID {pid})."));
                     }
                     Err(e) => self.log(format!("Launch failed: {e:#}")),
                 }
@@ -1959,7 +2113,7 @@ impl LauncherApp {
         }
 
         let Some(bin) = self.detected_solar2d.clone() else {
-            self.log("Neither DayR.exe nor Solar2D runtime was found — prepare or install first.");
+            self.log("Neither game executable nor Solar2D runtime was found — prepare or install first.");
             return;
         };
         match runtime::spawn_solar2d(&bin, &rt_dir, self.cfg.no_console) {
@@ -1967,7 +2121,7 @@ impl LauncherApp {
                 let pid = child.id();
                 self.running_pid = Some(pid);
                 self.running_child = Some(child);
-                self.log(format!("Running Day R Survival via Solar2D (PID {pid})."));
+                self.log(format!("Running Geiger Runtime via Solar2D (PID {pid})."));
             }
             Err(e) => self.log(format!("Launch failed: {e:#}")),
         }
@@ -2090,7 +2244,7 @@ impl LauncherApp {
                         }
                         if show_brand_text {
                             ui.label(
-                                RichText::new("DAY R LAUNCHER")
+                                RichText::new("GEIGER LAUNCHER")
                                     .size(13.0)
                                     .strong()
                                     .color(TEXT_MUTED),
@@ -2513,39 +2667,50 @@ impl LauncherApp {
             ui.vertical(|ui| {
                 ui.set_max_width(488.0);
 
-                if let Some(tex) = &self.wordmark_tex {
-                    let size = tex.size_vec2();
-                    let target_w = 370.0;
-                    let target_h = if size.x > 0.0 {
-                        target_w * (size.y / size.x)
-                    } else {
-                        58.0
-                    };
-                    ui.add(egui::Image::new((tex.id(), Vec2::new(target_w, target_h))));
-                } else {
-                    ui.label(
-                        RichText::new("DAY R SURVIVAL")
-                            .size(36.0)
+                ui.horizontal(|ui| {
+                    if let Some(tex) = &self.icon_tex {
+                        ui.add(egui::Image::new((tex.id(), Vec2::splat(48.0))));
+                        ui.add_space(12.0);
+                    }
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("GEIGER")
+                                    .size(36.0)
+                                    .strong()
+                                    .color(TEXT_BONE),
+                            );
+                            ui.add_space(8.0);
+                            egui::Frame::new()
+                                .fill(Color32::from_rgb(56, 44, 22))
+                                .stroke(Stroke::new(1.0, SAND_HOVER))
+                                .corner_radius(CornerRadius::same(3))
+                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("MOD LOADER")
+                                            .size(11.5)
+                                            .strong()
+                                            .color(SAND_BRIGHT),
+                                    );
+                                });
+                        });
+                        ui.label(
+                            RichText::new(format!(
+                                "TARGET {}   •   {}   •   FORGE CORE V4.0",
+                                self.installed_version,
+                                if self.native_exe.is_some() {
+                                    "WIN32 NATIVE"
+                                } else {
+                                    "SOLAR2D DESKTOP"
+                                }
+                            ))
+                            .size(13.0)
                             .strong()
-                            .color(TEXT_BONE),
-                    );
-                }
-
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!(
-                        "VERSION {}   •   {}   •   MODLOADER V4.0",
-                        self.installed_version,
-                        if self.native_exe.is_some() {
-                            "WIN32 NATIVE"
-                        } else {
-                            "SOLAR2D DESKTOP"
-                        }
-                    ))
-                    .size(13.0)
-                    .strong()
-                    .color(SAND_HOVER),
-                );
+                            .color(SAND_HOVER),
+                        );
+                    });
+                });
 
                 ui.add_space(8.0);
                 let scam_resp = egui::Frame::new()
@@ -2606,7 +2771,7 @@ impl LauncherApp {
                                 );
                             }
                             ui.add_space(4.0);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if ui.button(t.btn_select_xapk).clicked() {
                                     if let Some(p) = rfd::FileDialog::new()
                                         .add_filter("Android Package", &["xapk", "apk"])
@@ -2616,6 +2781,9 @@ impl LauncherApp {
                                         self.save_config();
                                         self.refresh_state(ctx);
                                     }
+                                }
+                                if ui.button(t.btn_download_uptodown).clicked() {
+                                    open_url_in_browser("https://day-r.en.uptodown.com/android");
                                 }
                                 if ui.button(t.btn_download_apkpure).clicked() {
                                     open_url_in_browser(
@@ -4438,7 +4606,7 @@ impl LauncherApp {
                                                 ui.add_space(4.0);
                                                 let meta_str = if let Some(gv) = &m.game_version {
                                                     format!(
-                                                        "Day R: {gv}  ·  {} files ({:.1} KB)",
+                                                        "Target: {gv}  ·  {} files ({:.1} KB)",
                                                         m.files.len(),
                                                         m.total_bytes as f64 / 1024.0
                                                     )
@@ -5261,6 +5429,23 @@ impl LauncherApp {
                                 self.refresh_state(ctx);
                             }
                         }
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(193.0);
+                            if ui.small_button("Uptodown (.xapk)").clicked() {
+                                open_url_in_browser("https://day-r.en.uptodown.com/android");
+                            }
+                            if ui.small_button("APKPure (.xapk)").clicked() {
+                                open_url_in_browser(
+                                    "https://apkpure.com/day-r-survival-last-survivor/com.gm_shaber.dayr",
+                                );
+                            }
+                            if ui.small_button("Google Play (US/Global)").clicked() {
+                                open_url_in_browser(
+                                    "https://play.google.com/store/apps/details?id=com.gm_shaber.dayr&gl=US",
+                                );
+                            }
+                        });
                         ui.add_space(8.0);
 
                         if settings_path_row(
@@ -5296,7 +5481,7 @@ impl LauncherApp {
                             ui,
                             t.settings_solar2d_override,
                             &mut self.cfg.solar2d_override,
-                            Some("Blank = prefer standalone DayR.exe (auto-fallback to Solar2D)"),
+                            Some("Blank = prefer standalone game executable (auto-fallback to Solar2D)"),
                         ) {
                             if let Some(p) = rfd::FileDialog::new().pick_file() {
                                 self.cfg.solar2d_override = p.display().to_string();
@@ -5374,7 +5559,7 @@ impl LauncherApp {
 
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new(format!("Day R Launcher v{APP_VERSION}"))
+                                RichText::new(format!("Geiger Launcher v{APP_VERSION}"))
                                     .size(12.0)
                                     .strong()
                                     .color(TEXT_BONE),
@@ -6373,7 +6558,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Day R Launcher",
+        "Geiger Launcher",
         options,
         Box::new(|cc| Ok(Box::new(LauncherApp::new(cc)))),
     )
@@ -6382,6 +6567,21 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geiger_procedural_art_generators_produce_valid_rgba_buffers() {
+        let icon = generate_geiger_emblem_rgba(64);
+        assert_eq!(icon.len(), 64 * 64 * 4);
+        let center_idx = (32 * 64 + 32) * 4;
+        assert_eq!(icon[center_idx + 3], 255);
+        assert!(icon[center_idx] > 120);
+
+        let hero = generate_geiger_hero_backdrop_rgba(160, 90);
+        assert_eq!(hero.len(), 160 * 90 * 4);
+
+        let thumb = generate_geiger_radar_thumb_rgba(116, 68);
+        assert_eq!(thumb.len(), 116 * 68 * 4);
+    }
 
     #[test]
     fn aspect_fill_uv_preserves_normalized_bounds() {
